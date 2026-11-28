@@ -2448,6 +2448,7 @@ class EtiquetasNaTela:
         self.raiz = None
         self.cores = []
         self.fontes = []
+        self.posicoes = []
         gd = FreeCADGui.getDocument(doc.Name)
         vista = gd.ActiveView if gd is not None else None
         if vista is None or not hasattr(vista, "getSceneGraph"):
@@ -2473,12 +2474,18 @@ class EtiquetasNaTela:
             raiz.addChild(sep)
             self.cores.append(cor)
             self.fontes.append(fonte)
+            self.posicoes.append(tr)
         vista.getSceneGraph().addChild(raiz)
         self.vista, self.raiz = vista, raiz
         self.destacado = None
 
     def __len__(self):
         return len(self.cores)
+
+    def mover(self, i, p):
+        """Leva a etiqueta i para o ponto p (sem refazer as outras)."""
+        if 0 <= i < len(self.posicoes):
+            self.posicoes[i].translation.setValue(p.x, p.y, p.z)
 
     def destacar(self, i):
         """Destaca a etiqueta i (ou uma lista delas)."""

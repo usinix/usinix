@@ -24139,6 +24139,87 @@ class T192MangueiraAjusteDoCaminho(unittest.TestCase):
         p.arrastou(0, V(800, 400, 900))
         self.assertAlmostEqual(p.coords[2].value(), 900.0, 6, "o arraste atualiza os campos")
 
+    def test_enter_no_campo_so_aplica(self):
+        """Achado 50: Z = 250 e Enter fechava o painel como OK, gravando a mangueira com raio de 18 mm."""
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        from PySide import QtCore, QtGui, QtWidgets
+        import UsinixPainel as P
+
+        def tecla(alvo, k, texto=""):          # como o teclado: o evento vai ao campo com foco e sobe se ignorado
+            for tipo in (QtCore.QEvent.KeyPress, QtCore.QEvent.KeyRelease):
+                QtWidgets.QApplication.sendEvent(alvo, QtGui.QKeyEvent(tipo, k, QtCore.Qt.NoModifier, texto))
+        p = self._painel(False)
+        p.adicionar_ponto()
+        T62PainelDeComando._esp(self, 0.5)
+        w = p.coords[2]
+        w.setFocus()
+        w.selectAll()
+        T62PainelDeComando._esp(self, 0.1)
+        alvo = QtWidgets.QApplication.focusWidget() or w
+        for ch in "250":
+            tecla(alvo, getattr(QtCore.Qt, "Key_" + ch), ch)
+        tecla(alvo, QtCore.Qt.Key_Return, "\r")
+        T62PainelDeComando._esp(self, 0.6)
+        self.assertTrue(FreeCADGui.Control.activeDialog(), "o Enter não pode fechar o painel")
+        self.assertIs(P._ATIVO.get("painel"), p)
+        self.assertAlmostEqual(p.pontos[0].z, 250.0, 6, "o Enter aplica o valor digitado")
+        self.assertAlmostEqual(p._objeto().Pontos[0].z, 250.0, 3, "a prévia acompanha")
+        for k in (QtCore.Qt.Key_Enter, QtCore.Qt.Key_Return):    # Enter do teclado numérico e no campo de folga
+            tecla(p.folga, k, "\r")
+            T62PainelDeComando._esp(self, 0.2)
+            self.assertTrue(FreeCADGui.Control.activeDialog())
+
+    def test_rotulo_raio_pequeno_ao_lado_da_alca(self):
+        """Achado 51: trecho apertado bem no ponto de passagem; o rótulo vai para o lado, na tela, e continua fora
+        da alça quando a vista gira."""
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        p = self._painel(False)
+        v = p._vista()
+        v.viewIsometric()
+        v.fitAll()
+        T62PainelDeComando._esp(self, 0.3)
+        q = FreeCAD.Vector(800, 150, 700)
+        outras = [(q, "1", False)]
+
+        def confere(pos):
+            circ = p.circulos_na_tela(v, outras)
+            ax, ay = v.getPointOnViewport(pos)[:2]
+            self.assertFalse(p.aviso_cobre(ax, ay, circ), "o rótulo cobre a alça")
+        bx, by = v.getPointOnViewport(q)[:2]
+        self.assertTrue(p.aviso_cobre(bx, by, p.circulos_na_tela(v, outras)), "caso do achado: em cima da alça")
+        r = p.fora_das_alcas(q, outras)
+        self.assertGreater((r - q).Length, 1.0)
+        confere(r)
+        dv = v.getViewDirection()
+        self.assertLess(abs((r - q).dot(dv)), 1e-3 * max(1.0, (r - q).Length) + 1e-6, "fica na mesma profundidade")
+        # no painel de verdade: ponto de passagem em cima do trecho apertado, depois a vista gira
+        o = p._objeto()
+        self.assertTrue(list(o.Apertados), "só com as pontas a curva sai apertada")
+        meio = p.lugar_do_aviso(list(o.Apertados))
+        p.pontos = [meio]
+        p._montar_arrastadores()
+        p.mostrar_marcas()
+        T62PainelDeComando._esp(self, 0.3)
+        et = p._etiquetas
+        self.assertIsNotNone(et)
+        i = len(p._marcas_outras)
+        outras = p._marcas_outras
+
+        def pos_aviso():
+            t = et.posicoes[i].translation.getValue()
+            return FreeCAD.Vector(t[0], t[1], t[2])
+        confere(pos_aviso())
+        for vista in (v.viewFront, v.viewTop, v.viewRight):
+            vista()
+            v.fitAll()
+            T62PainelDeComando._esp(self, 0.4)
+            confere(pos_aviso())
+        self.assertIsNotNone(p._sensor_cam)
+        self.assertTrue(p.reject())
+        self.assertIsNone(p._sensor_cam, "o sensor da câmera sai com o painel")
+
     def test_aviso_da_barra_some_quando_corrigido(self):
         if not FreeCAD.GuiUp:
             self.skipTest("sem interface")

@@ -518,7 +518,7 @@ class _Avaliador:
             return 0
         import Part
         L = c.length()
-        n = max(24, min(120, int(L / (self.de * 1.5))))
+        n = max(24, min(400, int(L / (self.de * 0.8)) + 1))   # passo < 2 × 0,55·de: chapa fina não passa entre amostras
         a, b = c.FirstParameter, c.LastParameter
         margem = self.de * 1.2
         bate = 0

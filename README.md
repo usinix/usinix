@@ -35,7 +35,10 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.31.3** (28/11/2026): Mangueira com "Ajustar caminho" (acha os pontos de passagem que
+**Versão atual: 1.31.4** (28/11/2026): na Mangueira, Enter nos campos só aplica o valor (não fecha o painel)
+e o rótulo "raio pequeno" sai de cima da alça.
+
+Na 1.31.3: Mangueira com "Ajustar caminho" (acha os pontos de passagem que
 respeitam o raio mínimo, sozinho na criação), "Adicionar ponto" que melhora o raio e campos X/Y/Z dos pontos.
 
 Na 1.31.2: Editar no cartão de propriedades abre o painel certo dos objetos do

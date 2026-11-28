@@ -3,7 +3,7 @@
 
 import FreeCAD
 import FreeCADGui
-from PySide import QtCore, QtWidgets
+from PySide import QtCore, QtGui, QtWidgets
 
 import UsinixMangueira as M
 import UsinixPainel as P
@@ -181,6 +181,19 @@ def _combo(itens, atual=None):
     return w
 
 
+class _EnterSoAplica(QtCore.QObject):
+    """Enter num campo numérico só aplica o valor digitado. Sem isto o Enter sobe para o painel de tarefas, que o
+    trata como OK: a mangueira era gravada no meio da digitação (achado 50)."""
+
+    def eventFilter(self, w, ev):
+        if (ev.type() == QtCore.QEvent.KeyPress and ev.key() in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter)
+                and isinstance(w, QtWidgets.QAbstractSpinBox)):
+            w.interpretText()
+            w.selectAll()
+            return True
+        return False
+
+
 def _numero(v, minimo, maximo, sufixo, casas=1):
     w = QtWidgets.QDoubleSpinBox()
     w.setRange(minimo, maximo)
@@ -345,6 +358,13 @@ class PainelMangueira(P.PainelTarefa):
         self.lados["A"].forma.setCurrentIndex(0)
         self._texto_pontos()
         self._lista_pontos()
+        self._filtro_enter = _EnterSoAplica(self.form)
+        for w in self.form.findChildren(QtWidgets.QAbstractSpinBox):
+            w.installEventFilter(self._filtro_enter)
+        self._aviso_base = None
+        self._marcas_outras = []
+        self._sensor_cam = None
+        self._cam_pendente = False
 
     # ---- campos
     def _avancar(self):
@@ -714,9 +734,127 @@ class PainelMangueira(P.PainelTarefa):
         for i, p in enumerate(self.pontos):
             res.append((V(p), str(i + 1), False))
         o = self._objeto()
+        self._marcas_outras = list(res)
+        self._aviso_base = None
         if o is not None and list(o.Apertados):
-            res.append((self.lugar_do_aviso(list(o.Apertados)), "raio pequeno", True))
+            self._aviso_base = self.lugar_do_aviso(list(o.Apertados))
+            res.append((self.fora_das_alcas(self._aviso_base, res), self.TEXTO_AVISO, True))
         return res
+
+    TEXTO_AVISO = "raio pequeno"
+
+    def caixa_do_aviso(self):
+        """Largura e altura do rótulo na tela (px): fonte de 26 px em negrito, como em EtiquetasNaTela.destacar."""
+        try:
+            f = QtGui.QFont("Arial")
+            f.setBold(True)
+            f.setPixelSize(26)
+            fm = QtGui.QFontMetrics(f)
+            w = fm.horizontalAdvance(self.TEXTO_AVISO) if hasattr(fm, "horizontalAdvance") else fm.width(self.TEXTO_AVISO)
+        except Exception:
+            w = 170
+        return w * 1.15 + 10, 36
+
+    def circulos_na_tela(self, v, outras):
+        """Alças e rótulos A/B/1/2 projetados na tela: [(x, y, raio px)]."""
+        dv = v.getViewDirection()
+        u = dv.cross(V(0, 0, 1))
+        if u.Length < 1e-6:
+            u = dv.cross(V(1, 0, 0))
+        u.normalize()
+        r = self._raio_alca()
+        res = []
+        for p, _t, _d in outras:
+            c = v.getPointOnViewport(V(p))
+            c2 = v.getPointOnViewport(V(p) + u * r)
+            rp = ((c2[0] - c[0]) ** 2 + (c2[1] - c[1]) ** 2) ** 0.5
+            res.append((c[0], c[1], max(rp + 8.0, 18.0)))
+        return res
+
+    def aviso_cobre(self, ax, ay, circulos):
+        """O rótulo com âncora em (ax, ay) (centro da linha de base, como no SoText2) cobre algum círculo?"""
+        w, h = self.caixa_do_aviso()
+        x0, x1, y0, y1 = ax - w / 2, ax + w / 2, ay - 8, ay + h - 8
+        for cx, cy, rc in circulos:
+            dx = max(x0 - cx, 0, cx - x1)
+            dy = max(y0 - cy, 0, cy - y1)
+            if dx * dx + dy * dy < rc * rc:
+                return True
+        return False
+
+    def fora_das_alcas(self, base, outras):
+        """Desloca o rótulo para o lado, na tela, quando ele cairia em cima de uma alça ou do número de um ponto
+        (trecho apertado bem no ponto de passagem: achado 51). Refeito quando a vista gira ou aproxima."""
+        v = self._vista()
+        if v is None or not outras or not hasattr(v, "getPointOnViewport"):
+            return base
+        try:
+            circ = self.circulos_na_tela(v, outras)
+            bx, by = v.getPointOnViewport(base)[:2]
+            if not self.aviso_cobre(bx, by, circ):
+                return base
+            dirs = [(0, -1), (0, 1), (1, 0), (-1, 0), (0.71, -0.71), (-0.71, -0.71), (0.71, 0.71), (-0.71, 0.71)]
+            dv = v.getViewDirection()
+            for passo in range(1, 41):
+                d = 10.0 * passo
+                for ux, uy in dirs:
+                    ax, ay = bx + ux * d, by + uy * d
+                    if not self.aviso_cobre(ax, ay, circ):
+                        return self._ponto_da_tela(v, ax, ay, base, dv)
+        except Exception:
+            pass
+        return base
+
+    def _ponto_da_tela(self, v, x, y, base, dv):
+        """Ponto 3D na profundidade de base que aparece em (x, y) da vista."""
+        p = base
+        for _i in range(3):                    # em perspectiva a correção converge em 2 ou 3 passos
+            cx, cy = v.getPointOnViewport(p)[:2]
+            q0 = v.getPoint(int(round(cx)), int(round(cy)))
+            q1 = v.getPoint(int(round(x)), int(round(y)))
+            p = p + (q1 - q0)
+            p = p + dv * ((base - p).dot(dv))
+        return p
+
+    def mostrar_marcas(self):
+        super().mostrar_marcas()
+        if self._aviso_base is not None:
+            self._vigiar_camera()
+
+    def remover_marcas(self):
+        if getattr(self, "_sensor_cam", None) is not None:
+            try:
+                self._sensor_cam.detach()
+            except Exception:
+                pass
+            self._sensor_cam = None
+        super().remover_marcas()
+
+    def _vigiar_camera(self):
+        if self._sensor_cam is not None:
+            return
+        try:
+            from pivy import coin
+            cam = self._vista().getCameraNode()
+            self._sensor_cam = coin.SoNodeSensor(self._camera_mexeu, None)
+            self._sensor_cam.attach(cam)
+        except Exception:
+            self._sensor_cam = None
+
+    def _camera_mexeu(self, *_a):
+        if not self._cam_pendente:
+            self._cam_pendente = True
+            QtCore.QTimer.singleShot(80, self.reposicionar_aviso)
+
+    def reposicionar_aviso(self):
+        self._cam_pendente = False
+        et = getattr(self, "_etiquetas", None)
+        if self._aviso_base is None or et is None or not self._vivo():
+            return
+        try:
+            et.mover(len(self._marcas_outras), self.fora_das_alcas(self._aviso_base, self._marcas_outras))
+        except Exception:
+            pass
 
     def lugar_do_aviso(self, apertados):
         """Onde vai o rótulo "raio pequeno": no meio do maior trecho vermelho, longe das alças (o rótulo em cima

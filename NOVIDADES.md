@@ -15,6 +15,17 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.31.4 — 28/11/2026
+
+### Mangueira
+
+- **Enter nos campos:** Enter em X, Y, Z ou na folga só aplica o valor digitado. Antes ele fechava o painel como
+  se fosse OK e a mangueira ficava gravada no meio do ajuste.
+- **Rótulo "raio pequeno":** quando o trecho apertado fica bem no ponto de passagem, o rótulo vai para o lado da
+  alça em vez de cobri-la, e se reposiciona quando a vista gira ou aproxima.
+- **Ajustar caminho:** a checagem de batida nas peças ficou mais fina; uma chapa fina no caminho não passa mais
+  despercebida entre dois pontos verificados.
+
 ## 1.31.3 — 28/11/2026
 
 ### Mangueira
