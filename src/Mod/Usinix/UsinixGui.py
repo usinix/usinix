@@ -663,9 +663,15 @@ class _FolhaObserver:
             FreeCAD.Console.PrintWarning("Usinix: nome antigo no documento: {}\n".format(exc))
         try:
             nome = doc.Name
-            QtCore.QTimer.singleShot(300, lambda n=nome: pintar_origens(FreeCAD.getDocument(n), so_visiveis=True))
+            QtCore.QTimer.singleShot(300, lambda n=nome: _pintar_origens_se_aberto(n))
         except Exception:
             pass
+
+
+def _pintar_origens_se_aberto(nome):
+    """O documento pode ter sido fechado antes do timer (ex.: aberto e fechado em seguida)."""
+    if nome in FreeCAD.listDocuments():
+        pintar_origens(FreeCAD.getDocument(nome), so_visiveis=True)
 
 
 # Planos e eixos da origem no azul Usinix; ao passar o mouse ficam no amarelo de destaque

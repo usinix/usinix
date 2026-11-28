@@ -15,6 +15,25 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.31.3 — 28/11/2026
+
+### Mangueira
+
+- **Ajustar caminho:** botão novo no painel. Quando o caminho só com as pontas fica abaixo do raio mínimo do
+  catálogo (furo na lateral e tubo de pé, por exemplo), ele procura 1 ou 2 pontos de passagem que deixam a
+  mangueira no raio mínimo, sem passar por dentro das peças, com o menor comprimento. Na criação isso acontece
+  sozinho, uma vez, quando o caminho inicial sai reprovado.
+- **Adicionar ponto:** com o caminho reprovado, o ponto novo já vai para onde o raio melhora (antes entrava em cima
+  da curva e a mangueira fazia "barriga").
+- **Coordenadas dos pontos:** campos X, Y e Z no painel para o ponto escolhido. O arraste na vista continua no
+  plano da tela; pelos campos o ponto vai para qualquer lugar (atrás da máquina, por exemplo).
+- **Aviso de raio:** sai da barra de status quando a mangueira é corrigida ou o documento fecha, e não fica mais
+  preso na janela de notificações.
+
+### Geral
+
+- Abrir um arquivo e fechá-lo logo em seguida não mostra mais erro de "documento desconhecido" no relatório.
+
 ## 1.31.2 — 27/11/2026
 
 ### Correções

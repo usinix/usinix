@@ -35,7 +35,10 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.31.2** (27/11/2026): Editar no cartão de propriedades abre o painel certo dos objetos do
+**Versão atual: 1.31.3** (28/11/2026): Mangueira com "Ajustar caminho" (acha os pontos de passagem que
+respeitam o raio mínimo, sozinho na criação), "Adicionar ponto" que melhora o raio e campos X/Y/Z dos pontos.
+
+Na 1.31.2: Editar no cartão de propriedades abre o painel certo dos objetos do
 Usinix; cartão com nomes em português e acento; rótulo "raio pequeno" da mangueira junto do trecho vermelho.
 
 Na 1.31.1: na Mangueira, as alças dos pontos de passagem ficam por cima e

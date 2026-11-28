@@ -43,17 +43,36 @@ def trechos_apertados(pts):
     return res
 
 
+_AVISOS = {}       # objeto (doc, nome) → texto posto na barra de status, para tirar quando deixa de valer
+
+
 def avisar_raio(obj):
-    """Depois do OK: o aviso de raio fica também na barra de status e no relatório, fora do painel."""
+    """Depois do OK: o aviso de raio fica também na barra de status e no relatório, fora do painel. Vai como
+    mensagem (não como alerta): alerta ficava preso na janela de notificações depois de corrigido."""
     if obj is None or not getattr(obj, "Aviso", ""):
+        limpar_aviso(obj)
         return ""
     txt = "%s: %s" % (obj.Label, obj.Aviso)
-    FreeCAD.Console.PrintWarning(txt + "\n")
+    FreeCAD.Console.PrintMessage(txt + "\n")
     try:
         FreeCADGui.getMainWindow().statusBar().showMessage(txt, 15000)
+        _AVISOS[(obj.Document.Name, obj.Name)] = txt
     except Exception:
         pass
     return txt
+
+
+def limpar_aviso(obj=None, doc_nome=None):
+    """Tira da barra o aviso de raio da mangueira (corrigida, apagada ou documento fechado)."""
+    try:
+        sb = FreeCADGui.getMainWindow().statusBar()
+    except Exception:
+        return
+    for chave in list(_AVISOS):
+        if (obj is not None and chave == (obj.Document.Name, obj.Name)) or (doc_nome and chave[0] == doc_nome):
+            if sb.currentMessage() == _AVISOS[chave]:
+                sb.clearMessage()
+            del _AVISOS[chave]
 
 
 # ============================================================================ vista
@@ -96,6 +115,8 @@ class VPMangueira:
             QtCore.QTimer.singleShot(0, lambda: self.pintar(obj))
         elif prop == "Apertados":
             self._marcar_apertados(obj)
+        elif prop == "Aviso" and not obj.Aviso:
+            limpar_aviso(obj)
 
     def onChanged(self, vobj, prop):
         pass
@@ -291,9 +312,26 @@ class PainelMangueira(P.PainelTarefa):
         for b in (self.bt_mais, self.bt_menos, self.bt_limpar):
             hl.addWidget(b)
         s3.widget(barra)
+        self.bt_ajustar = QtWidgets.QPushButton("Ajustar caminho (raio mínimo)")
+        self.bt_ajustar.setToolTip("Procura 1 ou 2 pontos de passagem que deixam a mangueira com o raio mínimo do "
+                                   "catálogo, sem passar por dentro das peças, com o menor comprimento.")
+        s3.widget(self.bt_ajustar)
+        # coordenadas do ponto escolhido: o arraste na vista anda só no plano da tela; aqui vai em qualquer eixo
+        self.cb_ponto = QtWidgets.QComboBox()
+        s3.linha("posicao", self.cb_ponto, "Ponto de passagem para digitar as coordenadas.", "Ponto")
+        self.coords = []
+        for eixo in "XYZ":
+            w = _numero(0.0, -1e6, 1e6, " mm", 1)
+            w.setKeyboardTracking(False)
+            s3.linha("posicao", w, "Coordenada %s do ponto (global)." % eixo, eixo)
+            w.valueChanged.connect(self._coord_digitada)
+            self.coords.append(w)
         self.bt_mais.clicked.connect(self.adicionar_ponto)
         self.bt_menos.clicked.connect(self.remover_ponto)
         self.bt_limpar.clicked.connect(self.limpar_pontos)
+        self.bt_ajustar.clicked.connect(lambda: self.ajustar_caminho())
+        self.cb_ponto.currentIndexChanged.connect(self._mostrar_coords)
+        self._ajuste_automatico_feito = False
 
         s4 = f.secao("Resultado", "info")
         self.lb_resultado = QtWidgets.QLabel("—")
@@ -306,6 +344,7 @@ class PainelMangueira(P.PainelTarefa):
         self._tipo()
         self.lados["A"].forma.setCurrentIndex(0)
         self._texto_pontos()
+        self._lista_pontos()
 
     # ---- campos
     def _avancar(self):
@@ -370,34 +409,120 @@ class PainelMangueira(P.PainelTarefa):
         return p, n
 
     def adicionar_ponto(self):
+        """Põe um ponto no meio do maior vão. Se o caminho está abaixo do raio mínimo, o ponto novo já vai para
+        onde o raio melhora (antes ele entrava em cima da curva reprovada e a mangueira fazia "barriga")."""
         if self.pendencia() is not None:
             return
         try:
-            self.pontos = M.ponto_novo(self._curva(), self.pontos)
+            novos = M.ponto_novo(self._curva(), self.pontos)
         except Exception as ex:
             self.form.mensagem.mostrar(str(ex), "erro")
             return
+        i = next((k for k in range(len(novos)) if k >= len(self.pontos) or novos[k] != self.pontos[k]), 0)
+        o = self._objeto()
+        if o is not None and o.Aviso:
+            pts, _r, _L, ok = self._ajustar(novos, [i])
+            if not ok:
+                pts, _r, _L, ok = self._ajustar(pts, list(range(len(pts))))
+            if not ok:
+                # o ponto perto da curva reprovada não sai do lugar ruim: busca do zero (1 ponto; 2 se precisar)
+                g = self._ajustar()
+                if g[3]:
+                    pts = g[0]
+            novos = pts
+            i = min(i, len(novos) - 1)
+        self.pontos = novos
         self._pontos_mudaram()
+        self.cb_ponto.setCurrentIndex(i)
+
+    def _ajustar(self, pontos=(), livres=None):
+        pa, na = self._ponta(self.ponta_a, "A")
+        pb, nb = self._ponta(self.ponta_b, "B")
+        pecas = [self.ponta_a.valores()[0][0], self.ponta_b.valores()[0][0]]
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            return M.ajustar_caminho(pa, na, pb, nb, self.tipo.currentData(), self.tamanho.currentData(),
+                                     self.lados["A"].termo(), self.lados["B"].termo(), pontos, livres,
+                                     doc=pecas[0].Document, pecas=pecas)
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+
+    def ajustar_caminho(self, automatico=False):
+        """Troca os pontos de passagem pelos que o ajuste achou (1 ou 2), se ficarem melhores que os de agora."""
+        if self.pendencia() is not None:
+            return None
+        try:
+            pts, r, L, ok = self._ajustar()
+        except Exception as ex:
+            self.form.mensagem.mostrar("Não foi possível ajustar o caminho: %s" % ex, "erro")
+            return None
+        if not ok and automatico:
+            return None
+        self.pontos = pts
+        self._ajuste_texto = ("Caminho ajustado%s: %d ponto(s), raio %s mm, %s mm entre capas."
+                              % (" sozinho" if automatico else "", len(pts), M._mm(r), M._mm(round(L))))
+        if not ok:
+            self._ajuste_texto = ("Não achei caminho com o raio mínimo sem bater nas peças; o melhor dá raio de "
+                                  "%s mm. Mude o terminal (45° ou 90°) ou afaste as pontas." % M._mm(r))
+        self._pontos_mudaram()
+        return ok
 
     def remover_ponto(self):
+        self._ajuste_texto = ""
         if self.pontos:
             self.pontos = self.pontos[:-1]
             self._pontos_mudaram()
 
     def limpar_pontos(self):
+        self._ajuste_texto = ""
         self.pontos = []
         self._pontos_mudaram()
 
     def _pontos_mudaram(self):
         self._texto_pontos()
+        self._lista_pontos()
         self._montar_arrastadores()
         self._campo_mudou()
 
+    def _lista_pontos(self):
+        atual = max(self.cb_ponto.currentIndex(), 0)
+        self.cb_ponto.blockSignals(True)
+        self.cb_ponto.clear()
+        for k in range(len(self.pontos)):
+            self.cb_ponto.addItem("Ponto %d" % (k + 1))
+        self.cb_ponto.setCurrentIndex(min(atual, len(self.pontos) - 1))
+        self.cb_ponto.blockSignals(False)
+        tem = bool(self.pontos)
+        for w in [self.cb_ponto] + self.coords:
+            w.setEnabled(tem)
+        self._mostrar_coords()
+
+    def _mostrar_coords(self, *_a):
+        i = self.cb_ponto.currentIndex()
+        if not (0 <= i < len(self.pontos)):
+            return
+        p = self.pontos[i]
+        for w, v in zip(self.coords, (p.x, p.y, p.z)):
+            w.blockSignals(True)
+            w.setValue(v)
+            w.blockSignals(False)
+
+    def _coord_digitada(self, *_a):
+        i = self.cb_ponto.currentIndex()
+        if 0 <= i < len(self.pontos):
+            self.arrastou(i, V(*[w.value() for w in self.coords]))
+
     def arrastou(self, i, ponto):
-        """Ponto de passagem i levado até ponto (o arraste na vista chama isto; os testes também)."""
+        """Ponto de passagem i levado até ponto (o arraste na vista e os campos X/Y/Z chamam isto)."""
         if 0 <= i < len(self.pontos):
             self.pontos[i] = V(ponto)
+            self._ajuste_texto = ""
             self._mover_alca(i)
+            if self.cb_ponto.currentIndex() != i:
+                self.cb_ponto.blockSignals(True)
+                self.cb_ponto.setCurrentIndex(i)
+                self.cb_ponto.blockSignals(False)
+            self._mostrar_coords()
             self._mudou()
 
     # ---- alças dos pontos de passagem
@@ -567,9 +692,16 @@ class PainelMangueira(P.PainelTarefa):
                   "Pressão de trabalho: %s" % U.fmt(dd["pt"], 0, " bar")]
         if o.Aviso:
             linhas.append("<span style='color:#B3261E'><b>%s</b></span>" % o.Aviso)
+        texto = getattr(self, "_ajuste_texto", "")
+        if texto:
+            linhas.append("<i>%s</i>" % texto)
         self.lb_resultado.setText("<br>".join(linhas))
         if not self._previa_erro and o.Aviso:
             self.form.mensagem.mostrar(o.Aviso, "erro")
+        # criação: o caminho só com as pontas saiu abaixo do raio mínimo → procura os pontos uma vez, sozinho
+        if (o.Aviso and self.editando is None and not self.pontos and not self._ajuste_automatico_feito):
+            self._ajuste_automatico_feito = True
+            QtCore.QTimer.singleShot(0, lambda: self.ajustar_caminho(automatico=True))
 
     def marcas(self):
         res = []
@@ -630,7 +762,9 @@ class PainelMangueira(P.PainelTarefa):
         for lado in self.lados.values():
             lado.carregar(obj)
         self.pontos = [V(p) for p in obj.Pontos]
+        self._ajuste_automatico_feito = True
         self._texto_pontos()
+        self._lista_pontos()
         self._montar_arrastadores()
 
     def props_edicao(self):

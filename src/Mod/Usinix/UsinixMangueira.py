@@ -473,6 +473,245 @@ def ponto_novo(c, pontos):
     return novos
 
 
+# ---------------------------------------------------------------------------------------------- ajuste do caminho
+# Só com as pontas, a curva sai reta da ponta A e chega reta na B; quando elas não se "olham" (furo na lateral e
+# tubo de pé, por exemplo), o raio fica muito abaixo do mínimo e nenhum tamanho de tangente resolve: falta um ponto
+# por onde a mangueira faça a volta. A busca abaixo procura 1 ponto (e, se não der, 2) que deixem o raio no mínimo
+# do catálogo, sem passar por dentro das peças, com o menor comprimento.
+
+def _obstaculos(doc, sempre, regiao, de):
+    """Sólidos visíveis perto da região; as peças das pontas (sempre) entram mesmo escondidas."""
+    res = []
+    for o in getattr(doc, "Objects", []):
+        if e_mangueira(o):
+            continue
+        try:
+            sh = o.Shape
+        except Exception:
+            continue
+        if sh.isNull() or not sh.Solids:
+            continue
+        if not getattr(o, "Visibility", True) and o not in sempre:
+            continue
+        if any(x for x in getattr(o, "InList", []) if hasattr(x, "Shape") and x.TypeId.startswith("Part")):
+            continue                      # entrada de outra operação (a de cima é que conta)
+        bb = sh.BoundBox
+        if bb.intersect(regiao):
+            res.append(sh)
+    return res
+
+
+class _Avaliador:
+    def __init__(self, ha, da, hb, db, rmin, de, obstaculos):
+        self.ha, self.da, self.hb, self.db = V(ha), V(da), V(hb), V(db)
+        self.rmin, self.de = rmin, de
+        self.obst = []
+        for sh in obstaculos:
+            bb = sh.BoundBox
+            bb.enlarge(de * 0.6)
+            self.obst.append((sh, bb))
+        self.cache = {}
+
+    def colisao(self, c):
+        """Quantos pontos da mangueira ficam dentro de uma peça (ou encostados nela)."""
+        if not self.obst:
+            return 0
+        import Part
+        L = c.length()
+        n = max(24, min(120, int(L / (self.de * 1.5))))
+        a, b = c.FirstParameter, c.LastParameter
+        margem = self.de * 1.2
+        bate = 0
+        for i in range(1, n):
+            t = a + (b - a) * i / n
+            if c.length(a, t) < margem or c.length(t, b) < margem:
+                continue
+            p = c.value(t)
+            for sh, bb in self.obst:
+                if not bb.isInside(p):
+                    continue
+                if sh.isInside(p, 1e-6, True) or sh.distToShape(Part.Vertex(p))[0] < self.de * 0.55:
+                    bate += 1
+                    break
+        return bate
+
+    def custo(self, pontos):
+        chave = tuple(round(x, 1) for q in pontos for x in (q.x, q.y, q.z))
+        if chave in self.cache:
+            return self.cache[chave]
+        try:
+            c = curva(self.ha, self.da, self.hb, self.db, pontos)
+        except Exception:
+            self.cache[chave] = (1e12, None)
+            return self.cache[chave]
+        r = min(rr for _t, _p, rr in raios(c, 240))
+        L = c.length()
+        alvo = self.rmin * 1.002                # mesma amostragem da mangueira; sobra mínima para não acusar 179,9
+        falta = max(0.0, alvo - r) / self.rmin
+        bate = self.colisao(c) if falta < 0.6 else 0
+        valor = L + falta * 1e5 + bate * 2e4 + (0 if falta < 0.6 else 1e5)
+        self.cache[chave] = (valor, (r, L, bate))
+        return self.cache[chave]
+
+
+def _refinar(av, pontos, livres, passo, passo_min, limite):
+    """Nelder-Mead nas coordenadas dos pontos livres (o melhor caminho fica encostado no raio mínimo, e andar só
+    pelos eixos travava longe dele), seguido de busca de padrão fina."""
+    pts0 = [V(p) for p in pontos]
+    livres = list(livres)
+
+    def montar_pts(x):
+        pts = list(pts0)
+        for k, i in enumerate(livres):
+            pts[i] = V(x[3 * k], x[3 * k + 1], x[3 * k + 2])
+        return pts
+
+    def f(x):
+        return av.custo(montar_pts(x))[0]
+    x0 = [c for i in livres for c in (pts0[i].x, pts0[i].y, pts0[i].z)]
+    n = len(x0)
+    simplex = [list(x0)]
+    for j in range(n):
+        x = list(x0)
+        x[j] += passo
+        simplex.append(x)
+    valores = [f(x) for x in simplex]
+    avals = n + 1
+    while avals < limite:
+        ordem = sorted(range(n + 1), key=lambda k: valores[k])
+        simplex = [simplex[k] for k in ordem]
+        valores = [valores[k] for k in ordem]
+        tam = max(max(abs(simplex[k][j] - simplex[0][j]) for j in range(n)) for k in range(1, n + 1))
+        if tam < passo_min:
+            break
+        cen = [sum(simplex[k][j] for k in range(n)) / n for j in range(n)]
+        pior = simplex[-1]
+        xr = [cen[j] + (cen[j] - pior[j]) for j in range(n)]
+        fr = f(xr)
+        avals += 1
+        if fr < valores[0]:
+            xe = [cen[j] + 2 * (cen[j] - pior[j]) for j in range(n)]
+            fe = f(xe)
+            avals += 1
+            simplex[-1], valores[-1] = (xe, fe) if fe < fr else (xr, fr)
+        elif fr < valores[-2]:
+            simplex[-1], valores[-1] = xr, fr
+        else:
+            xc = [cen[j] + 0.5 * (pior[j] - cen[j]) for j in range(n)]
+            fc = f(xc)
+            avals += 1
+            if fc < valores[-1]:
+                simplex[-1], valores[-1] = xc, fc
+            else:
+                for k in range(1, n + 1):
+                    simplex[k] = [simplex[0][j] + 0.5 * (simplex[k][j] - simplex[0][j]) for j in range(n)]
+                    valores[k] = f(simplex[k])
+                avals += n
+    k = min(range(n + 1), key=lambda i: valores[i])
+    return _padrao(av, montar_pts(simplex[k]), livres, max(passo_min * 4, 8.0), passo_min, limite // 3)
+
+
+def _padrao(av, pontos, livres, passo, passo_min, limite):
+    """Busca de padrão: anda cada coordenada dos pontos livres enquanto o custo cai, depois reduz o passo."""
+    pts = [V(p) for p in pontos]
+    melhor = av.custo(pts)[0]
+    eixos = (V(1, 0, 0), V(0, 1, 0), V(0, 0, 1))
+    avals = 0
+    while passo >= passo_min and avals < limite:
+        mudou = False
+        for i in livres:
+            for e in eixos:
+                for s in (1, -1):
+                    teste = list(pts)
+                    teste[i] = pts[i] + e * (s * passo)
+                    v = av.custo(teste)[0]
+                    avals += 1
+                    if v < melhor - 1e-6:
+                        melhor, pts, mudou = v, teste, True
+                        break
+        if not mudou:
+            passo /= 2.0
+    return pts, melhor
+
+
+def ajustar_caminho(pa, na, pb, nb, nome_tipo, tamanho, term_a, term_b, pontos=(), livres=None, doc=None,
+                    pecas=(), tempo_max=12.0):
+    """Pontos de passagem que deixam a mangueira com o raio mínimo do catálogo, sem bater nas peças, com o menor
+    comprimento. pontos/livres: com pontos já dados, só os de índice em livres se movem (None = procura do zero,
+    com 1 ponto e, se não der, 2). Devolve (pontos, raio, comprimento, ok)."""
+    import time
+    t0 = time.time()
+    dd = dados(nome_tipo, tamanho)
+    rmin, de = dd["rmin"], dd["de"]
+    pontos = [V(q) for q in pontos]
+    ta = tuple(term_a[:4]) + ((giro_para(pa, na, pontos[0] if pontos else pb) if term_a[4] is None else term_a[4]),)
+    tb = tuple(term_b[:4]) + ((giro_para(pb, nb, pontos[-1] if pontos else pa) if term_b[4] is None else term_b[4]),)
+    ma = medidas_terminal(nome_tipo, tamanho, ta[0], ta[1])
+    mb = medidas_terminal(nome_tipo, tamanho, tb[0], tb[1])
+    _sa, ha, da = terminal(pa, na, ta[3], ta[4], ma)
+    _sb, hb, db = terminal(pb, nb, tb[3], tb[4], mb)
+    s = 1.6 * rmin
+    ea, eb = ha + da * s, hb + db * s           # um trecho reto saindo de cada ponta
+    import FreeCAD as App
+    regiao = App.BoundBox()
+    for p in (ha, hb, ea, eb):
+        regiao.add(p)
+    regiao.enlarge(3 * rmin)
+    obst = _obstaculos(doc, list(pecas), regiao, de) if doc is not None else [o.Shape for o in pecas]
+    av = _Avaliador(ha, da, hb, db, rmin, de, obst)
+
+    def resumo(pts):
+        v, info = av.custo(pts)
+        return pts, info[0], info[1], info[2] == 0 and info[0] >= rmin * 0.999
+
+    if pontos and livres is not None:
+        pts, _v = _refinar(av, pontos, list(livres), rmin * 0.5, 2.0, 1500)
+        return resumo(pts)
+
+    # 1 ponto: grade na região, depois refina os melhores
+    cands = []
+    bb = regiao
+    n = 10
+    for i in range(n + 1):
+        for j in range(n + 1):
+            for k in range(n + 1):
+                q = V(bb.XMin + bb.XLength * i / n, bb.YMin + bb.YLength * j / n, bb.ZMin + bb.ZLength * k / n)
+                cands.append((av.custo([q])[0], [q]))
+    for q in ((ea + eb) * 0.5, ea, eb):
+        cands.append((av.custo([q])[0], [q]))
+    cands.sort(key=lambda x: x[0])
+    melhor = None
+    # refina os melhores de lugares diferentes (não só vizinhos de grade do mesmo vale)
+    escolhidos = []
+    for v, pts in cands:
+        if all((pts[0] - e[1][0]).Length > rmin for e in escolhidos):
+            escolhidos.append((v, pts))
+        if len(escolhidos) >= 10:
+            break
+    for _v, pts in escolhidos:
+        if time.time() - t0 > tempo_max * 0.5:
+            break
+        p, v = _refinar(av, pts, [0], rmin * 0.5, 2.0, 600)
+        if melhor is None or v < melhor[1]:
+            melhor = (p, v)
+    r1 = resumo(melhor[0])
+    if r1[3] or time.time() - t0 > tempo_max:
+        return r1
+    # 2 pontos: começa dos trechos retos das pontas (mais longe e mais perto)
+    melhor2 = None
+    for f in (1.0, 0.7, 1.5):
+        if time.time() - t0 > tempo_max:
+            break
+        pts = [ha + da * (s * f), hb + db * (s * f)]
+        p, v = _refinar(av, pts, [0, 1], rmin * 0.5, 2.0, 900)
+        if melhor2 is None or v < melhor2[1]:
+            melhor2 = (p, v)
+    r2 = resumo(melhor2[0]) if melhor2 else r1
+    if r2[3] and (not r1[3] or r2[2] < r1[2]):
+        return r2
+    return r1 if r1[3] or not r2[3] else r2
+
+
 # ---------------------------------------------------------------------------------------------- objeto
 def _rotulo_terminal(familia, sistema, rosca, ligacao, forma):
     if familia == "pneumatica":

@@ -23722,6 +23722,7 @@ class T188Mangueira(unittest.TestCase):
         V = FreeCAD.Vector
         FreeCADGui.Selection.clearSelection()
         p = G.PainelMangueira()
+        p._ajuste_automatico_feito = True       # este teste é do arraste (o ajuste sozinho tem o T192)
         p.mostrar()
         T62PainelDeComando._esp(self, 0.3)
         self.assertIsNotNone(p.pendencia())
@@ -24017,3 +24018,151 @@ class T191MangueiraNoCartao(unittest.TestCase):
         self.assertGreaterEqual((q - p.pontos[0]).Length, 3 * p._raio_alca() - 1e-6, "não cobre a alça")
         p.pontos = []
         self.assertEqual(p.lugar_do_aviso(curto + longo), longo[len(longo) // 2])
+
+
+class T192MangueiraAjusteDoCaminho(unittest.TestCase):
+    """1.31.3 (itens 46–49, caso MG02 do Ronne): unidade hidráulica com furo Ø20 na lateral ligada ao topo de um
+    tubo 1/2" sch80 de pé, a 800 mm. Só com as pontas o raio sai 23 mm (mínimo 180): o ajuste acha os pontos,
+    "Adicionar ponto" melhora o raio, X/Y/Z digitados movem o ponto e o aviso da barra some quando corrigido."""
+
+    def setUp(self):
+        import Part
+        V = FreeCAD.Vector
+        self.doc = novo_doc("UsinixT192Ajuste")
+        u = self.doc.addObject("Part::Feature", "Unidade")
+        u.Label = "Unidade hidráulica"
+        u.Shape = Part.makeBox(400, 300, 400).cut(Part.makeCylinder(10, 40, V(370, 150, 250), V(1, 0, 0)))
+        t = self.doc.addObject("Part::Feature", "Tubo")
+        t.Label = 'Tubo 1/2" sch80'
+        t.Shape = Part.makeCylinder(21.34 / 2, 600, V(1200, 150, 0)).cut(
+            Part.makeCylinder(13.87 / 2, 600, V(1200, 150, 0)))
+        self.doc.recompute()
+        self.a = (u, [("Edge%d" % (i + 1)) for i, e in enumerate(u.Shape.Edges) if hasattr(e.Curve, "Radius")
+                      and abs(e.Curve.Center.x - 400) < 1e-6][0])
+        self.b = (t, [("Edge%d" % (i + 1)) for i, e in enumerate(t.Shape.Edges) if hasattr(e.Curve, "Radius")
+                      and abs(e.Curve.Center.z - 600) < 1e-6 and abs(e.Curve.Radius - 21.34 / 2) < 1e-6][0])
+
+    def tearDown(self):
+        try:
+            FreeCADGui.Control.closeDialog()
+        except Exception:
+            pass
+        T62PainelDeComando._esp(self, 0.2)
+        fechar(self.doc)
+
+    def _sem_colisao(self, m):
+        mang = m.Shape.Solids[0]
+        for o in (self.a[0], self.b[0]):
+            self.assertGreater(mang.distToShape(o.Shape)[0], 1.0, "a mangueira não pode encostar em %s" % o.Label)
+
+    def test_ajuste_acha_o_raio_minimo(self):
+        import time
+        import UsinixMangueira as M
+        m = M.criar(self.a, self.b, doc=self.doc)
+        self.assertLess(float(m.RaioMedido), 40.0, "caso do MG02: só com as pontas o raio fica muito pequeno")
+        pa, na, _d = M.ponta_de(*self.a)
+        pb, nb, _d = M.ponta_de(*self.b)
+        t = time.time()
+        pts, r, L, ok = M.ajustar_caminho(pa, na, pb, nb, m.Tipo, m.Tamanho, m.Proxy._term(m, "A"),
+                                          m.Proxy._term(m, "B"), doc=self.doc, pecas=[self.a[0], self.b[0]])
+        self.assertLess(time.time() - t, 20.0)
+        self.assertTrue(ok)
+        self.assertIn(len(pts), (1, 2))
+        m.Pontos = pts
+        self.doc.recompute()
+        self.assertEqual(m.Aviso, "")
+        self.assertGreaterEqual(float(m.RaioMedido), float(m.RaioMinimo) - 0.05)
+        self.assertLess(float(m.Corte), 2300.0, "o ajuste busca o caminho curto (o Ronne achou 2.065 mm)")
+        self._sem_colisao(m)
+
+    def _painel(self, automatico):
+        import UsinixMangueiraGui as G
+        p = G.PainelMangueira()
+        p._ajuste_automatico_feito = not automatico
+        p.mostrar()
+        T62PainelDeComando._esp(self, 0.3)
+        p.ponta_a.aceitar(self.a[0], [self.a[1]])
+        p.ponta_b.aceitar(self.b[0], [self.b[1]])
+        T62PainelDeComando._esp(self, 0.8)
+        return p
+
+    def test_criacao_ajusta_sozinha(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        import time
+        p = self._painel(True)
+        t = time.time()
+        while not p.pontos and time.time() - t < 25:
+            T62PainelDeComando._esp(self, 0.3)
+        T62PainelDeComando._esp(self, 0.8)
+        self.assertTrue(p.pontos, "o caminho reprovado devia ganhar pontos sozinho")
+        o = p._objeto()
+        self.assertEqual(o.Aviso, "")
+        self.assertIn("sozinho", p.lb_resultado.text())
+        self.assertTrue(p.accept())
+        FreeCADGui.Control.closeDialog()
+        T62PainelDeComando._esp(self, 0.3)
+        import UsinixMangueira as M
+        m = [x for x in self.doc.Objects if M.e_mangueira(x)][0]
+        self.assertEqual(m.Aviso, "")
+        self._sem_colisao(m)
+
+    def test_adicionar_ponto_melhora_o_raio(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        p = self._painel(False)
+        o = p._objeto()
+        antes = float(o.RaioMedido)
+        self.assertTrue(o.Aviso)
+        p.adicionar_ponto()
+        T62PainelDeComando._esp(self, 0.8)
+        o = p._objeto()
+        self.assertEqual(len(p.pontos), 1)
+        self.assertGreater(float(o.RaioMedido), antes * 3, "o ponto novo devia ir para onde o raio melhora")
+        self.assertEqual(o.Aviso, "")
+
+    def test_coordenadas_digitadas(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        V = FreeCAD.Vector
+        p = self._painel(False)
+        p.adicionar_ponto()
+        T62PainelDeComando._esp(self, 0.5)
+        self.assertTrue(p.coords[1].isEnabled())
+        self.assertAlmostEqual(p.coords[0].value(), p.pontos[0].x, 1)
+        p.coords[1].setValue(-250.0)           # atrás da unidade: fora do plano da tela
+        T62PainelDeComando._esp(self, 0.6)
+        self.assertAlmostEqual(p.pontos[0].y, -250.0, 6)
+        tr = p._arrastadores[0][0].translation.getValue()
+        self.assertAlmostEqual(tr[1], -250.0, 3, "a alça acompanha")
+        self.assertAlmostEqual(p._objeto().Pontos[0].y, -250.0, 3, "a prévia acompanha")
+        p.arrastou(0, V(800, 400, 900))
+        self.assertAlmostEqual(p.coords[2].value(), 900.0, 6, "o arraste atualiza os campos")
+
+    def test_aviso_da_barra_some_quando_corrigido(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        import UsinixMangueira as M
+        import UsinixMangueiraGui as G
+        m = M.criar(self.a, self.b, doc=self.doc)
+        sb = FreeCADGui.getMainWindow().statusBar()
+        G.avisar_raio(m)
+        self.assertIn("abaixo do mínimo", sb.currentMessage())
+        pa, na, _d = M.ponta_de(*self.a)
+        pb, nb, _d = M.ponta_de(*self.b)
+        m.Pontos = M.ajustar_caminho(pa, na, pb, nb, m.Tipo, m.Tamanho, m.Proxy._term(m, "A"),
+                                     m.Proxy._term(m, "B"), doc=self.doc, pecas=[self.a[0], self.b[0]])[0]
+        self.doc.recompute()
+        T62PainelDeComando._esp(self, 0.2)
+        self.assertEqual(m.Aviso, "")
+        self.assertNotIn("abaixo do mínimo", sb.currentMessage())
+        # e ao fechar o documento
+        m.Pontos = []
+        self.doc.recompute()
+        G.avisar_raio(m)
+        self.assertIn("abaixo do mínimo", sb.currentMessage())
+        nome = self.doc.Name
+        fechar(self.doc)
+        self.doc = novo_doc("UsinixT192Outro")
+        T62PainelDeComando._esp(self, 0.3)
+        self.assertNotIn("abaixo do mínimo", sb.currentMessage(), "aviso do documento %s fechado" % nome)

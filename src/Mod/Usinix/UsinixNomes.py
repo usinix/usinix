@@ -186,6 +186,11 @@ def limpar_barra_do_documento(nome):
     if marca in (sb.currentMessage() or ""):
         sb.clearMessage()
         n += 1
+    try:
+        import UsinixMangueiraGui
+        UsinixMangueiraGui.limpar_aviso(doc_nome=nome)
+    except Exception:
+        pass
     return n
 
 
