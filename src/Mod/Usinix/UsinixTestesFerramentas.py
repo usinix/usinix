@@ -2387,6 +2387,28 @@ class T26Versao(unittest.TestCase):
         import UsinixVersao
         self.assertIn(UsinixVersao.texto(), FreeCADGui.getMainWindow().windowTitle())
 
+    def test_icone_da_barra_de_tarefas_cheio(self):
+        """O ícone da janela (barra de tarefas) ocupa o quadrado como os dos outros programas; até a 1.31.4 era o
+        cubo com margem transparente e em 24 px o desenho tinha 14 px."""
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        import UsinixGui
+        from PySide import QtWidgets
+        UsinixGui.apply_window_branding()
+        app = QtWidgets.QApplication.instance()
+        for ic, s in [(FreeCADGui.getMainWindow().windowIcon(), s) for s in (16, 20, 24, 32, 48, 64)] + [
+                (app.windowIcon(), 24)]:
+            im = ic.pixmap(s, s).toImage()
+            self.assertEqual(im.width(), s, "tamanho %d px sem imagem própria" % s)
+            xs, ys = [], []
+            for y in range(s):
+                for x in range(s):
+                    if (im.pixel(x, y) >> 24) & 0xFF > 40:
+                        xs.append(x)
+                        ys.append(y)
+            lado = max(max(xs) - min(xs), max(ys) - min(ys)) + 1
+            self.assertGreaterEqual(lado, 0.85 * s, "em %d px o desenho ocupa só %d px" % (s, lado))
+
     def test_splash_da_instalacao_tem_prioridade(self):
         import shutil
         import UsinixGui

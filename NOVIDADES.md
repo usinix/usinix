@@ -15,6 +15,14 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.31.5 — 30/11/2026
+
+### Geral
+
+- **Ícone na barra de tarefas:** agora do mesmo tamanho dos ícones dos outros programas. A janela usava o cubo
+  com margem transparente em volta e, em 24 px, o desenho ocupava só 14 px; passou a usar o ícone do programa,
+  com o cubo maior nos tamanhos pequenos. O atalho fixado na barra muda com o pacote completo.
+
 ## 1.31.4 — 28/11/2026
 
 ### Mangueira

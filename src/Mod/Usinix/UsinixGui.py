@@ -20,6 +20,19 @@ PARAM_PATH = "User parameter:BaseApp/Preferences/Mod/Usinix"
 ADDON_DIR = os.path.dirname(os.path.abspath(__file__))
 RES_DIR = os.path.join(ADDON_DIR, "Resources")
 ICON_PATH = os.path.join(RES_DIR, "icons", "usinix.png")
+# Ícone da janela e da barra de tarefas: o mesmo do .exe (quadrado azul cheio; cubo colorido nos tamanhos
+# pequenos). Até a 1.31.4 a janela usava o usinix.png, um cubo com muita margem transparente, e na barra de
+# tarefas ficava menor que os ícones dos outros programas.
+TAMANHOS_ICONE_APP = (16, 20, 24, 32, 40, 48, 64, 128, 256)
+
+
+def icone_do_app():
+    ic = QtGui.QIcon()
+    for t in TAMANHOS_ICONE_APP:
+        f = os.path.join(RES_DIR, "icons", "usinix_app_%d.png" % t)
+        if os.path.isfile(f):
+            ic.addFile(f, QtCore.QSize(t, t))
+    return ic if not ic.isNull() else QtGui.QIcon(ICON_PATH)
 SPLASH_SRC = os.path.join(RES_DIR, "splash_image.png")
 # Tema "Usinix Claro": pacote de preferências embutido (share/Gui/PreferencePacks). Até a 1.4.1 o pacote do
 # programa se chamava "Prumo Claro" e a 1.4.0 procurava só "Usinix Claro": a abertura parava com "falha ao
@@ -66,10 +79,11 @@ def apply_window_branding():
     # O MainWindow do FreeCAD monta o título a partir do applicationName,
     # então os títulos gerados depois (troca de documento) já saem "Usinix".
     app.setApplicationName(APP_NAME)
-    if os.path.isfile(ICON_PATH):
-        app.setWindowIcon(QtGui.QIcon(ICON_PATH))
+    icone = icone_do_app()
+    app.setWindowIcon(icone)
     mw = FreeCADGui.getMainWindow()
     if mw is not None:
+        mw.setWindowIcon(icone)
         doc = FreeCAD.ActiveDocument
         try:
             import UsinixVersao

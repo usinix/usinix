@@ -35,7 +35,9 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.31.4** (28/11/2026): na Mangueira, Enter nos campos só aplica o valor (não fecha o painel)
+**Versão atual: 1.31.5** (30/11/2026): ícone da barra de tarefas do tamanho dos outros programas.
+
+Na 1.31.4: na Mangueira, Enter nos campos só aplica o valor (não fecha o painel)
 e o rótulo "raio pequeno" sai de cima da alça.
 
 Na 1.31.3: Mangueira com "Ajustar caminho" (acha os pontos de passagem que

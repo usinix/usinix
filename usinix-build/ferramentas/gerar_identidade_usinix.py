@@ -2,6 +2,7 @@
 
 Saídas (mesmos nomes de antes, para nenhuma referência quebrar):
   src/Mod/Usinix/Resources/icons/usinix.svg, usinix.png (256), usinix_64.png, usinix.ico   símbolo colorido
+  src/Mod/Usinix/Resources/icons/usinix_app_{16..256}.png                                 ícone da janela/barra de tarefas
   src/Main/icon.ico, package/WindowsInstaller/icons/FreeCAD.ico, usinix-build/icones/*.ico   ícone do app
   src/Gui/Icons/freecad.svg, freecad-icon-{16,32,48,64}.png                               ícone da janela
   usinix-build/ferramentas/splash/splash_base.png                                          tela de abertura (sem selo)
@@ -60,10 +61,14 @@ def desenhar(lado, cores=CORES, fundo=None, margem=0.0):
 
 
 def icone_app(lado):
-    # nos tamanhos pequenos o fundo escuro some: cubo colorido, maior, sem fundo
+    # nos tamanhos pequenos o fundo escuro some: cubo colorido, sem fundo, com 90% da altura (como os ícones
+    # dos outros programas na barra de tarefas; com -0,12 ficava com 74%)
     if lado <= 24:
-        return desenhar(lado, CORES, None, margem=-0.12)
+        return desenhar(lado, CORES, None, margem=-0.25)
     return desenhar(lado, CORES_CLARAS, FUNDO_APP, margem=0.0)
+
+
+TAMANHOS_APP = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 
 
 def salvar_ico(caminho, tamanhos=(16, 24, 32, 48, 64, 128, 256)):
@@ -128,6 +133,8 @@ def main():
     desenhar(256).save(os.path.join(icons, "usinix.png"), optimize=True)
     desenhar(64).save(os.path.join(icons, "usinix_64.png"), optimize=True)
     salvar_ico(os.path.join(icons, "usinix.ico"))
+    for t in TAMANHOS_APP:      # ícone da janela (barra de tarefas): o mesmo do .exe, cheio, e não o cubo solto
+        icone_app(t).save(os.path.join(icons, "usinix_app_%d.png" % t), optimize=True)
     for destino in (os.path.join(RAIZ, "src", "Main", "icon.ico"),
                     os.path.join(RAIZ, "package", "WindowsInstaller", "icons", "FreeCAD.ico"),
                     os.path.join(RAIZ, "usinix-build", "icones", "FreeCAD.ico"),
