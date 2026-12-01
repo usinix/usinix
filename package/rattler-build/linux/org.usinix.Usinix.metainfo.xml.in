@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Usinix: descrição para as lojas de Linux (AppImageHub e catálogos que usam o AppStream).
+     O create_bundle.sh troca @VERSAO@ e @DATA@ e grava em usr/share/metainfo do AppImage. -->
+<component type="desktop-application">
+  <id>org.usinix.Usinix</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LGPL-2.1-or-later</project_license>
+  <name>Usinix</name>
+  <summary>Parametric 3D CAD for metalworking, in Portuguese</summary>
+  <summary xml:lang="pt-BR">CAD 3D paramétrico da metal-mecânica, em português</summary>
+  <developer id="br.com.sework">
+    <name>Sework Engenharia</name>
+  </developer>
+  <!-- developer_name: para catálogos com AppStream antigo (o AppImageHub usa o 0.11) -->
+  <developer_name>Sework Engenharia</developer_name>
+  <launchable type="desktop-id">org.usinix.Usinix.desktop</launchable>
+  <icon type="stock">org.usinix.Usinix</icon>
+  <description>
+    <p>
+      Usinix is a free parametric 3D CAD program in Brazilian Portuguese, made for metalworking:
+      people who design, fabricate and inspect parts, machines, boilermaking and steel structures.
+    </p>
+    <p xml:lang="pt-BR">
+      O Usinix é um CAD 3D paramétrico livre e gratuito, em português, feito para a metal-mecânica:
+      quem projeta, fabrica e inspeciona peças, máquinas, caldeiraria e estruturas de aço.
+    </p>
+    <p>It covers:</p>
+    <p xml:lang="pt-BR">Ele traz:</p>
+    <ul>
+      <li>Parts and assemblies, sheet metal and welded steel structures</li>
+      <li xml:lang="pt-BR">Peças e montagens, chapa dobrada e estruturas soldadas</li>
+      <li>Piping and ducts, and standard bolts and nuts</li>
+      <li xml:lang="pt-BR">Tubulação e dutos, e parafusos e porcas pela norma</li>
+      <li>Technical drawings in the ABNT standard for fabrication</li>
+      <li xml:lang="pt-BR">Desenho técnico ABNT para a fabricação</li>
+      <li>Steel structure checks under Brazilian standards and finite element simulation</li>
+      <li xml:lang="pt-BR">Cálculo de estruturas metálicas pelas normas brasileiras e simulação por elementos finitos</li>
+    </ul>
+    <p>
+      Usinix is based on FreeCAD, but it is not an official FreeCAD project and is not maintained
+      by the FreeCAD community.
+    </p>
+    <p xml:lang="pt-BR">
+      O Usinix é baseado no FreeCAD, mas não é um projeto oficial do FreeCAD nem é mantido pela
+      comunidade do FreeCAD.
+    </p>
+  </description>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Start screen</caption>
+      <caption xml:lang="pt-BR">Tela inicial</caption>
+      <image>https://raw.githubusercontent.com/usinix/usinix/main/.github/images/usinix/tela-inicial.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Part tab with a bracket</caption>
+      <caption xml:lang="pt-BR">Aba Peça com um suporte</caption>
+      <image>https://raw.githubusercontent.com/usinix/usinix/main/.github/images/usinix/aba-peca.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Bent sheet metal</caption>
+      <caption xml:lang="pt-BR">Chapa metálica dobrada</caption>
+      <image>https://raw.githubusercontent.com/usinix/usinix/main/.github/images/usinix/chapa-metalica.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Welded structure with utilization ratio</caption>
+      <caption xml:lang="pt-BR">Estrutura soldada com a taxa de uso</caption>
+      <image>https://raw.githubusercontent.com/usinix/usinix/main/.github/images/usinix/estrutura-assistente.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Piping tab</caption>
+      <caption xml:lang="pt-BR">Aba Tubulação</caption>
+      <image>https://raw.githubusercontent.com/usinix/usinix/main/.github/images/usinix/aba-tubulacao.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>ABNT drawing sheet with views and bill of materials</caption>
+      <caption xml:lang="pt-BR">Folha ABNT com vistas e lista de materiais</caption>
+      <image>https://raw.githubusercontent.com/usinix/usinix/main/.github/images/usinix/folha-abnt.png</image>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>Graphics</category>
+    <category>Engineering</category>
+  </categories>
+  <keywords>
+    <keyword>CAD</keyword>
+    <keyword>3D</keyword>
+    <keyword>metalworking</keyword>
+    <keyword>sheet metal</keyword>
+    <keyword>steel structure</keyword>
+    <keyword>piping</keyword>
+    <keyword>technical drawing</keyword>
+    <keyword xml:lang="pt-BR">metal-mecânica</keyword>
+    <keyword xml:lang="pt-BR">caldeiraria</keyword>
+    <keyword xml:lang="pt-BR">chapa</keyword>
+    <keyword xml:lang="pt-BR">estrutura metálica</keyword>
+    <keyword xml:lang="pt-BR">tubulação</keyword>
+    <keyword xml:lang="pt-BR">desenho técnico</keyword>
+  </keywords>
+  <url type="homepage">https://github.com/usinix/usinix</url>
+  <url type="bugtracker">https://github.com/usinix/usinix/issues</url>
+  <url type="vcs-browser">https://github.com/usinix/usinix</url>
+  <url type="contribute">https://github.com/usinix/usinix/blob/main/CONTRIBUTING.md</url>
+  <provides>
+    <binary>usinix</binary>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">1024</display_length>
+  </requires>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSAO@" date="@DATA@">
+      <url type="details">https://github.com/usinix/usinix/releases/tag/v@VERSAO@</url>
+    </release>
+  </releases>
+</component>

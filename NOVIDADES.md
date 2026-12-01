@@ -15,6 +15,15 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.32.1 — 01/12/2026
+
+### Instalação
+
+- **Usinix nas lojas de AppImage do Linux:** o pacote para Linux (AppImage) agora traz a descrição do
+  Usinix no padrão das lojas (AppStream), com resumo, capturas de tela, licença e versão, além do atalho
+  e do ícone do Usinix no lugar onde as lojas procuram. É o que o catálogo AppImageHub e as lojas que
+  usam o catálogo dele pedem para listar o programa. Os do FreeCAD, que vinham junto, saíram do pacote.
+
 ## 1.32.0 — 30/11/2026
 
 ![Preferências com o cartão Vista 3D e a árvore transparente sobre a peça](.github/images/novidades/1.32.0.webp)

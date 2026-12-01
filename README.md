@@ -35,8 +35,11 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.32.0** (30/11/2026): Preferências numa janela só, cores da vista 3D e visual do cubo de
-navegação, Propriedades do lado direito, árvore transparente e botão direito da árvore enxuto.
+**Versão atual: 1.32.1** (01/12/2026): o pacote para Linux (AppImage) traz a descrição do Usinix no
+padrão das lojas de AppImage.
+
+Na 1.32.0: Preferências numa janela só, cores da vista 3D e visual do cubo de navegação, Propriedades do
+lado direito, árvore transparente e botão direito da árvore enxuto.
 
 Na 1.31.5: ícone da barra de tarefas do tamanho dos outros programas.
 

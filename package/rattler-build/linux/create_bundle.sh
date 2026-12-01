@@ -60,6 +60,19 @@ cp ../../../src/Mod/Usinix/Resources/icons/usinix.svg AppDir/org.usinix.Usinix.s
 cp ../../../src/Mod/Usinix/Resources/icons/usinix.png AppDir/org.usinix.Usinix.png
 ln -sf org.usinix.Usinix.png AppDir/.DirIcon
 
+# Usinix: atalho, ícone e descrição (AppStream) também em usr/share, onde as lojas de Linux procuram
+# (AppImageHub). Os do FreeCAD que vêm no ambiente saem, para não haver dois programas no pacote.
+rm -f ${conda_env}/share/applications/org.freecad.FreeCAD.desktop
+rm -f ${conda_env}/share/metainfo/org.freecad.FreeCAD.metainfo.xml ${conda_env}/share/metainfo/org.freecad.FreeCAD.appdata.xml
+mkdir -p ${conda_env}/share/applications ${conda_env}/share/metainfo \
+         ${conda_env}/share/icons/hicolor/scalable/apps ${conda_env}/share/icons/hicolor/256x256/apps
+cp AppDir/org.usinix.Usinix.desktop ${conda_env}/share/applications/
+cp AppDir/org.usinix.Usinix.svg ${conda_env}/share/icons/hicolor/scalable/apps/
+cp AppDir/org.usinix.Usinix.png ${conda_env}/share/icons/hicolor/256x256/apps/  # o usinix.png já é 256x256
+sed -e "s/@VERSAO@/${BUILD_TAG:-0}/g" -e "s/@DATA@/$(date -u +%Y-%m-%d)/g" \
+    org.usinix.Usinix.metainfo.xml.in > ${conda_env}/share/metainfo/org.usinix.Usinix.appdata.xml
+# (nome .appdata.xml, aceito pelo AppStream: o teste do AppImageHub só lê e confere arquivos com esse final)
+
 # Remove __pycache__ folders and .pyc files
 find . -path "*/__pycache__/*" -delete
 find . -name "*.pyc" -type f -delete
