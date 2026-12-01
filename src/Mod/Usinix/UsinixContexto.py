@@ -188,8 +188,8 @@ def itens_para(selecao):
         if itens:
             return itens
     if so_esbocos and len(objs) == 1 and not subs:
-        itens += ["Usinix_CtxExtrudar", "Usinix_CtxCavidade", "Usinix_CtxRevolucao", "Usinix_CtxFuro",
-                  "Usinix_CtxEditarEsboco"]
+        # "Editar esboço" já vem do próprio esboço, no topo do menu (não repete aqui)
+        itens += ["Usinix_CtxExtrudar", "Usinix_CtxCavidade", "Usinix_CtxRevolucao", "Usinix_CtxFuro"]
     elif so_esbocos and not subs:
         itens += ["Usinix_CtxExtrudar", "Usinix_CtxCavidade"]
     elif tipos == {"Face"}:
@@ -247,7 +247,148 @@ class Manipulador:
             return []
 
 
-_estado = {"manip": None}
+# ---------------------------------------------------------------- menu enxuto da árvore
+# Botão direito na árvore: o FreeCAD põe ~45 itens (o menu passava da altura de uma tela de notebook e quebrava em
+# duas colunas). Ficam à vista o que é do objeto (Editar…, comandos do Usinix) e o dia a dia; o resto vai para
+# "Mais opções".
+A_VISTA = ("Std_ToggleVisibility", "Std_SetAppearance", "Std_Copy", "Std_Paste", "Std_Delete")
+SO_PROGRAMACAO = ("Std_SendToPythonConsole", "Std_Expressions")
+TEXTOS = {"Ocular seleção": "Ocultar seleção", "Search Objects": "Procurar objetos",
+          "Mostrar Itens Ocultos em árvore": "Mostrar itens ocultos na árvore",
+          "Alternar Visibilidade em Árvore": "Ocultar na árvore", "Fechar Documento": "Fechar documento",
+          "Configurações da Árvore": "Configurações da árvore"}
+ROTULO_MAIS = "Mais opções"
+
+
+def enxuto():
+    return FreeCAD.ParamGet(UsinixUtil.PARAM_PATH).GetBool("MenuContextoEnxuto", True)
+
+
+def _programando():
+    return not FreeCAD.ParamGet(UsinixUtil.PARAM_PATH).GetBool("ModoDistribuicao", True)
+
+
+def _acoes_da_arvore():
+    """QActions próprias das árvores (Renomear, Recalcular, Mostrar ocultos…): filhas do Gui::TreeWidget."""
+    from PySide import QtGui, QtWidgets
+    mw = FreeCADGui.getMainWindow()
+    saida = {}
+    for t in mw.findChildren(QtWidgets.QTreeWidget) if mw else []:
+        if t.metaObject().className() == "Gui::TreeWidget":
+            for a in t.findChildren(QtGui.QAction):
+                saida[id(a)] = a
+    return saida
+
+
+def menu_da_arvore(menu):
+    """True se o menu é o do botão direito na árvore (tem Propriedades e ações da própria árvore)."""
+    if menu.property("usinix_mais") or menu.property("usinix_enxuto"):
+        return False
+    acoes = menu.actions()
+    if not any(a.objectName() in ("Std_Properties", "Std_Expressions") for a in acoes):
+        return False
+    da_arvore = _acoes_da_arvore()
+    return any(id(a) in da_arvore for a in acoes)
+
+
+def enxugar(menu):
+    """Reorganiza o menu da árvore: do objeto e dia a dia à vista, o resto em "Mais opções"."""
+    from PySide import QtWidgets
+    menu.setProperty("usinix_enxuto", True)
+    acoes = menu.actions()
+    da_arvore = _acoes_da_arvore()
+    for a in acoes:
+        t = a.text().replace("&", "")
+        if t in TEXTOS:
+            a.setText(TEXTOS[t])
+        if a.menu() is not None:
+            for b in a.menu().actions():
+                tb = b.text().replace("&", "")
+                if tb in TEXTOS:
+                    b.setText(TEXTOS[tb])
+    # topo: ações do próprio objeto (Editar esboço, Corpo ativo…) vêm antes do primeiro separador
+    topo = []
+    for a in acoes:
+        if a.isSeparator():
+            break
+        if not a.objectName() or a.objectName().startswith("Usinix_"):
+            topo.append(a)
+    usinix = [a for a in acoes if a.objectName().startswith("Usinix_") and a not in topo]
+    renomear = [a for a in acoes if id(a) in da_arvore and a.text().replace("&", "") == "Renomear"]
+    fechar = [a for a in acoes if id(a) in da_arvore and a.text().replace("&", "") in ("Fechar documento",)]
+    dia = []
+    for nome in A_VISTA:
+        for a in acoes:
+            if a.objectName() == nome and a.isVisible() and (a.isEnabled() or nome != "Std_Paste"):
+                dia.append(a)
+    ficam = topo + usinix + renomear + fechar + dia
+    resto = [a for a in acoes if a not in ficam and not a.isSeparator() and a.isVisible()
+             and (_programando() or a.objectName() not in SO_PROGRAMACAO)
+             and (a.isEnabled() or a.objectName() not in ("Std_Cut", "Std_Paste"))]
+    for a in acoes:
+        menu.removeAction(a)
+    grupos = [topo, usinix, renomear + fechar + dia]
+    for g in grupos:
+        if not g:
+            continue
+        if menu.actions():
+            menu.addSeparator()
+        for a in g:
+            menu.addAction(a)
+    if resto:
+        mais = QtWidgets.QMenu(ROTULO_MAIS, menu)
+        mais.setProperty("usinix_mais", True)
+        anterior_sep = True
+        ultimo_grupo = None
+        for a in resto:
+            grupo = _grupo_de(a, acoes)
+            if ultimo_grupo is not None and grupo != ultimo_grupo and not anterior_sep:
+                mais.addSeparator()
+            mais.addAction(a)
+            anterior_sep = False
+            ultimo_grupo = grupo
+        if menu.actions():
+            menu.addSeparator()
+        menu.addMenu(mais)
+    return menu
+
+
+def _grupo_de(a, acoes):
+    """Índice do bloco (entre separadores) em que a ação estava no menu original."""
+    g = 0
+    for b in acoes:
+        if b.isSeparator():
+            g += 1
+        elif b is a:
+            return g
+    return g
+
+
+def _criar_filtro():
+    from PySide import QtCore, QtWidgets
+
+    class Filtro(QtCore.QObject):
+        def eventFilter(self, obj, ev):
+            try:
+                if ev.type() == QtCore.QEvent.Polish and isinstance(obj, QtWidgets.QMenu) and enxuto() and \
+                        menu_da_arvore(obj):
+                    enxugar(obj)
+            except Exception as exc:
+                FreeCAD.Console.PrintLog("Usinix menu enxuto: %s\n" % exc)
+            return False
+    return Filtro()
+
+
+_estado = {"manip": None, "filtro": None}
+
+
+def instalar_menu_enxuto():
+    from PySide import QtWidgets
+    app = QtWidgets.QApplication.instance()
+    if app is not None and _estado["filtro"] is None:
+        _estado["filtro"] = _criar_filtro()
+        app.installEventFilter(_estado["filtro"])
+    return _estado["filtro"]
 
 
 def registrar_comandos():
@@ -259,6 +400,10 @@ def install():
     if _estado["manip"] is None:
         _estado["manip"] = Manipulador()
         FreeCADGui.addWorkbenchManipulator(_estado["manip"])
+    try:
+        instalar_menu_enxuto()
+    except Exception as exc:
+        FreeCAD.Console.PrintLog("Usinix menu enxuto: %s\n" % exc)
 
 
 def uninstall():

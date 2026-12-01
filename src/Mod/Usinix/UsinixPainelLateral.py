@@ -68,6 +68,53 @@ def ligado():
     return _params().GetBool("PainelLateralUnico", True)
 
 
+def direita():
+    """Propriedades num painel próprio, do lado direito da tela (fora das abas da árvore)."""
+    return _params().GetBool("PropriedadesADireita", False)
+
+
+def transparente():
+    """Árvore transparente, por cima da vista 3D (modo sobreposto do FreeCAD)."""
+    return _params().GetBool("ArvoreTransparente", False)
+
+
+def sobreposto(d):
+    """True se o painel está no modo sobreposto (por cima da vista 3D), fora da área de painéis."""
+    if d is None:
+        return False
+    w = d.parentWidget()
+    while w is not None:
+        if w.metaObject().className() == "Gui::OverlayTabWidget":
+            return True
+        w = w.parentWidget()
+    return False
+
+
+def _grupo_da_tela(d):
+    """O quadro sobreposto (Gui::OverlayTabWidget) que contém o painel, ou None."""
+    w = d.parentWidget() if d is not None else None
+    while w is not None:
+        if w.metaObject().className() == "Gui::OverlayTabWidget":
+            return w
+        w = w.parentWidget()
+    return None
+
+
+def nas_abas(ds):
+    """Painéis que formam as abas da esquerda, na ordem (sem a árvore sobreposta nem as propriedades à direita)."""
+    saida = []
+    for nome in ORDEM:
+        d = ds.get(nome)
+        if d is None:
+            continue
+        if nome == ARVORE and (transparente() or sobreposto(d)):
+            continue
+        if nome == PROPRIEDADES and direita():
+            continue
+        saida.append(d)
+    return saida
+
+
 def _escuro():
     try:
         import UsinixEstilo
@@ -125,16 +172,16 @@ def barra_de_abas(mw=None):
     if mw is None:
         return None
     ds = docks(mw)
-    arv = ds.get(ARVORE)
-    if arv is None:
+    alvos = [_ptr(d) for d in nas_abas(ds)]
+    if not alvos:
         return None
-    alvo = _ptr(arv)
-    for bar in mw.findChildren(QtWidgets.QTabBar):
-        if bar.parent() is not mw:
-            continue
-        for i in range(bar.count()):
-            if bar.tabData(i) == alvo:
-                return bar
+    for alvo in alvos:
+        for bar in mw.findChildren(QtWidgets.QTabBar):
+            if bar.parent() is not mw:
+                continue
+            for i in range(bar.count()):
+                if bar.tabData(i) == alvo:
+                    return bar
     return None
 
 
@@ -285,6 +332,9 @@ def juntar_de_novo():
     for nome in (ARVORE, PROPRIEDADES):
         if ds.get(nome) is not None:
             ds[nome].show()
+    if not direita() and ds.get(PROPRIEDADES) is not None and \
+            mw.dockWidgetArea(ds[PROPRIEDADES]) == QtCore.Qt.RightDockWidgetArea:
+        mw.addDockWidget(QtCore.Qt.LeftDockWidgetArea, ds[PROPRIEDADES])
     _juntar(mw, ds)
     for n, d in ds.items():
         _sem_titulo(d)
@@ -309,13 +359,13 @@ def _titulos(bar, ds):
         n = dock_da_aba(bar, i, ds)
         if n:
             visiveis.append(n)
-    largura = max(bar.width(), ds[ARVORE].width() if ARVORE in ds else 0)
+    largura = max(bar.width(), max((d.width() for d in nas_abas(ds)), default=0))
     precisa = sum(fm.horizontalAdvance(titulo_real(n)) + 18 + 34 for n in visiveis) * 1.08
     compacto = _params().GetBool("AbasCompactas", True) and precisa > largura
     _estado["compacto"] = compacto
     atual = aba_atual()
     for n, d in ds.items():
-        quer = titulo_real(n) if (not compacto or n == atual) else ""
+        quer = titulo_real(n) if (not compacto or n == atual or n not in visiveis) else ""
         if d.windowTitle() != quer:
             d.setWindowTitle(quer)
         act = d.toggleViewAction()
@@ -419,12 +469,10 @@ def acomodar(dock):
     area = QtCore.Qt.LeftDockWidgetArea
     if mw.dockWidgetArea(dock) != area:
         mw.addDockWidget(area, dock)
-    arv = ds[ARVORE]
-    if dock not in mw.tabifiedDockWidgets(arv):
-        ancora = ds.get(APARENCIA) or ds.get(PROPRIEDADES) or arv
-        if ancora.isFloating():
-            ancora = arv
-        mw.tabifyDockWidget(ancora, dock)
+    grupo = [d for d in nas_abas(ds) if d is not dock and not d.isFloating()
+             and mw.dockWidgetArea(d) == area and (d.isVisible() or d is not ds.get(TAREFA))]
+    if grupo and dock not in mw.tabifiedDockWidgets(grupo[0]):
+        mw.tabifyDockWidget(grupo[-1], dock)
     nome = dock.objectName()
     if nome in EXTRAS:
         _cabecalho(dock, nome)
@@ -459,7 +507,9 @@ def _estilizar(bar):
 
 # ---------------------------------------------------------------- arranjo
 def _juntar(mw, ds):
-    """Uma vez por sessão: os três painéis em abas, à esquerda, na ordem Árvore | Propriedades | comando."""
+    """Uma vez por sessão: os painéis em abas, à esquerda, na ordem Árvore | Propriedades | comando.
+    Com as propriedades à direita elas ficam num painel próprio desse lado; com a árvore transparente ela fica
+    por cima da vista 3D (o FreeCAD guarda esse modo e o refaz ao abrir)."""
     arv, prop, apar, tar = ds.get(ARVORE), ds.get(PROPRIEDADES), ds.get(APARENCIA), ds.get(TAREFA)
     if arv is None or prop is None:
         return
@@ -469,18 +519,145 @@ def _juntar(mw, ds):
     _estado["juntou"] = True
     area = QtCore.Qt.LeftDockWidgetArea
     mw.setTabPosition(area, QtWidgets.QTabWidget.North)
-    for d in (arv, prop, apar, tar):
-        if d is not None and mw.dockWidgetArea(d) != area:
+    grupo = nas_abas(ds)
+    for d in grupo:
+        if mw.dockWidgetArea(d) != area:
             mw.addDockWidget(area, d)
-    anterior = arv
-    for d in (prop, apar, tar):
-        if d is None:
-            continue
-        if d not in mw.tabifiedDockWidgets(arv):
-            mw.tabifyDockWidget(anterior, d)
-        anterior = d
-    if arv.isVisible():
-        arv.raise_()      # começa pela árvore
+    if direita() and not sobreposto(prop):
+        _para_direita(mw, prop)
+    if grupo:
+        primeiro = grupo[0]
+        anterior = primeiro
+        for d in grupo[1:]:
+            if d not in mw.tabifiedDockWidgets(primeiro):
+                mw.tabifyDockWidget(anterior, d)
+            anterior = d
+        if primeiro.isVisible() and primeiro is not tar:
+            primeiro.raise_()      # começa pela árvore
+    if transparente() and not sobreposto(arv) and _estado.get("tentativas_transp", 0) < 3:
+        QtCore.QTimer.singleShot(0, lambda: ligar_transparencia(True))
+
+
+def _para_direita(mw, prop):
+    if mw.dockWidgetArea(prop) != QtCore.Qt.RightDockWidgetArea or prop in mw.tabifiedDockWidgets(prop):
+        mw.addDockWidget(QtCore.Qt.RightDockWidgetArea, prop)
+    prop.show()
+    try:
+        mw.resizeDocks([prop], [max(300, prop.width())], QtCore.Qt.Horizontal)
+    except Exception:
+        pass
+
+
+def _ponto_livre(w):
+    """Um ponto (global) em cima do painel w que não esteja coberto por outra janela (as preferências, por
+    exemplo), ou None."""
+    r = w.rect()
+    for fy in (0.5, 0.3, 0.7, 0.15, 0.85):
+        for fx in (0.5, 0.25, 0.75, 0.1, 0.9):
+            pt = w.mapToGlobal(QtCore.QPoint(int(r.width() * fx), int(r.height() * fy)))
+            achado = QtWidgets.QApplication.widgetAt(pt)
+            if achado is not None and (achado is w or w.isAncestorOf(achado)):
+                return pt
+    return None
+
+
+def _apertar_cursor_em(w, comando):
+    """Os comandos de painel sobreposto do FreeCAD agem no painel debaixo do cursor (ou no que tem o foco):
+    leva o cursor até um ponto livre do painel por um instante, roda o comando e devolve o cursor.
+    Devolve False se não achou como apontar para o painel."""
+    QtWidgets.QApplication.processEvents()
+    antes = QtGui.QCursor.pos()
+    pt = _ponto_livre(w)
+    if pt is None:
+        return False
+    try:
+        QtGui.QCursor.setPos(pt)
+        for _i in range(20):
+            if (QtGui.QCursor.pos() - pt).manhattanLength() <= 2:
+                break
+            QtWidgets.QApplication.processEvents()
+            time.sleep(0.01)
+        else:
+            return False
+        FreeCADGui.runCommand(comando, 0)
+        return True
+    finally:
+        QtGui.QCursor.setPos(antes)
+
+
+def _acao_transparente(grupo):
+    for a in grupo.findChildren(QtGui.QAction):
+        if a.data() == "OBTN Transparent":
+            return a
+    return None
+
+
+def ligar_transparencia(ligar):
+    """Árvore por cima da vista 3D com fundo transparente (ligar) ou de volta às abas do painel (desligar)."""
+    mw = FreeCADGui.getMainWindow()
+    ds = docks(mw)
+    arv = ds.get(ARVORE)
+    if mw is None or arv is None:
+        return False
+    if ligar:
+        if not sobreposto(arv):
+            if not arv.isVisible() and not arv.isFloating() and not arv.toggleViewAction().isChecked():
+                return False
+            if not arv.isVisible():
+                # escondida (tela inicial na frente): faz quando o painel voltar
+                _estado["juntou"] = False
+                return False
+            _estado["tentativas_transp"] = _estado.get("tentativas_transp", 0) + 1
+            if arv.isFloating():
+                arv.setFloating(False)
+            # sozinha (fora das abas), senão o FreeCAD leva junto o grupo todo de abas, até o Comando escondido
+            outros = [d for d in mw.tabifiedDockWidgets(arv) if d is not arv]
+            mw.addDockWidget(QtCore.Qt.LeftDockWidgetArea, arv)
+            for d in outros:
+                if d in mw.tabifiedDockWidgets(arv):
+                    mw.addDockWidget(mw.dockWidgetArea(d) or QtCore.Qt.LeftDockWidgetArea, d)
+            arv.show()
+            QtWidgets.QApplication.processEvents()
+            _apertar_cursor_em(arv, "Std_DockOverlayToggle")
+        grupo = _grupo_da_tela(arv)
+        if grupo is None:
+            return False
+        a = _acao_transparente(grupo)
+        if a is not None and not a.isChecked():
+            a.trigger()
+        _com_titulo(arv, titulo_real(ARVORE))
+        return sobreposto(arv)
+    if sobreposto(arv):
+        _apertar_cursor_em(arv, "Std_DockOverlayToggle")
+        QtWidgets.QApplication.processEvents()
+    return not sobreposto(arv)
+
+
+def aplicar_arranjo():
+    """Depois de mudar Propriedades à direita ou Árvore transparente nas preferências: arruma na hora."""
+    mw = FreeCADGui.getMainWindow()
+    ds = docks(mw)
+    prop, arv = ds.get(PROPRIEDADES), ds.get(ARVORE)
+    if mw is None or prop is None or arv is None:
+        return False
+    _estado["tentativas_transp"] = 0
+    if not arv.isVisible() and not sobreposto(arv):
+        _estado["juntou"] = False         # painel escondido (tela inicial): arruma quando ele voltar
+        return True
+    if not transparente() and sobreposto(arv):
+        ligar_transparencia(False)
+    if direita():
+        if prop.isFloating():
+            prop.setFloating(False)
+        _para_direita(mw, prop)
+    elif mw.dockWidgetArea(prop) == QtCore.Qt.RightDockWidgetArea:
+        mw.addDockWidget(QtCore.Qt.LeftDockWidgetArea, prop)
+    _estado["juntou"] = False
+    _juntar(mw, docks(mw))
+    if transparente() and not sobreposto(arv):
+        ligar_transparencia(True)
+    organizar()
+    return True
 
 
 def _comando(ds, no_inicio):
@@ -575,11 +752,20 @@ def organizar(no_inicio=False):
                 _estado["aviso_cartoes"] = True
                 FreeCAD.Console.PrintWarning("Usinix: propriedades em cartões: {}\n".format(exc))
     _nomear(ds)
-    arv = ds.get(ARVORE)
-    juntos = set(mw.tabifiedDockWidgets(arv)) | {arv} if arv is not None else set()
+    grupo = nas_abas(ds)
+    ancora = grupo[0] if grupo else None
+    juntos = set(mw.tabifiedDockWidgets(ancora)) | {ancora} if ancora is not None else set()
     for n, d in ds.items():
+        if n == ARVORE and sobreposto(d):
+            _com_titulo(d, titulo_real(n))     # cabeçalho do FreeCAD, com os botões do modo sobreposto
+            continue
+        if n == PROPRIEDADES and direita() and not d.isFloating() and \
+                mw.dockWidgetArea(d) == QtCore.Qt.RightDockWidgetArea:
+            _com_titulo(d, titulo_real(n))     # sozinha à direita: o título diz o que é
+            continue
         separado = d.isFloating() or mw.dockWidgetArea(d) != QtCore.Qt.LeftDockWidgetArea or \
-            (n in (PROPRIEDADES, APARENCIA, TAREFA) and d.isVisible() and d not in juntos)
+            (n in (ARVORE, PROPRIEDADES, APARENCIA, TAREFA) and d is not ancora and d.isVisible() and
+             d not in juntos)
         if separado:
             # solto ou em outro lado: com barra de título (e nome) para poder arrastar de volta
             _com_titulo(d, titulo_real(n))

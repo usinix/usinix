@@ -15,6 +15,41 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.32.0 — 30/11/2026
+
+![Preferências com o cartão Vista 3D e a árvore transparente sobre a peça](.github/images/novidades/1.32.0.webp)
+
+### Preferências
+
+- **Preferências redesenhadas, numa janela só:** a janela de Preferências (a mesma do menu Editar ›
+  Preferências e do botão da faixa) agora tem dez grupos do Usinix, em cartões: Geral, Aparência, Mouse e
+  navegação, Painel e árvore, Esboço, Peça, Desenho, Importar e exportar, Simulação e Sistema. Eles juntam as
+  opções do Usinix com as do FreeCAD que se usam no dia a dia (cópias de segurança, recuperação automática,
+  qualidade da vista, zoom, grade do esboço, refinar a peça, diedro, STEP, DXF, simulação, avisos). "Seus dados"
+  (empresa, projetista, responsável técnico) vão para a legenda das pranchas, o autor e a empresa dos arquivos e
+  o cabeçalho do STEP e do IGES. O que é de cada objeto (estilo de cota, hachura, parâmetros do calculador) fica
+  nas propriedades dele. As páginas originais do FreeCAD ficam escondidas; quem programa liga em Sistema › Para
+  quem programa, e elas aparecem com "Avançado:" na frente, em português. "Começar" saiu (a tela inicial é a do
+  Usinix) e, na página Bancadas, Part e Part Design viraram uma linha só ("Peça"), que não pode ser desligada,
+  assim como o Esboço.
+- **Cores da vista 3D:** cartão novo "Vista 3D" com cinco esquemas (Padrão, Aço azul, Estúdio escuro,
+  Catálogo Sework, Grafite e latão). Cada um muda o fundo, a cor das peças novas, as arestas e a cor da
+  pré-visualização ao adicionar e ao retirar material. Vale na hora, também nas peças abertas que estavam na cor
+  padrão; peça pintada à mão continua como está.
+- **Cubo de navegação:** quatro visuais (Padrão, Azul sólido, Vidro, Sinalização), com miniatura de cada um.
+- **Propriedades do lado direito:** opção no cartão Painel lateral que tira as Propriedades das abas da árvore e
+  põe num painel próprio à direita da tela.
+- **Árvore transparente:** opção que deixa a árvore por cima da vista 3D, com fundo transparente. O painel do
+  comando continua normal, à esquerda, enquanto um comando está aberto.
+
+### Árvore
+
+- **Botão direito enxuto:** o menu da árvore tinha uns 45 itens (no Corpo, 937 px de altura) e num notebook
+  quebrava em duas colunas. Agora ficam à vista os comandos do objeto (Editar…, os do Usinix), Renomear,
+  Mostrar/ocultar, Aparência, Copiar, Colar e Excluir; o resto foi para "Mais opções". "Editar esboço" não aparece
+  mais duas vezes e "Ocular seleção" virou "Ocultar seleção". Dá para voltar ao menu completo em Preferências ›
+  Usinix › Aparência.
+
 ## 1.31.5 — 30/11/2026
 
 ### Geral

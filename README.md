@@ -35,7 +35,10 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.31.5** (30/11/2026): ícone da barra de tarefas do tamanho dos outros programas.
+**Versão atual: 1.32.0** (30/11/2026): Preferências numa janela só, cores da vista 3D e visual do cubo de
+navegação, Propriedades do lado direito, árvore transparente e botão direito da árvore enxuto.
+
+Na 1.31.5: ícone da barra de tarefas do tamanho dos outros programas.
 
 Na 1.31.4: na Mangueira, Enter nos campos só aplica o valor (não fecha o painel)
 e o rótulo "raio pequeno" sai de cima da alça.

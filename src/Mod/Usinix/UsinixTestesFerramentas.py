@@ -105,6 +105,42 @@ def fechar(doc):
         pass
 
 
+def com_preferencias(acao, comando="Usinix_Preferencias", espera=900):
+    """Roda o comando que abre a janela de Preferências (modal) e, com ela aberta, chama acao(janela, campos),
+    onde campos junta os campos de todas as páginas do Usinix. Fecha a janela e devolve o que acao devolveu
+    (ou levanta o erro de dentro dela)."""
+    import traceback
+    from PySide import QtCore, QtWidgets
+    import UsinixPreferencias as P
+    res = {}
+
+    tentativas = [0]
+
+    def dentro():
+        d = QtWidgets.QApplication.activeModalWidget()
+        if d is None and tentativas[0] < 75:
+            tentativas[0] += 1                     # a janela ainda está montando as páginas
+            QtCore.QTimer.singleShot(200, dentro)
+            return
+        try:
+            campos = {}
+            if d is not None:
+                for pg in d.findChildren(QtWidgets.QWidget, "UsinixUI"):
+                    if isinstance(pg, P.PaginaUsinix):
+                        campos.update(pg.campos)
+            res["r"] = acao(d, campos)
+        except Exception:
+            res["erro"] = traceback.format_exc()
+        finally:
+            if d is not None:
+                d.reject()
+    QtCore.QTimer.singleShot(espera, dentro)
+    FreeCADGui.runCommand(comando, 0)
+    if "erro" in res:
+        raise AssertionError(res["erro"])
+    return res.get("r")
+
+
 def esboco_retangulo(body, larg=40.0, alt=20.0, nome="Sketch", suporte=None):
     import Part
     import Sketcher
@@ -514,8 +550,9 @@ class T13MenuContexto(unittest.TestCase):
     def test_esboco(self):
         import UsinixContexto
         it = UsinixContexto.itens_para([(self.sk, [])])
-        for c in ("Usinix_CtxExtrudar", "Usinix_CtxCavidade", "Usinix_CtxRevolucao", "Usinix_CtxEditarEsboco"):
+        for c in ("Usinix_CtxExtrudar", "Usinix_CtxCavidade", "Usinix_CtxRevolucao"):
             self.assertIn(c, it)
+        self.assertNotIn("Usinix_CtxEditarEsboco", it, "o próprio esboço já traz Editar esboço no menu")
 
     def test_face_plana(self):
         import UsinixContexto
@@ -10366,21 +10403,20 @@ class T73Preferencias(unittest.TestCase):
         tinha = "ModoDistribuicao" in g.GetBools()
         antes = g.GetBool("ModoDistribuicao", True)
         try:
-            FreeCADGui.runCommand("Usinix_Preferencias", 0)
-            self._esp(0.6)
-            j = P._estado["janela"]
-            sw = j.campos["programacao"]
-            self.assertFalse(sw.isChecked(), "por padrão Relatório e console ficam fechados")
-            sw.setChecked(True)
-            self._esp(0.3)
-            rel = FreeCADGui.getMainWindow().findChild(QtWidgets.QDockWidget, "Report view")
-            self.assertFalse(g.GetBool("ModoDistribuicao", True))
-            if rel is not None:
-                self.assertTrue(rel.isVisible())
-            sw.setChecked(False)
-            self._esp(0.3)
-            if rel is not None:
-                self.assertFalse(rel.isVisible())
+            def acao(_d, campos):
+                sw = campos["programacao"]
+                self.assertFalse(sw.isChecked(), "por padrão Relatório e console ficam fechados")
+                sw.setChecked(True)
+                self._esp(0.3)
+                rel = FreeCADGui.getMainWindow().findChild(QtWidgets.QDockWidget, "Report view")
+                self.assertFalse(g.GetBool("ModoDistribuicao", True))
+                if rel is not None:
+                    self.assertTrue(rel.isVisible())
+                sw.setChecked(False)
+                self._esp(0.3)
+                if rel is not None:
+                    self.assertFalse(rel.isVisible())
+            com_preferencias(acao)
         finally:
             if tinha:
                 g.SetBool("ModoDistribuicao", antes)
@@ -10388,21 +10424,160 @@ class T73Preferencias(unittest.TestCase):
                 g.RemBool("ModoDistribuicao")
     def test_abre_e_grava(self):
         import UsinixPreferencias as P
-        FreeCADGui.runCommand("Usinix_Preferencias", 0)
-        self._esp(0.6)
-        j = P._estado["janela"]
-        self.assertIsNotNone(j)
-        self.assertTrue(j.isVisible())
-        self.assertEqual(textos_com_problema(j), [])
-        sw = j.campos["EnquadrarAoSairDoEsboco"]
-        sw.setChecked(not self.antes)
-        self._esp(0.1)
-        self.assertEqual(self.g.GetBool("EnquadrarAoSairDoEsboco", True), not self.antes)
-        nomes = [j.campos["esquema"].itemText(i) for i in range(j.campos["esquema"].count())]
-        self.assertTrue(any(n.startswith("Padrão") for n in nomes), nomes)
-        self.assertFalse(any(n in ("Internal", "MKS") for n in nomes), nomes)
-        for k in ("PainelLateralUnico", "RetirarAutomaticasEmConflito", "VerificarAtualizacoes", "tema", "decimais"):
-            self.assertIn(k, j.campos)
+        from PySide import QtCore, QtWidgets
+
+        def acao(d, campos):
+            # uma janela só (a de Preferências do programa), com os 10 grupos do Usinix no topo, aberta no Geral
+            self.assertIsNotNone(d)
+            self.assertEqual(d.metaObject().className(), "Gui::Dialog::DlgPreferencesImp")
+            arv = d.findChild(QtWidgets.QTreeView, "groupsTreeView")
+            m = arv.model()
+            nossos = [n for _g, n, _i, _c in P.GRUPOS]
+            self.assertEqual([m.item(i).text() for i in range(len(nossos))], nossos)
+            for i in range(len(nossos)):
+                self.assertFalse(arv.isRowHidden(i, QtCore.QModelIndex()))
+                self.assertTrue(arv.isRowHidden(0, m.item(i).index()), "sem a linha repetida da página")
+            pilha = d.findChild(QtWidgets.QStackedWidget, "groupWidgetStack")
+            self.assertEqual(pilha.currentWidget().currentWidget().windowTitle(), "Geral")
+            for i in range(len(nossos)):                 # cada grupo: nenhum texto cortado
+                idx = m.item(i).child(0).index()
+                arv.clicked.emit(idx)
+                self._esp(0.15)
+                pg = pilha.currentWidget().currentWidget()
+                self.assertEqual(pg.windowTitle(), nossos[i])
+                self.assertEqual(textos_com_problema(pg), [], nossos[i])
+            arv.clicked.emit(m.item(0).child(0).index())
+            sw = campos["EnquadrarAoSairDoEsboco"]
+            sw.setChecked(not self.antes)
+            self._esp(0.1)
+            self.assertEqual(self.g.GetBool("EnquadrarAoSairDoEsboco", True), not self.antes)
+            nomes = [campos["esquema"].itemText(i) for i in range(campos["esquema"].count())]
+            self.assertTrue(any(n.startswith("Padrão") for n in nomes), nomes)
+            self.assertFalse(any(n in ("Internal", "MKS") for n in nomes), nomes)
+            for k in ("PainelLateralUnico", "RetirarAutomaticasEmConflito", "VerificarAtualizacoes", "tema",
+                      "decimais", "esquema_vista", "cubo_vista", "programacao", P.AVANCADO, "Document/CountBackupFiles",
+                      "View/AntiAliasing", "Mod/Part/STEP/Scheme", "Mod/Draft/DxfImportMode",
+                      "Mod/Sketcher/LeaveSketchWithEscape", "Mod/PartDesign/RefineModel", "NotificationArea/NotificationTime"):
+                self.assertIn(k, campos)
+        com_preferencias(acao)
+
+    def test_cartoes_gravam_na_configuracao_do_freecad(self):
+        import UsinixPreferencias as P
+        import UsinixFolhas
+        caminhos = {"Document": ("CountBackupFiles", "prefCompany", "prefAuthor"), "View": ("Orthographic", "Perspective"),
+                    "Mod/Draft": ("DxfImportMode", "dxfImportAsShapes", "dxfImportAsFused"),
+                    "Mod/Part/STEP": ("Scheme", "Company", "Author"), "Mod/Part/IGES": ("Company", "Author"),
+                    "Mod/Fem/General": ("UseTempDirectory", "UseBesideDirectory", "UseCustomDirectory")}
+        guardado = {c: P._par(c).GetContents() or [] for c in caminhos}
+        cad = UsinixFolhas.cadastro()
+
+        def restaurar():
+            for c, chaves in caminhos.items():
+                g = P._par(c)
+                for k in chaves:
+                    for rem in (g.RemInt, g.RemBool, g.RemString, g.RemFloat, g.RemUnsigned):
+                        rem(k)
+                tipos = {"Integer": g.SetInt, "Boolean": g.SetBool, "String": g.SetString, "Float": g.SetFloat,
+                         "Unsigned Long": g.SetUnsigned}
+                for t, k, v in guardado[c]:
+                    if k in chaves and t in tipos:
+                        tipos[t](k, v)
+            UsinixFolhas.gravar_cadastro(cad)
+        self.addCleanup(restaurar)
+        pg = P.PaginaUsinix()
+        try:
+            c = pg.campos
+            c["Document/CountBackupFiles"].setValue(7)
+            self.assertEqual(P._par("Document").GetInt("CountBackupFiles"), 7)
+            cam = c["View/Orthographic"]
+            cam.setCurrentIndex(1)
+            self.assertFalse(P._par("View").GetBool("Orthographic", True))
+            self.assertTrue(P._par("View").GetBool("Perspective", False))
+            cam.setCurrentIndex(0)
+            self.assertTrue(P._par("View").GetBool("Orthographic", False))
+            dxf = c["Mod/Draft/DxfImportMode"]
+            dxf.setCurrentIndex(3)                       # uma forma só
+            self.assertEqual(P._par("Mod/Draft").GetInt("DxfImportMode"), 3)
+            self.assertTrue(P._par("Mod/Draft").GetBool("dxfImportAsFused"))
+            self.assertFalse(P._par("Mod/Draft").GetBool("dxfImportAsShapes", True))
+            step = c["Mod/Part/STEP/Scheme"]
+            step.setCurrentIndex(1)
+            self.assertEqual(P._par("Mod/Part/STEP").GetString("Scheme"), "AP242DIS")
+            pasta = c["Mod/Fem/General/UseTempDirectory"]
+            pasta.setCurrentIndex(1)
+            g = P._par("Mod/Fem/General")
+            self.assertEqual([g.GetBool(k) for k in ("UseTempDirectory", "UseBesideDirectory", "UseCustomDirectory")],
+                             [False, True, False])
+            # Seus dados: legenda das pranchas, autor e empresa do arquivo e cabeçalho do STEP/IGES
+            c["folha_empresa"].setText("Metalúrgica Teste")
+            c["folha_projetista"].setText("Ana")
+            self.assertEqual(P._par("Document").GetString("prefCompany"), "Metalúrgica Teste")
+            self.assertEqual(P._par("Document").GetString("prefAuthor"), "Ana")
+            self.assertEqual(P._par("Mod/Part/STEP").GetString("Company"), "Metalúrgica Teste")
+            self.assertEqual(P._par("Mod/Part/IGES").GetString("Author"), "Ana")
+            self.assertEqual(UsinixFolhas.cadastro()["empresa"], "Metalúrgica Teste")
+        finally:
+            pg.deleteLater()
+
+    def test_menu_editar_preferencias_abre_a_mesma_janela_com_o_usinix_em_primeiro(self):
+        from PySide import QtCore, QtWidgets
+        import UsinixPreferencias as P
+
+        def acao(d, campos):
+            self.assertEqual(d.metaObject().className(), "Gui::Dialog::DlgPreferencesImp")
+            arv = d.findChild(QtWidgets.QTreeView, "groupsTreeView")
+            m = arv.model()
+            self.assertEqual(m.item(0).text(), "Geral")
+            pilha = d.findChild(QtWidgets.QStackedWidget, "groupWidgetStack")
+            self.assertEqual(pilha.currentWidget().property("GroupName"), P.GRUPO, "abre no Geral do Usinix")
+            self.assertIn("tema", campos)
+        com_preferencias(acao, "Std_DlgPreferences")
+        self.assertEqual(len(P.registrar_paginas()), len(P.GRUPOS), "páginas registradas uma vez só")
+
+    def test_grupos_com_nomes_do_usinix_e_bancadas_essenciais(self):
+        from PySide import QtCore, QtWidgets
+        import UsinixPreferencias as P
+        antes = P._p().GetBool(P.AVANCADO, False)
+        self.addCleanup(lambda: P._p().SetBool(P.AVANCADO, antes))
+        P._p().SetBool(P.AVANCADO, False)
+
+        def acao(d, campos):
+            arv = d.findChild(QtWidgets.QTreeView, "groupsTreeView")
+            m = arv.model()
+            nossos = {g for g, _n, _i, _c in P.GRUPOS}
+            freecad = [i for i in range(m.rowCount()) if m.item(i).data(P.PAPEL_GRUPO) not in nossos]
+            self.assertTrue(freecad)
+            self.assertTrue(all(arv.isRowHidden(i, QtCore.QModelIndex()) for i in freecad),
+                            "páginas do FreeCAD escondidas por padrão")
+            # liga as avançadas: aparecem, com "Avançado:" e nomes em português; Começar continua fora
+            campos[P.AVANCADO].setChecked(True)
+            self._esp(0.2)
+            textos = {m.item(i).data(P.PAPEL_GRUPO): m.item(i).text() for i in range(m.rowCount())}
+            for interno, nome in (("Part/Part Design", "Peça"), ("Sketcher", "Esboço"), ("Workbenches", "Bancadas")):
+                self.assertEqual(textos[interno], P.PREFIXO_AVANCADO + nome)
+            for i in freecad:
+                oculto = arv.isRowHidden(i, QtCore.QModelIndex())
+                self.assertEqual(oculto, m.item(i).data(P.PAPEL_GRUPO) == "Start", m.item(i).text())
+            nomes = [m.item(i).text() for i in range(m.rowCount())]
+            self.assertEqual(len(nomes), len(set(nomes)), "grupo com nome repetido: %s" % nomes)
+            campos[P.AVANCADO].setChecked(False)
+            self._esp(0.2)
+            self.assertTrue(all(arv.isRowHidden(i, QtCore.QModelIndex()) for i in freecad))
+            itens = {w.objectName(): w for w in d.findChildren(QtWidgets.QWidget)
+                     if w.metaObject().className() == "Gui::Dialog::wbListItem"}
+            for nome in ("PartDesignWorkbench", "SketcherWorkbench"):
+                liga = itens[nome].findChildren(QtWidgets.QCheckBox)[0]
+                self.assertTrue(liga.isChecked() and not liga.isEnabled(), nome + " não pode ser desligada")
+            textos = [lb.text() for lb in itens["PartDesignWorkbench"].findChildren(QtWidgets.QLabel)]
+            self.assertIn("Peça (Part e Part Design)", textos)
+            lista = itens["PartWorkbench"].parentWidget()
+            while not isinstance(lista, QtWidgets.QListWidget):
+                lista = lista.parentWidget()
+            ocultas = [lista.itemWidget(lista.item(k)).objectName() for k in range(lista.count())
+                       if lista.item(k).isHidden()]
+            self.assertEqual(ocultas, ["PartWorkbench"], "Part fica junto com Part Design")
+            self.assertTrue(itens["PartWorkbench"].findChildren(QtWidgets.QCheckBox)[0].isChecked())
+        com_preferencias(acao, "Std_DlgPreferences")
 
     def test_botao_da_faixa(self):
         import UsinixRibbon
@@ -12188,7 +12363,7 @@ class T83FaixaDoMomento(unittest.TestCase):
     def test_preferencia_liga_e_desliga_a_faixa_do_momento(self):
         import UsinixPreferencias as PF
         self.doc = novo_doc("UsinixFaixaPref")
-        j = PF.JanelaPreferencias()
+        j = PF.PaginaUsinix()
         try:
             self.assertIn("RecusarSuperRestricao", j.campos)
             cmds, _m = self._aba("desenho")
@@ -15688,7 +15863,7 @@ class T115EsbocoModoLimpoECorSelecao(unittest.TestCase):
         if not FreeCAD.GuiUp:
             self.skipTest("sem interface")
         import UsinixPreferencias as P
-        j = P.JanelaPreferencias()
+        j = P.PaginaUsinix()
         try:
             sw = j.campos["modo_limpo"]
             sw.setChecked(False)
@@ -16919,7 +17094,7 @@ class T131DadosDasPranchas(unittest.TestCase):
         self.assertEqual([k for k, _r in UsinixFolhas.CADASTRO], list(dados))
         if FreeCAD.GuiUp:
             import UsinixPreferencias as P
-            j = P.abrir()
+            j = P.PaginaUsinix()
             for k, v in dados.items():
                 j.campos["folha_" + k].setText(v)          # grava na hora
             j.close()
@@ -16940,7 +17115,7 @@ class T131DadosDasPranchas(unittest.TestCase):
         # apagar nas Preferências esquece de verdade
         if FreeCAD.GuiUp:
             import UsinixPreferencias as P
-            j = P.abrir()
+            j = P.PaginaUsinix()
             j.campos["folha_limpar"].click()
             j.close()
         else:
@@ -19437,7 +19612,7 @@ class T150TextoDasCotas(unittest.TestCase):
     def test_janela_de_preferencias_tem_os_dois_tamanhos(self):
         import UsinixPreferencias as P
         self.cot.SetFloat("FontSize", 5.0)
-        j = P.JanelaPreferencias()
+        j = P.PaginaUsinix()
         try:
             self.assertAlmostEqual(j.campos["texto_cotas"].value(), 5.0)
             j.campos["texto_cotas"].setValue(3.5)
@@ -24269,3 +24444,306 @@ class T192MangueiraAjusteDoCaminho(unittest.TestCase):
         self.doc = novo_doc("UsinixT192Outro")
         T62PainelDeComando._esp(self, 0.3)
         self.assertNotIn("abaixo do mínimo", sb.currentMessage(), "aviso do documento %s fechado" % nome)
+
+
+class T193VistaEPainel(unittest.TestCase):
+    """1.32.0: esquemas de cores da vista 3D (fundo, peça, adição e subtração), visual do cubo de navegação,
+    Propriedades à direita e árvore transparente, tudo nas Preferências do Usinix."""
+
+    def setUp(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        import UsinixEstilo as E
+        self.p = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/Usinix")
+        self.esq0, self.cubo0 = E.esquema_vista(), E.cubo_vista()
+        self.doc = None
+
+    def tearDown(self):
+        import UsinixEstilo as E
+        import UsinixPainelLateral as PL
+        E.aplicar_esquema_vista(self.esq0)
+        E.aplicar_cubo(self.cubo0)
+        if self.p.GetBool("PropriedadesADireita", False) or self.p.GetBool("ArvoreTransparente", False):
+            self.p.SetBool("PropriedadesADireita", False)
+            self.p.SetBool("ArvoreTransparente", False)
+            PL.aplicar_arranjo()
+            self._esp(0.8)
+        if self.doc is not None:
+            try:
+                FreeCADGui.Control.closeDialog()
+            except Exception:
+                pass
+            fechar(self.doc)
+
+    def _esp(self, s=0.4):
+        import time
+        t = time.time()
+        while time.time() - t < s:
+            FreeCADGui.updateGui()
+            time.sleep(0.02)
+
+    @staticmethod
+    def _rgb(h):
+        from PySide import QtGui
+        c = QtGui.QColor(h)
+        return (c.redF(), c.greenF(), c.blueF())
+
+    def _perto(self, a, b, msg=None):
+        for x, y in zip(a[:3], b[:3]):
+            self.assertAlmostEqual(x, y, delta=0.01, msg=msg)
+
+    def _peca_com_furo(self):
+        import Part
+        V = FreeCAD.Vector
+        body = self.doc.addObject("PartDesign::Body", "Body")
+        xy = [f for f in body.Origin.OriginFeatures if f.Role == "XY_Plane"][0]
+        s1 = body.newObject("Sketcher::SketchObject", "Base")
+        s1.AttachmentSupport = [(xy, "")]
+        s1.MapMode = "FlatFace"
+        pts = [V(0, 0, 0), V(40, 0, 0), V(40, 30, 0), V(0, 30, 0)]
+        for i in range(4):
+            s1.addGeometry(Part.LineSegment(pts[i], pts[(i + 1) % 4]))
+        pad = body.newObject("PartDesign::Pad", "Base3D")
+        pad.Profile = s1
+        pad.Length = 10
+        self.doc.recompute()
+        return body, pad, xy
+
+    def test_esquemas_de_cores(self):
+        import Part
+        import UsinixEstilo as E
+        self.assertEqual(list(E.ORDEM_ESQUEMAS), ["padrao", "aco_azul", "estudio", "catalogo", "grafite"])
+        E.aplicar_esquema_vista("padrao")
+        self.doc = novo_doc("UsinixT193Cores")
+        bloco = self.doc.addObject("Part::Feature", "Bloco")
+        bloco.Shape = Part.makeBox(10, 10, 10)
+        pintado = self.doc.addObject("Part::Feature", "Pintado")
+        pintado.Shape = Part.makeBox(5, 5, 5)
+        self.doc.recompute()
+        m = pintado.ViewObject.ShapeAppearance[0]
+        m.DiffuseColor = (0.9, 0.1, 0.1)
+        pintado.ViewObject.ShapeAppearance = (m,)
+        body, pad, xy = self._peca_com_furo()
+        # uma subtração já criada no esquema padrão (o FreeCAD guarda a cor resolvida para a sessão)
+        sk0 = body.newObject("Sketcher::SketchObject", "SkFuro0")
+        sk0.AttachmentSupport = [(xy, "")]
+        sk0.MapMode = "FlatFace"
+        sk0.addGeometry(Part.Circle(FreeCAD.Vector(8, 8, 0), FreeCAD.Vector(0, 0, 1), 3))
+        furo0 = body.newObject("PartDesign::Pocket", "Furo0")
+        furo0.Profile = sk0
+        furo0.Type = "ThroughAll"
+        self.doc.recompute()
+        self._esp(0.2)
+        v = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/View")
+        u = FreeCAD.ParamGet(E.STYLE_USER_PATH)
+        for nome in E.ORDEM_ESQUEMAS[1:] + ("padrao",):
+            self.assertTrue(E.aplicar_esquema_vista(nome))
+            c = E.cores_esquema(nome)
+            self.assertEqual(E.esquema_vista(), nome)
+            self.assertEqual(v.GetUnsigned("BackgroundColor2"), E._rgba_uint(c["topo"]))
+            self.assertEqual(v.GetUnsigned("BackgroundColor3"), E._rgba_uint(c["base"]))
+            self.assertEqual(v.GetUnsigned("DefaultShapeColor"), E._rgba_uint(c["peca"]))
+            self._perto(bloco.ViewObject.ShapeAppearance[0].DiffuseColor, self._rgb(c["peca"]),
+                        "peça na cor padrão acompanha o esquema " + nome)
+            self._perto(pintado.ViewObject.ShapeAppearance[0].DiffuseColor, (0.9, 0.1, 0.1),
+                        "peça pintada à mão fica como está")
+            self._perto(pad.ViewObject.PreviewColor, self._rgb(c["adicao"]), "pré-visualização da adição")
+            self._perto(furo0.ViewObject.PreviewColor, self._rgb(c["subtracao"]), "pré-visualização da subtração")
+            if nome == "padrao":
+                self.assertEqual(u.GetString("PreviewAdditiveColor"), "", "o padrão devolve as cores do FreeCAD")
+            else:
+                self.assertEqual(u.GetString("PreviewAdditiveColor"), c["adicao"])
+                self.assertEqual(u.GetString("PreviewSubtractiveColor"), c["subtracao"])
+        # operação nova depois da troca: pré-visualização já na cor do esquema
+        E.aplicar_esquema_vista("catalogo")
+        furo = body.newObject("PartDesign::Pocket", "Furo")
+        sk = body.newObject("Sketcher::SketchObject", "SkFuro")
+        sk.AttachmentSupport = [(xy, "")]
+        sk.MapMode = "FlatFace"
+        sk.addGeometry(Part.Circle(FreeCAD.Vector(20, 15, 0), FreeCAD.Vector(0, 0, 1), 5))
+        furo.Profile = sk
+        furo.Type = "ThroughAll"
+        self.doc.recompute()
+        self._esp(0.3)
+        self._perto(furo.ViewObject.PreviewColor, self._rgb(E.ESQUEMAS_VISTA["catalogo"][6]),
+                    "subtração nova na cor do esquema")
+
+    def test_cubo_de_navegacao(self):
+        import UsinixEstilo as E
+        n = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/NaviCube")
+        self.assertEqual(list(E.ORDEM_CUBOS), ["padrao", "solido", "vidro", "sinalizacao"])
+        vistos = set()
+        for nome in E.ORDEM_CUBOS:
+            self.assertTrue(E.aplicar_cubo(nome))
+            c = E.cores_cubo(nome)
+            self.assertEqual(n.GetUnsigned("BaseColor"), E._rgba(c["base"][0], c["base"][1]))
+            self.assertEqual(n.GetUnsigned("EmphaseColor"), E._rgba(c["texto"]))
+            self.assertAlmostEqual(n.GetFloat("ChamferSize"), c["chanfro"], places=3)
+            vistos.add(n.GetUnsigned("BaseColor"))
+        self.assertEqual(len(vistos), 4, "quatro visuais diferentes")
+        self.assertFalse(E.aplicar_cubo("nao_existe"))
+
+    def test_cartao_vista_3d_nas_preferencias(self):
+        import UsinixPreferencias as P
+        import UsinixEstilo as E
+        j = P.PaginaUsinix()
+        try:
+            seg, cub = j.campos["esquema_vista"], j.campos["cubo_vista"]
+            self.assertEqual(list(seg.botoes), list(E.ORDEM_ESQUEMAS))
+            self.assertEqual(list(cub.botoes), list(E.ORDEM_CUBOS))
+            for b in list(seg.botoes.values()) + list(cub.botoes.values()):
+                self.assertFalse(b.icon().isNull(), "miniatura em cada opção")
+            seg.botoes["grafite"].click()
+            self.assertEqual(E.esquema_vista(), "grafite")
+            cub.botoes["vidro"].click()
+            self.assertEqual(E.cubo_vista(), "vidro")
+            for chave in ("PropriedadesADireita", "ArvoreTransparente"):
+                self.assertIn(chave, j.campos)
+                self.assertFalse(j.campos[chave].isChecked(), "desligado por padrão")
+        finally:
+            j.deleteLater()
+
+    def test_propriedades_a_direita_e_arvore_transparente(self):
+        from PySide import QtCore
+        import UsinixPainelLateral as PL
+        if not PL.ligado():
+            self.skipTest("painel lateral único desligado")
+        mw = FreeCADGui.getMainWindow()
+        self.doc = novo_doc("UsinixT193Painel")
+        cx = self.doc.addObject("Part::Box", "Caixa")
+        self.doc.recompute()
+        self._esp(0.8)
+        ds = PL.docks(mw)
+        arv, prop = ds[PL.ARVORE], ds[PL.PROPRIEDADES]
+        self.p.SetBool("PropriedadesADireita", True)
+        PL.aplicar_arranjo()
+        self._esp(0.8)
+        self.assertEqual(mw.dockWidgetArea(prop), QtCore.Qt.RightDockWidgetArea)
+        self.assertTrue(prop.isVisible())
+        self.assertNotIn(PL.PROPRIEDADES, [n for n, _t in PL.abas()], "Propriedades saem das abas da esquerda")
+        self.p.SetBool("ArvoreTransparente", True)
+        PL.aplicar_arranjo()
+        self._esp(1.0)
+        self.assertTrue(PL.sobreposto(arv), "árvore por cima da vista 3D")
+        grupo = PL._grupo_da_tela(arv)
+        a = PL._acao_transparente(grupo)
+        self.assertTrue(a is not None and a.isChecked(), "fundo transparente")
+        self.assertEqual(mw.dockWidgetArea(prop), QtCore.Qt.RightDockWidgetArea)
+        # comando aberto: painel do comando à esquerda, normal (não transparente)
+        FreeCADGui.ActiveDocument.setEdit(cx.Name)
+        self._esp(1.0)
+        tar = PL.docks(mw)[PL.TAREFA]
+        self.assertTrue(tar.isVisible())
+        self.assertFalse(PL.sobreposto(tar))
+        self.assertEqual(mw.dockWidgetArea(tar), QtCore.Qt.LeftDockWidgetArea)
+        FreeCADGui.Control.closeDialog()
+        FreeCADGui.ActiveDocument.resetEdit()
+        self._esp(1.0)
+        self.assertTrue(PL.sobreposto(arv), "continua transparente depois do comando")
+        # desliga tudo: volta Árvore | Propriedades em abas à esquerda
+        self.p.SetBool("PropriedadesADireita", False)
+        self.p.SetBool("ArvoreTransparente", False)
+        PL.aplicar_arranjo()
+        self._esp(1.0)
+        self.assertFalse(PL.sobreposto(arv))
+        self.assertEqual(mw.dockWidgetArea(prop), QtCore.Qt.LeftDockWidgetArea)
+        self.assertEqual([n for n, _t in PL.abas()][:2], [PL.ARVORE, PL.PROPRIEDADES])
+
+
+class T194MenuDaArvoreEnxuto(unittest.TestCase):
+    """1.32.0: botão direito na árvore tinha ~45 itens (937 px no Corpo, 1054 px no esboço) e quebrava em duas
+    colunas num notebook de 14". Fica o do objeto e o dia a dia; o resto em "Mais opções"."""
+
+    def setUp(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        self.g = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/Usinix")
+        self.antes = self.g.GetBool("MenuContextoEnxuto", True)
+        self.doc = novo_doc("UsinixT194Menu")
+        self.body, self.sk, self.pad, self.sk2, self.pk, self.fl = peca_exemplo(self.doc)
+        self.doc.recompute()
+        T62PainelDeComando._esp(self, 0.5)
+
+    def tearDown(self):
+        self.g.SetBool("MenuContextoEnxuto", self.antes)
+        fechar(self.doc)
+
+    def _menu(self, obj):
+        from PySide import QtCore, QtGui, QtWidgets
+        mw = FreeCADGui.getMainWindow()
+        arv = [t for t in mw.findChildren(QtWidgets.QTreeWidget)
+               if t.metaObject().className() == "Gui::TreeWidget" and t.isVisible()]
+        if not arv:
+            self.skipTest("árvore não visível")
+        tree = arv[-1]
+        tree.expandAll()
+        FreeCADGui.Selection.clearSelection()
+        FreeCADGui.Selection.addSelection(obj)
+        T62PainelDeComando._esp(self, 0.4)
+        item = next(iter(tree.selectedItems()), None)
+        self.assertIsNotNone(item, "objeto selecionado na árvore")
+        pos = tree.visualItemRect(item).center()
+        res = {}
+        tent = [0]
+
+        def pegar():
+            m = QtWidgets.QApplication.activePopupWidget()
+            if m is None:
+                m = next((w for w in QtWidgets.QApplication.topLevelWidgets()
+                          if isinstance(w, QtWidgets.QMenu) and w.isVisible()), None)
+            if m is None and tent[0] < 40:
+                tent[0] += 1
+                QtCore.QTimer.singleShot(150, pegar)
+                return
+            if m is not None:
+                try:
+                    topo, res["mais"] = [], []
+                    for a in m.actions():
+                        if a.isSeparator():
+                            continue
+                        topo.append((a.text().replace("&", ""), a.objectName(), None))
+                        try:
+                            sub = a.menu()
+                            if sub is not None and sub.property("usinix_mais"):
+                                res["mais"] = [(b.text().replace("&", ""), b.objectName()) for b in sub.actions()
+                                               if not b.isSeparator()]
+                        except RuntimeError:
+                            pass
+                    res["altura"] = m.sizeHint().height()
+                    res["topo"] = topo
+                finally:
+                    m.close()
+        QtCore.QTimer.singleShot(300, pegar)
+        ev = QtGui.QContextMenuEvent(QtGui.QContextMenuEvent.Mouse, pos, tree.viewport().mapToGlobal(pos))
+        tree.contextMenuEvent(ev)
+        T62PainelDeComando._esp(self, 0.3)
+        self.assertIn("topo", res, "menu não abriu")
+        return res
+
+    def test_corpo_e_esboco_cabem_numa_tela_de_notebook(self):
+        self.g.SetBool("MenuContextoEnxuto", True)
+        for obj in (self.body, self.sk, self.pad):
+            r = self._menu(obj)
+            nomes = [n for _t, n, _m in r["topo"]]
+            textos = [t for t, _n, _m in r["topo"]]
+            self.assertLess(r["altura"], 560, "%s: menu com %d px" % (obj.Label, r["altura"]))
+            self.assertIn("Renomear", textos, obj.Label)
+            self.assertIn("Std_Delete", nomes)
+            self.assertIn("Std_ToggleVisibility", nomes)
+            self.assertIn("Mais opções", textos)
+            mais = [n for _t, n in r["mais"]]
+            self.assertIn("Std_Placement", mais, "Posicionamento continua, em Mais opções")
+            self.assertNotIn("Std_Placement", nomes)
+            if self.g.GetBool("ModoDistribuicao", True):
+                self.assertNotIn("Std_SendToPythonConsole", nomes + mais, "console só para quem programa")
+            self.assertEqual(len(textos), len(set(textos)), "item repetido: %s" % textos)
+        r = self._menu(self.sk)
+        self.assertEqual([t for t, _n, _m in r["topo"]].count("Editar esboço"), 1)
+        self.assertNotIn("Ocular seleção", [t for t, _n in r["mais"]], "erro de digitação corrigido")
+
+    def test_desligado_volta_o_menu_completo(self):
+        self.g.SetBool("MenuContextoEnxuto", False)
+        r = self._menu(self.body)
+        nomes = [n for _t, n, _m in r["topo"]]
+        self.assertIn("Std_Placement", nomes)
+        self.assertNotIn("Mais opções", [t for t, _n, _m in r["topo"]])

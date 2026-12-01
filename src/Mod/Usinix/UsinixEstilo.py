@@ -434,6 +434,8 @@ def apply_background(force=False):
     v.SetInt("DefaultShapeShininess", BRILHO_PECA)
     v.SetUnsigned("DefaultSpecularColor", _rgba_uint(ESPECULAR_PECA))
     v.SetUnsigned("DefaultAmbientColor", _rgba_uint(AMBIENTE_PECA))
+    if esquema_vista() != "padrao":
+        _gravar_esquema(cores_esquema())      # fundo e peça do esquema escolhido nas preferências
     p.SetBool("CoresVista2", True)
     p.SetInt("VisualVista", VISUAL_VERSAO)
     p.SetString("TemaFundo", nome_tema)
@@ -449,6 +451,169 @@ def apply_background(force=False):
                     pass
     except Exception:
         pass
+
+
+# ---------------------------------------------------------------- esquemas de cores da vista 3D
+# (nome, fundo no topo, fundo na base, peça, arestas, adição de material, subtração de material).
+# "padrao" segue o tema (claro/escuro) e as cores de pré-visualização do FreeCAD.
+ESQUEMAS_VISTA = {
+    "padrao": ("Padrão", None, None, None, None, "#00FF99", "#FF0000"),
+    "aco_azul": ("Aço azul", "#F4F7FB", "#B9CCE0", "#7F98B0", "#1E2A38", "#2E9E5B", "#D64545"),
+    "estudio": ("Estúdio escuro", "#2B3440", "#0E1217", "#8FA3B5", "#0B0E12", "#3DDC97", "#FF5C5C"),
+    "catalogo": ("Catálogo Sework", "#FFFFFF", "#E6EAEF", "#3A6EA5", "#14202E", "#F7BE00", "#E5533D"),
+    "grafite": ("Grafite e latão", "#5B6672", "#1F252D", "#B8A27A", "#2A2F36", "#4FC3F7", "#FF8A3D"),
+}
+ORDEM_ESQUEMAS = ("padrao", "aco_azul", "estudio", "catalogo", "grafite")
+STYLE_USER_PATH = "User parameter:BaseApp/Preferences/Themes/UserParameters"
+
+
+def esquema_vista():
+    nome = _params().GetString("EsquemaVista", "padrao")
+    return nome if nome in ESQUEMAS_VISTA else "padrao"
+
+
+def cores_esquema(nome=None):
+    """{topo, base, peca, aresta, adicao, subtracao} do esquema (o padrão com as cores do tema atual)."""
+    nome = nome if nome in ESQUEMAS_VISTA else esquema_vista()
+    _rot, topo, base, peca, aresta, add, sub = ESQUEMAS_VISTA[nome]
+    if nome == "padrao":
+        topo, base = DEGRADE_3D_ESC if escuro() else DEGRADE_3D
+        peca, aresta = PECA, ARESTA
+    return {"topo": topo, "base": base, "peca": peca, "aresta": aresta, "adicao": add, "subtracao": sub}
+
+
+def _gravar_esquema(c):
+    v = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/View")
+    v.SetBool("Simple", False)
+    v.SetBool("Gradient", True)
+    v.SetBool("RadialGradient", False)
+    v.SetBool("UseBackgroundColorMid", False)
+    v.SetUnsigned("BackgroundColor", _rgba_uint(c["base"]))
+    v.SetUnsigned("BackgroundColor2", _rgba_uint(c["topo"]))
+    v.SetUnsigned("BackgroundColor3", _rgba_uint(c["base"]))
+    v.SetBool("RandomColor", False)
+    v.SetUnsigned("DefaultShapeColor", _rgba_uint(c["peca"]))
+    v.SetUnsigned("DefaultShapeLineColor", _rgba_uint(c["aresta"]))
+    # pré-visualização da adição e da subtração (parâmetros de estilo do FreeCAD 1.1, que valem para as operações
+    # novas; nas já criadas o Usinix troca a cor em aplicar_esquema_vista)
+    u = FreeCAD.ParamGet(STYLE_USER_PATH)
+    if c["adicao"] == ESQUEMAS_VISTA["padrao"][5] and c["subtracao"] == ESQUEMAS_VISTA["padrao"][6]:
+        u.RemString("PreviewAdditiveColor")
+        u.RemString("PreviewSubtractiveColor")
+    else:
+        u.SetString("PreviewAdditiveColor", c["adicao"])
+        u.SetString("PreviewSubtractiveColor", c["subtracao"])
+
+
+def _rgb(hexcolor):
+    c = QtGui.QColor(hexcolor)
+    return (c.redF(), c.greenF(), c.blueF())
+
+
+def _mesma_cor(a, b):
+    return all(abs(float(x) - float(y)) < 0.006 for x, y in zip(a[:3], b[:3]))
+
+
+def cor_da_previa(vo):
+    """Cor de pré-visualização do esquema para a operação de Peça (adição ou subtração), ou None."""
+    try:
+        obj = vo.Object
+        if not obj.isDerivedFrom("PartDesign::FeatureAddSub"):
+            return None
+        tipo = obj.TypeId
+    except Exception:
+        return None
+    # o tipo (adição ou subtração) não aparece no Python; vai pelo nome da operação
+    subtrai = tipo in ("PartDesign::Pocket", "PartDesign::Groove", "PartDesign::Hole") or "Subtractive" in tipo
+    c = cores_esquema()
+    return _rgb(c["subtracao"] if subtrai else c["adicao"])
+
+
+def _pintar_previa(vo):
+    cor = cor_da_previa(vo)
+    if cor is not None and hasattr(vo, "PreviewColor") and not _mesma_cor(vo.PreviewColor, cor):
+        vo.PreviewColor = cor
+
+
+def aplicar_esquema_vista(nome):
+    """Troca o esquema de cores da vista 3D: fundo, cor das peças novas, arestas e pré-visualização da adição e
+    da subtração. Nas vistas abertas vale na hora; as peças que estavam na cor do esquema anterior (não
+    pintadas à mão) passam para a nova cor."""
+    if nome not in ESQUEMAS_VISTA:
+        return False
+    antes = cores_esquema()
+    _params().SetString("EsquemaVista", nome)
+    c = cores_esquema(nome)
+    _gravar_esquema(c)
+    peca_a, aresta_a = _rgb(antes["peca"]), _rgb(antes["aresta"])
+    peca_n, aresta_n = _rgb(c["peca"]), _rgb(c["aresta"])
+    for doc in FreeCAD.listDocuments().values():
+        for obj in doc.Objects:
+            vo = getattr(obj, "ViewObject", None)
+            if vo is None:
+                continue
+            try:
+                if hasattr(vo, "ShapeAppearance") and vo.ShapeAppearance:
+                    mats = list(vo.ShapeAppearance)
+                    if all(_mesma_cor(m.DiffuseColor, peca_a) for m in mats):
+                        for m in mats:
+                            m.DiffuseColor = peca_n
+                        vo.ShapeAppearance = tuple(mats)
+                if hasattr(vo, "LineColor") and _mesma_cor(vo.LineColor, aresta_a):
+                    vo.LineColor = aresta_n
+                _pintar_previa(vo)
+            except Exception:
+                pass
+    return True
+
+
+# cubo de navegação: (nome, cor da base e opacidade, texto e arestas, realce, chanfro, borda, opacidade parado, letra)
+CUBOS = {
+    "padrao": ("Padrão", None, None, None, 0.12, 1.4, 75, 0.30),
+    "solido": ("Azul sólido", ("#003A70", 0xF2), "#FFFFFF", "#F7BE00", 0.18, 1.0, 85, 0.30),
+    "vidro": ("Vidro", ("#FFFFFF", 0x8C), "#1E2A38", "#F7BE00", 0.10, 1.2, 45, 0.28),
+    # placa de sinalização: amarelo de segurança cheio, cantos vivos, letra e contorno azul-marinho
+    "sinalizacao": ("Sinalização", ("#F7BE00", 0xFF), "#003A70", "#FFFFFF", 0.04, 1.8, 90, 0.33),
+}
+ORDEM_CUBOS = ("padrao", "solido", "vidro", "sinalizacao")
+
+
+def cubo_vista():
+    nome = _params().GetString("CuboVista", "padrao")
+    return nome if nome in CUBOS else "padrao"
+
+
+def cores_cubo(nome=None):
+    """{base: (cor, alfa), texto, realce, chanfro, borda, opacidade, letra} do cubo."""
+    nome = nome if nome in CUBOS else cubo_vista()
+    _rot, base, texto, realce, chanfro, borda, opac, letra = CUBOS[nome]
+    if nome == "padrao":
+        cores = dict(NAVICUBE["colors"])
+        if escuro():
+            cores.update(NAVICUBE_ESC)
+        base, texto, realce = cores["BaseColor"], cores["EmphaseColor"][0], cores["HiliteColor"][0]
+    return {"base": base, "texto": texto, "realce": realce, "chanfro": chanfro, "borda": borda,
+            "opacidade": opac, "letra": letra}
+
+
+def _gravar_cubo(c):
+    n = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/NaviCube")
+    n.SetUnsigned("BaseColor", _rgba(c["base"][0], c["base"][1]))
+    n.SetUnsigned("EmphaseColor", _rgba(c["texto"]))
+    n.SetUnsigned("HiliteColor", _rgba(c["realce"]))
+    n.SetFloat("ChamferSize", c["chanfro"])
+    n.SetFloat("BorderWidth", c["borda"])
+    n.SetInt("InactiveOpacity", c["opacidade"])
+    n.SetFloat("FontZoom", c["letra"])
+
+
+def aplicar_cubo(nome):
+    """Troca o visual do cubo de navegação (vale na hora em todas as vistas)."""
+    if nome not in CUBOS:
+        return False
+    _params().SetString("CuboVista", nome)
+    _gravar_cubo(cores_cubo(nome))
+    return True
 
 
 # ---------------------------------------------------------------- cores da vista 3D e do esboço
@@ -593,6 +758,8 @@ def apply_view_colors(force=False):
         n.SetInt(k, i)
     for k, f in NAVICUBE["float"].items():
         n.SetFloat(k, f)
+    if cubo_vista() != "padrao":
+        _gravar_cubo(cores_cubo())            # cubo escolhido nas preferências
     p.SetInt("CoresVistaVersao", VIEW_COLORS_VERSION)
     p.SetString("TemaCores", nome_tema)
 
