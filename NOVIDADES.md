@@ -15,6 +15,15 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.32.2 — 01/12/2026
+
+### Esboço
+
+- **Menu Linha sem opção repetida:** o botão Linha da aba Esboço tinha "Linha de construção" e
+  "Ativar/desativar geometria de construção", que pareciam a mesma coisa. Agora o menu tem só Linha e
+  Linha de construção. Para trocar uma linha já desenhada entre normal e construção, selecione a linha e
+  use o botão direito (Ativar/desativar geometria de construção) ou o atalho G, N.
+
 ## 1.32.1 — 01/12/2026
 
 ### Instalação

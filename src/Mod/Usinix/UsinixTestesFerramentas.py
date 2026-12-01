@@ -7964,7 +7964,11 @@ class T57PainelDoEsboco(unittest.TestCase):
         specs = [b[0] for p in tab["panels"] for b in p[1]]
         self.assertIn("Sketcher_CompDimensionTools", specs)
         self.assertFalse(any("Sketcher_ConstrainParallel" in sp for sp in specs))
-        self.assertEqual(sum("Sketcher_ToggleConstruction" in sp for sp in specs), 1)
+        # 1.32.1: o menu Linha tinha duas opções de construção (Linha de construção e Ativar/desativar
+        # geometria de construção); fica só a linha de construção. Trocar linhas prontas: botão direito.
+        self.assertEqual(sum("Sketcher_ToggleConstruction" in sp for sp in specs), 0)
+        linha = [sp for sp in specs if sp.split("|")[0] == "Sketcher_CreateLine"]
+        self.assertEqual(linha, ["Sketcher_CreateLine|Sketcher_CreateConstructionLine"])
 
     def test_aviso_compacto_sem_runtimewarning(self):
         """Trocar de aviso não pode soltar 'Failed to disconnect (None) from signal' no console."""

@@ -84,8 +84,10 @@ TABS = [
             ("Sketcher_ValidateSketch|Sketcher_ReorientSketch|Sketcher_MergeSketches|Sketcher_MirrorSketch", S,
              "Mais"),
         ]),
+        # Linha: normal ou de construção. Trocar linhas prontas entre normal e construção fica no botão
+        # direito sobre elas (Ativar/desativar geometria de construção) e no atalho G, N.
         ("Desenhar", [
-            ("Sketcher_CreateLine|Sketcher_CreateConstructionLine|Sketcher_ToggleConstruction", L, "Linha"), ("Sketcher_CompCreateRectangles", L, "Retângulo"),
+            ("Sketcher_CreateLine|Sketcher_CreateConstructionLine", L, "Linha"), ("Sketcher_CompCreateRectangles", L, "Retângulo"),
             ("Sketcher_CompCreateConic", L, "Círculo"), ("Sketcher_CompCreateArc", L, "Arco"),
             ("Sketcher_CreatePolyline", S, "Linha e arco tangente"), ("Sketcher_CreatePoint", S, "Ponto"),
             ("Sketcher_CompCreateRegularPolygon", S, "Polígono"), ("Sketcher_CompSlot", S, "Rasgo"),
