@@ -37,6 +37,27 @@ VERDE = "#1E7A4C"
 VERMELHO = "#A33A2B"
 
 
+def painel_de_tarefas():
+    """O widget do painel de tarefas visível cujo layout tem os quadros (TaskBox), ou None.
+
+    Até o FreeCAD 1.1 é o próprio Gui::TaskView::TaskPanel. No 26.3 o TaskPanel ganhou uma área de rolagem e os
+    quadros ficam num QSint::ActionPanel dentro dela: inserir no layout do TaskPanel não punha nada ao lado deles."""
+    try:
+        import FreeCADGui
+        mw = FreeCADGui.getMainWindow()
+    except Exception:
+        return None
+    if mw is None:
+        return None
+    for w in mw.findChildren(QtWidgets.QWidget):
+        if w.metaObject().className() == "Gui::TaskView::TaskPanel" and w.isVisible():
+            for c in w.findChildren(QtWidgets.QWidget):
+                if c.metaObject().className() == "QSint::ActionPanel":
+                    return c
+            return w
+    return None
+
+
 def widgets_do_layout(lay):
     """[(posição, widget)] de um layout, em ordem, sem pedir os QLayoutItem ao PySide.
 

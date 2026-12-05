@@ -129,7 +129,9 @@ def renomear_origem(obj, original):
         # o ponto da origem também se chamava "Origem" e disputava o nome: a numeração pulava de 2 em 2
         num = novo[len(NOMES["Origin"]):]
         for f in getattr(obj, "OriginFeatures", []) or []:
-            if f.TypeId == "App::Point" and f.Label.startswith(NOMES["Origin"]):
+            if f.TypeId == "App::Point" and (f.Label.startswith(NOMES["Origin"]) or
+                                             re.match(r"^(Ponto-Origem|Origin-Point)\d*$", f.Label or "")):
+                # (no FreeCAD 26.3 o ponto vem como "Ponto-Origem", traduzido de "Origin-Point")
                 f.Label = "Ponto de origem" + num
         obj.Label = novo
         return True

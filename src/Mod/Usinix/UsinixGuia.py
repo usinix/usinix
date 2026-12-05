@@ -436,11 +436,8 @@ class Guia:
     dispensados = set()
 
     def _task_panel(self):
-        mw = FreeCADGui.getMainWindow()
-        for w in mw.findChildren(QtWidgets.QWidget):
-            if w.metaObject().className() == "Gui::TaskView::TaskPanel" and w.isVisible():
-                return w
-        return None
+        import UsinixUI
+        return UsinixUI.painel_de_tarefas()   # (no FreeCAD 26.3 os quadros ficam num ActionPanel dentro do TaskPanel)
 
     def tick(self):
         try:

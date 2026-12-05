@@ -1178,7 +1178,11 @@ def esconder_legendas(doc):
     hide() de quem está escondido."""
     if doc is None or FreeCADGui is None:
         return
-    for o in doc.Objects:
+    try:
+        objetos = doc.Objects
+    except ReferenceError:      # o documento foi fechado antes do temporizador disparar
+        return
+    for o in objetos:
         try:
             if not o.isDerivedFrom("Fem::FemPostObject") or o.isDerivedFrom("Fem::FemPostDataAtPointFilter"):
                 continue

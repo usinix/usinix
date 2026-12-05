@@ -696,11 +696,7 @@ class PainelEsboco(QtWidgets.QWidget):
 
 # ----------------------------------------------------------------------------------- encaixe no painel
 def _painel_de_tarefas():
-    mw = FreeCADGui.getMainWindow()
-    for w in mw.findChildren(QtWidgets.QWidget):
-        if w.metaObject().className() == "Gui::TaskView::TaskPanel" and w.isVisible():
-            return w
-    return None
+    return UI.painel_de_tarefas()   # (no FreeCAD 26.3 os quadros ficam num ActionPanel dentro do TaskPanel)
 
 
 def _quadros(panel):

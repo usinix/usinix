@@ -15,6 +15,20 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.32.3 — 04/12/2026
+
+### Simulação
+
+- **Sem erro ao fechar o documento:** fechar um arquivo logo depois de mostrar um resultado podia deixar
+  um aviso de erro no relatório (a rotina das legendas tentava ler o documento já fechado).
+
+### Preparação para o FreeCAD 26.3
+
+- **Painéis em cartões e guia ilustrado:** passam a encontrar o lugar certo no painel de tarefas também
+  no FreeCAD 26.3, que ganhou uma barra de rolagem e muda onde ficam os quadros.
+- **Ponto da origem:** o ponto da origem do corpo recebe o nome "Ponto de origem" com o número do corpo
+  também quando vem com o nome novo do FreeCAD 26.3.
+
 ## 1.32.2 — 01/12/2026
 
 ### Esboço

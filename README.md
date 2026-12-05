@@ -35,7 +35,10 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.32.2** (01/12/2026): o menu Linha do esboço sem a opção de construção repetida.
+**Versão atual: 1.32.3** (04/12/2026): correção na Simulação ao fechar o documento e preparação dos
+painéis para o FreeCAD 26.3.
+
+Na 1.32.2: o menu Linha do esboço sem a opção de construção repetida.
 
 Na 1.32.1: o pacote para Linux (AppImage) traz a descrição do Usinix no padrão das lojas de AppImage.
 
