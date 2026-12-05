@@ -38,7 +38,7 @@ using namespace Gui::TaskView;
 /* TRANSLATOR Gui::TaskView::TaskSelectLinkProperty */
 
 TaskSelectLinkProperty::TaskSelectLinkProperty(const char* sFilter, App::Property* prop, QWidget* parent)
-    : TaskBox(Gui::BitmapFactory().pixmap("mouse_pointer"), tr("edit selection"), true, parent)
+    : TaskBox(Gui::BitmapFactory().pixmap("mouse_pointer"), tr("Edit Selection"), true, parent)
     , Filter(nullptr)
     , LinkSub(nullptr)
     , LinkList(nullptr)
@@ -231,7 +231,7 @@ void TaskSelectLinkProperty::OnChange(
                 temp += "::";
                 temp += it.SubName;
             }
-            new QListWidgetItem(QString::fromLatin1(temp.c_str()), ui->listWidget);
+            new QListWidgetItem(QString::fromUtf8(temp.c_str()), ui->listWidget);
         }
         checkSelectionStatus();
     }

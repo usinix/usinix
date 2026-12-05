@@ -26,8 +26,9 @@
  * them attachable.
  */
 
-#ifndef PARTATTACHABLEOBJECT_H
-#define PARTATTACHABLEOBJECT_H
+#pragma once
+
+#include <optional>
 
 #include <App/DocumentObjectExtension.h>
 #include <App/ExtensionPython.h>
@@ -150,6 +151,7 @@ protected:
     void initBase(bool force);
 
     void handleLegacyTangentPlaneOrientation();
+    void warnIfMovedByLegacyLineDirection();
 
 public:
     void updateAttacherVals(bool base = false) const;
@@ -167,11 +169,10 @@ private:
     _Properties _baseProps;
 
     mutable int _active = -1;
+    std::optional<Base::Placement> _restoredPlacement;
 };
 
 
 using AttachExtensionPython = App::ExtensionPythonT<AttachExtension>;
 
 }  // namespace Part
-
-#endif  // PARTATTACHABLEOBJECT_H

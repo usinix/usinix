@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 add_library(FreeCADApp SHARED)
 
 if(WIN32)
@@ -8,6 +10,10 @@ endif(WIN32)
 if(BUILD_TRACY_FRAME_PROFILER)
     add_definitions(-DBUILD_TRACY_FRAME_PROFILER)
 endif()
+
+if(CMAKE_BUILD_TYPE)
+    add_definitions(-DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+endif(CMAKE_BUILD_TYPE)
 
 if(FREECAD_RELEASE_SEH)
     add_definitions(-DHAVE_SEH)
@@ -61,6 +67,7 @@ target_include_directories(
     ${CMAKE_BINARY_DIR}/src
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_CURRENT_BINARY_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
 target_include_directories(
@@ -74,7 +81,6 @@ target_include_directories(
 set(FreeCADApp_LIBS
     FreeCADBase
     ${Boost_LIBRARIES}
-    fmt::fmt
 )
 
 if(BUILD_TRACY_FRAME_PROFILER)
@@ -87,7 +93,9 @@ list(APPEND FreeCADApp_LIBS
 )
 
 generate_from_py(ApplicationDirectories)
+generate_from_py(DepEdge)
 generate_from_py(Document)
+generate_from_py(DocumentSettings)
 generate_from_py(DocumentObject)
 generate_from_py(Extension)
 generate_from_py(ExtensionContainer)
@@ -108,6 +116,10 @@ generate_from_py(ComplexGeoData)
 generate_from_py(PropertyContainer)
 generate_from_py(Material)
 generate_from_py(MeasureManager)
+generate_module_from_py(
+    FreeCAD
+    FreeCAD_MODULE_GENERATED_SRCS
+)
 
 generate_embed_from_py(FreeCADInit InitScript.h)
 generate_embed_from_py(FreeCADTest TestScript.h)
@@ -120,8 +132,10 @@ SET(FreeCADApp_Pyi_SRCS
     GroupExtension.pyi
     LinkBaseExtension.pyi
     Metadata.pyi
+    DepEdge.pyi
     DocumentObjectGroup.pyi
     DocumentObject.pyi
+    DocumentSettings.pyi
     GeoFeature.pyi
     GeoFeatureGroupExtension.pyi
     OriginGroupExtension.pyi
@@ -132,6 +146,7 @@ SET(FreeCADApp_Pyi_SRCS
     ComplexGeoData.pyi
     Material.pyi
     MeasureManager.pyi
+    FreeCAD.module.pyi
     StringHasher.pyi
     StringID.pyi
 )
@@ -142,7 +157,9 @@ SET(Document_CPP_SRCS
     Annotation.cpp
     BackupPolicy.cpp
     Document.cpp
+    RecoverySnapshot.cpp
     DocumentObject.cpp
+    DepEdgePyImp.cpp
     Extension.cpp
     ExtensionPyImp.cpp
     DocumentObjectExtension.cpp
@@ -160,7 +177,10 @@ SET(Document_CPP_SRCS
     DocumentObserver.cpp
     DocumentObserverPython.cpp
     DocumentPyImp.cpp
+    DocumentSettings.cpp
+    DocumentSettingsPyImp.cpp
     Expression.cpp
+    QuantityInput.cpp
     ExpressionTokenizer.cpp
     FeaturePython.cpp
     FeatureTest.cpp
@@ -197,6 +217,8 @@ SET(Document_HPP_SRCS
     Annotation.h
     BackupPolicy.h
     Document.h
+    RecoverySnapshot.h
+    DepEdge.h
     DocumentObject.h
     Extension.h
     ExtensionContainer.h
@@ -206,8 +228,10 @@ SET(Document_HPP_SRCS
     DocumentObjectGroup.h
     DocumentObserver.h
     DocumentObserverPython.h
+    DocumentSettings.h
     Expression.h
     ExpressionParser.h
+    QuantityInput.h
     ExpressionTokenizer.h
     ExpressionVisitors.h
     FeatureCustom.h
@@ -282,15 +306,20 @@ SET(FreeCADApp_CPP_SRCS
     ${Document_CPP_SRCS}
     ${Properties_CPP_SRCS}
     Application.cpp
+    MainThreadSignal.cpp
     ApplicationDirectories.cpp
     ApplicationDirectoriesPyImp.cpp
     ApplicationPy.cpp
+    ${FreeCAD_MODULE_GENERATED_SRCS}
     AutoTransaction.cpp
     Branding.cpp
+    ByteArray.cpp
     CleanupProcess.cpp
     ColorModel.cpp
     ComplexGeoData.cpp
     ComplexGeoDataPyImp.cpp
+    ConsoleQtBridge.cpp
+    TranslationQtBridge.cpp
     ElementMap.cpp
     Enumeration.cpp
     IndexedName.cpp
@@ -303,6 +332,7 @@ SET(FreeCADApp_CPP_SRCS
     Metadata.cpp
     MetadataPyImp.cpp
     ElementNamingUtils.cpp
+    ProgramInformation.cpp
     SafeMode.cpp
     Services.cpp
     StringHasher.cpp
@@ -317,6 +347,7 @@ SET(FreeCADApp_HPP_SRCS
     ApplicationDirectories.h
     AutoTransaction.h
     Branding.h
+    ByteArray.h
     CleanupProcess.h
     ColorModel.h
     ComplexGeoData.h
@@ -329,16 +360,23 @@ SET(FreeCADApp_HPP_SRCS
     MeasureManager.h
     Metadata.h
     ElementNamingUtils.h
+    ProgramInformation.h
     Services.h
     StringHasher.h
+    MainThreadSignal.h
 )
 
 # auto-generate resource file with all available translations
 set (FreeCADApp_TR_QRC ${CMAKE_CURRENT_BINARY_DIR}/Resources/App_translation.qrc)
 qt_find_and_add_translation(QM_SRCS "Resources/translations/*_*.ts"
     ${CMAKE_CURRENT_BINARY_DIR}/Resources/translations)
+qt_find_and_add_translation(QM_SRCS "${CMAKE_SOURCE_DIR}/src/Base/Resources/translations/*_*.ts"
+    ${CMAKE_CURRENT_BINARY_DIR}/Resources/translations)
 qt_create_resource_file(${FreeCADApp_TR_QRC} ${QM_SRCS})
-qt_add_resources(FreeCADApp_QRC_SRCS ${FreeCADApp_TR_QRC})
+qt_add_resources(FreeCADApp_QRC_SRCS
+    ${FreeCADApp_TR_QRC}
+    OPTIONS ${FREECAD_RCC_OPTIONS}
+)
 
 SET(FreeCADApp_SRCS
     ${FreeCADApp_QRC_SRCS}
@@ -364,13 +402,11 @@ if (MSVC)
     target_compile_options(FreeCADApp PRIVATE /wd4251 /wd4273 /wd4275)
 endif()
 
-if (FREECAD_WARN_ERROR)
-    target_compile_warn_error(FreeCADApp)
-endif()
+target_compile_warn_error(FreeCADApp)
 
 add_dependencies(FreeCADApp fc_version)
 
-SET_BIN_DIR(FreeCADApp FreeCADApp)
+SET_BIN_DIR(FreeCADApp)
 
 if(WIN32)
     INSTALL(TARGETS FreeCADApp

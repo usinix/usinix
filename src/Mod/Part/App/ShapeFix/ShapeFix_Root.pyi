@@ -1,14 +1,14 @@
-from Base.Metadata import export, constmethod
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+from Base.Metadata import export, constmethod, class_declarations
 from Base.PyObjectBase import PyObjectBase
-from typing import Final, overload
 
 @export(
     PythonName="Part.ShapeFix.Root",
     Include="ShapeFix_Root.hxx",
     Constructor=True,
 )
-@class_declarations(
-    """
+@class_declarations("""
 private:
     Handle(ShapeFix_Root) hRoot;
 
@@ -17,8 +17,7 @@ public:
         setTwinPointer(handle.get());
         hRoot = handle;
     }
-"""
-)
+""")
 class ShapeFix_Root(PyObjectBase):
     """
     Root class for fixing operations
@@ -37,8 +36,7 @@ class ShapeFix_Root(PyObjectBase):
     """Maximal allowed tolerance"""
 
     @constmethod
-    def limitTolerance(self) -> float:
+    def limitTolerance(self, tolerance: float, /) -> float:
         """
         Returns tolerance limited by [MinTolerance,MaxTolerance]
         """
-        ...

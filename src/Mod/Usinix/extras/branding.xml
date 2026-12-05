@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Identidade do Usinix, lida pelo FreeCAD antes de qualquer outra coisa.
-  Os roteiros de empacotamento (package/rattler-build/*/create_bundle.sh) copiam este arquivo
+  Os roteiros de empacotamento (package/bundle/*/create_bundle.sh (base 1.1: package/rattler-build)) copiam este arquivo
   para a pasta "bin" do pacote. Na compilação de desenvolvimento, o usinix-build/compilar.ps1
   copia para .pixi/envs/default/Library/bin.
 

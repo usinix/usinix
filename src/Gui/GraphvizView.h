@@ -20,14 +20,15 @@
  *                                                                         *
  ***************************************************************************/
 
-#ifndef GUI_GRAPHVIZVIEW_H
-#define GUI_GRAPHVIZVIEW_H
+#pragma once
+
+#include <fastsignals/signal.h>
 
 #include "MDIView.h"
 
-
 class QGraphicsScene;
 class QGraphicsView;
+class QProcess;
 class QSvgRenderer;
 class QGraphicsSvgItem;
 class GraphicsViewZoom;
@@ -35,20 +36,17 @@ class GraphicsViewZoom;
 namespace Gui
 {
 
-class GraphvizWorker;
-
 class GuiExport GraphvizView: public MDIView
 {
     Q_OBJECT
+    TYPESYSTEM_HEADER_WITH_OVERRIDE();  // NOLINT
 
 public:
     explicit GraphvizView(App::Document& _doc, QWidget* parent = nullptr);
     ~GraphvizView() override;
 
-    QByteArray exportGraph(const QString& filter);
-
     /// Message handler
-    bool onMsg(const char* pMsg, const char** ppReturn) override;
+    bool onMsg(const char* pMsg) override;
     /// Message handler test
     bool onHasMsg(const char* pMsg) const override;
     /** @name Printing */
@@ -62,31 +60,43 @@ public:
     void printPreview() override;
     //@}
 
-private Q_SLOTS:
-    void svgFileRead(const QByteArray& data);
-    void error();
-    void done();
-
 private:
-    void updateSvgItem(const App::Document& doc);
+    enum class PathType : uint8_t;
+    QString getDirPath();
+    enum class ProcessType : uint8_t;
+    void convert(ProcessType type, const QString& exportType = "", const QString& exportPath = "");
+    void convertDotStart();
+    void convertDotStarted();
+    void convertDotError();
+    void convertUnflattenStart();
+    void convertUnflattenStarted();
+    void convertUnflattenError();
+    void convertUnflattenFinished();
+    void convertDotWrite();
+    void convertDotFinished();
+    void updateSvgItem();
     void disconnectSignals();
 
     const App::Document& doc;
-    std::string graphCode;
     QGraphicsScene* scene;
     QGraphicsView* view;
     GraphicsViewZoom* zoomer;
     QGraphicsSvgItem* svgItem;
     QSvgRenderer* renderer;
-    GraphvizWorker* thread;
-    int nPending;
+    QProcess* dotProc;
+    QProcess* unflattenProc;
+    QByteArray graphCode;
+    QString path;
+    PathType pathType = (PathType)0;
+    ProcessType running = (ProcessType)0;
+    uint8_t pendingMask = 0;
+    QString pendingExportType, pendingExportPath;
+    QString runningExportType, runningExportPath;
 
-    using Connection = boost::signals2::scoped_connection;
+    using Connection = fastsignals::scoped_connection;
     Connection recomputeConnection;
     Connection undoConnection;
     Connection redoConnection;
 };
 
 }  // namespace Gui
-
-#endif  // GUI_GRAPHVIZVIEW_H

@@ -1,6 +1,7 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 from Base.Metadata import export, constmethod
 from Base.PyObjectBase import PyObjectBase
-from typing import Final
 
 @export(
     Include="Mod/Part/App/GeometryExtension.h",
@@ -20,4 +21,3 @@ class GeometryExtension(PyObjectBase):
     @constmethod
     def copy(self) -> "GeometryExtension":
         """Create a copy of this geometry extension."""
-        ...

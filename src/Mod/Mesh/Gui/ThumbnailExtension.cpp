@@ -60,8 +60,10 @@ Mesh::Extension3MF::Resource ThumbnailExtension3MF::addMesh(const Mesh::MeshObje
     hints->vertexOrdering = SoShapeHints::COUNTERCLOCKWISE;
     hints->shapeType = SoShapeHints::UNKNOWN_SHAPE_TYPE;
     hints->creaseAngle = 0.5F;
+
     SoMaterial* material = new SoMaterial();
     material->diffuseColor.setValue(0.6F, 0.6F, 0.65F);
+
     SbRotation rot(-0.35355F, -0.14644F, -0.35355F, -0.85355F);
 
     // Light the faces the camera sees by aligning the light with the camera view direction.

@@ -26,6 +26,8 @@
 
 #include "ZoomableView.h"
 #include "ui_Sheet.h"
+#include "Base/Console.h"
+#include <Mod/Spreadsheet/App/SheetParameter.h>
 
 
 ZoomableView::ZoomableView(Ui::Sheet* ui)
@@ -54,7 +56,7 @@ ZoomableView::ZoomableView(Ui::Sheet* ui)
     qpw = m_scene.addWidget(stv);
     setScene(&m_scene);
 
-    setBackgroundBrush(Qt::transparent);
+    setBackgroundBrush(QPalette().brush(QPalette::Normal, QPalette::Window));
     setFrameStyle(QFrame::NoFrame);
 
     setSizePolicy(QSizePolicy {QSizePolicy::Expanding, QSizePolicy::Expanding});
@@ -174,10 +176,7 @@ void ZoomableView::zoomOut(void)
 
 void ZoomableView::resetZoom(void)
 {
-    constexpr const char* path = "User parameter:BaseApp/Preferences/Mod/Spreadsheet";
-    ParameterGrp::handle hGrp = App::GetApplication().GetParameterGroupByPath(path);
-    const int defaultZoomLevel = static_cast<int>(hGrp->GetInt("DefaultZoomLevel", 100));
-
+    const int defaultZoomLevel = Spreadsheet::SheetParameter::instance()->getDefaultZoomLevel();
     setZoomLevel(defaultZoomLevel);
 }
 
@@ -186,25 +185,39 @@ void ZoomableView::updateView(void)
     /* QGraphicsView has hardcoded margins therefore we have to avoid fitInView
      * Find more information at https://bugreports.qt.io/browse/QTBUG-42331 */
 
-    const qreal scale_factor = static_cast<qreal>(m_zoomLevel) / 100.0,
-                new_w = static_cast<qreal>(viewport()->rect().width()) / scale_factor,
-                new_h = static_cast<qreal>(viewport()->rect().height()) / scale_factor;
+    const qreal scale_factor = static_cast<qreal>(m_zoomLevel) / 100.0;
+    const qreal new_w = static_cast<qreal>(viewport()->rect().width()) / scale_factor;
+    const qreal new_h = static_cast<qreal>(viewport()->rect().height()) / scale_factor;
 
-    const QRectF new_geometry {0.0, 0.0, new_w, new_h};
+    const QRectF new_geometry_f {0.0, 0.0, new_w, new_h};
+    const QRect new_geometry = new_geometry_f.toRect();
 
-    const QRect old_geometry {stv->geometry()};
-    stv->setGeometry(1, 1, old_geometry.width() - 1, old_geometry.height() - 1);
+    stv->setGeometry(1, 1, new_geometry.width() - 1, new_geometry.height() - 1);
 
     resetTransform();
-    qpw->setGeometry(new_geometry);
-    setSceneRect(new_geometry);
+    qpw->setGeometry(new_geometry_f);
+    setSceneRect(new_geometry_f);
     scale(scale_factor, scale_factor);
-    centerOn(new_geometry.center());
+    centerOn(new_geometry_f.center());
+}
+
+void ZoomableView::focusInEvent(QFocusEvent* event)
+{
+    QAbstractScrollArea::focusInEvent(event);
 }
 
 void ZoomableView::focusOutEvent(QFocusEvent* event)
 {
-    Q_UNUSED(event);
+    switch (event->reason()) {
+        case Qt::FocusReason::PopupFocusReason:
+        case Qt::FocusReason::TabFocusReason:
+            return;
+            break;
+        default:
+            break;
+    }
+
+    QGraphicsView::focusOutEvent(event);
 }
 
 void ZoomableView::keyPressEvent(QKeyEvent* event)
@@ -236,6 +249,23 @@ void ZoomableView::resizeEvent(QResizeEvent* event)
 {
     QGraphicsView::resizeEvent(event);
     updateView();
+}
+
+bool ZoomableView::viewportEvent(QEvent* event)
+{
+    // Swallow touch events: mid-typing trackpad touch commits cell, clobbered by remaining
+    // keystrokes (#23131)
+    switch (event->type()) {
+        case QEvent::TouchBegin:
+        case QEvent::TouchUpdate:
+        case QEvent::TouchEnd:
+        case QEvent::TouchCancel:
+            return true;
+        default:
+            break;
+    }
+
+    return QGraphicsView::viewportEvent(event);
 }
 
 void ZoomableView::wheelEvent(QWheelEvent* event)

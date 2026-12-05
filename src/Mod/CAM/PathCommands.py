@@ -24,23 +24,18 @@
 import FreeCAD
 import Part
 import Path
-import traceback
 
-from PathScripts.PathUtils import loopdetect
-from PathScripts.PathUtils import horizontalEdgeLoop
-from PathScripts.PathUtils import tangentEdgeLoop
-from PathScripts.PathUtils import horizontalFaceLoop
-from PathScripts.PathUtils import addToJob
-from PathScripts.PathUtils import findParentJob
+import Path.Dressup.Utils as PathDressup
+from PathScripts import PathUtils
 
 from PySide.QtCore import QT_TRANSLATE_NOOP
+from PySide.QtCore import Qt
+from PySide.QtWidgets import QApplication
 
 if FreeCAD.GuiUp:
     import FreeCADGui
-    from PySide import QtCore
-    from PySide import QtGui
 
-# translate = FreeCAD.Qt.translate
+translate = FreeCAD.Qt.translate
 
 __title__ = "FreeCAD Path Commands"
 __author__ = "sliptonic"
@@ -50,11 +45,6 @@ __url__ = "https://www.freecad.org"
 class _CommandSelectLoop:
     "the Path command to complete loop selection definition"
 
-    def __init__(self):
-        self.obj = None
-        self.sub = []
-        self.active = False
-
     def GetResources(self):
         return {
             "Pixmap": "CAM_SelectLoop",
@@ -62,98 +52,121 @@ class _CommandSelectLoop:
             "Accel": "P, L",
             "ToolTip": QT_TRANSLATE_NOOP(
                 "CAM_SelectLoop",
-                "Completes the selection of edges that form a loop\n Select one edge to search loop edges in horizontal plane\n Select two edges to search loop edges in wires of the shape\n Select one or more vertical faces to search loop faces which form the walls",
+                "Completes the selection of edges or faces that forms a loop."
+                "\nWorks in described sequence, but can be forced by modifier key."
+                "\n\nFace selection:"
+                "\n    Vertical face: searching loops faces which forms the walls"
+                "\n        or vertical faces with same center height (SHIFT)."
+                "\n    Horizontal face: searching inner edges of the face (CTRL),"
+                "\n        outer edges of the face (CTRL + ALT)"
+                "\n        or horizontal faces at the same height (SHIFT)."
+                "\n    Otherwise select all edges of the face (ALT)."
+                "\n\nEdge selection:"
+                "\n    One edge: searching loop edges in horizontal plane."
+                "\n    Two edges: searching loop edges in wires of the shape or tangent edges (CTRL)."
+                "\n    Otherwise searching horizontal wires which contain selected edges (ALT)."
+                "\n\nWithout sub selection:"
+                "\n    Select all edges, faces (ALT) or vertexes (CTRL) of the model.",
             ),
             "CmdType": "ForEdit",
         }
 
     def IsActive(self):
-        if bool(FreeCADGui.Selection.getSelection()) is False:
-            return False
-        try:
-            sel = FreeCADGui.Selection.getSelectionEx()[0]
-            if sel.Object == self.obj and sel.SubElementNames == self.sub:
-                return self.active
-            self.obj = sel.Object
-            self.sub = sel.SubElementNames
-            if sel.SubObjects:
-                # self.active = self.formsPartOfALoop(sel.Object, sel.SubObjects[0], sel.SubElementNames)
-                self.active = True
-            else:
-                self.active = False
-            return self.active
-        except Exception as exc:
-            Path.Log.error(exc)
-            traceback.print_exc(exc)
-            return False
+        selection = FreeCADGui.Selection.getSelection()
+        return selection and hasattr(selection[0], "Shape")
 
     def Activated(self):
-        from PathScripts.PathUtils import horizontalEdgeLoop, horizontalFaceLoop
-
-        if not FreeCADGui.Selection.getSelectionEx():
+        selection = FreeCADGui.Selection.getSelectionEx()
+        if not selection:
             return
-
-        sel = FreeCADGui.Selection.getSelectionEx()[0]
-        if not sel.SubObjects:
+        if any(not s.Object.isDerivedFrom("Part::Feature") for s in selection):
             return
+        for sel in selection:
+            for name in sel.SubElementNames:
+                if "Vertex" in name:  # remove vertexes from selection
+                    FreeCADGui.Selection.removeSelection(sel.Object, name)
+        selection = FreeCADGui.Selection.getSelectionEx()
 
-        obj = sel.Object
-        sub = sel.SubObjects
-        names = sel.SubElementNames
-        loop = None
+        kmods = getKeyboardModifiers()
+        newSelection = []
+        for sel in selection:
+            obj = sel.Object
+            obj.recompute()  # need in some cases to get identical hash codes
+            subs = sel.SubObjects
+            edges = []
+            names = []
 
-        # Face selection
-        if "Face" in names[0]:
-            loop = horizontalFaceLoop(obj, sub[0], names)
-            if loop:
-                FreeCADGui.Selection.clearSelection()
-                FreeCADGui.Selection.addSelection(obj, loop)
-                return
+            if not sel.SubObjects:
+                if kmods == ["ALT"]:
+                    names = [f"Face{i}" for i in range(1, len(obj.Shape.Faces) + 1)]
+                elif kmods == ["CTRL"]:
+                    names = [f"Vertex{i}" for i in range(1, len(obj.Shape.Vertexes) + 1)]
+                else:
+                    names = [f"Edge{i}" for i in range(1, len(obj.Shape.Edges) + 1)]
 
-        elif "Edge" in names[0]:
-            if len(sub) == 1:
-                # One edge selected
-                loop = horizontalEdgeLoop(obj, sub[0], verbose=True)
+            elif all(isinstance(sub, Part.Face) for sub in subs):
+                # face(s) selected
+                if kmods == ["CTRL"]:
+                    edges = [e for f in subs for e in PathUtils.innerEdgesFromFace(obj, f)]
+                elif set(kmods) == {"ALT", "CTRL"}:
+                    edges = [e for sub in subs for e in sub.OuterWire.Edges]
+                elif kmods == ["SHIFT"]:
+                    names = [
+                        n for f in subs for n in PathUtils.facesAtHeight(obj, f.CenterOfMass.z, f)
+                    ]
+                elif kmods == ["ALT"]:
+                    edges = [e for sub in subs for e in sub.Edges]
+                else:
+                    edges = PathUtils.innerEdgesFromFace(obj, subs[0])
+                    if not edges:
+                        if all(Path.Geom.isVertical(face) for face in subs):
+                            names = PathUtils.horizontalFaceLoops(obj, subs)
+                        elif Path.Geom.isHorizontal(subs[0]):
+                            names = PathUtils.facesAtHeight(obj, subs[0].CenterOfMass.z, subs[0])
+                        if not names:
+                            edges = [e for sub in subs for e in sub.Edges]
 
-            if len(sub) >= 2:
-                # Several edges selected
-                loop = loopdetect(obj, sub[0], sub[1])
+            elif all(isinstance(sub, Part.Edge) for sub in subs):
+                if kmods == ["CTRL"] and len(subs) >= 2:
+                    edges = PathUtils.tangentEdgeLoop(obj, subs[0], subs[1])
+                elif kmods == ["ALT"]:
+                    edges = PathUtils.wiresdetect(obj, subs)
+                else:
+                    if len(subs) == 1:
+                        # one edge selected: searching horizontal edge loop
+                        edges = PathUtils.horizontalEdgeLoop(obj, subs[0])
+                    elif len(subs) == 2:
+                        # two edges selected: searching wire in shape which contain both edges
+                        edges = PathUtils.loopdetect(obj, subs[0], subs[1])
+                        if not edges:
+                            # two edges selected: searching edges in tangency
+                            edges = PathUtils.tangentEdgeLoop(obj, subs[0], subs[1])
 
-            if not loop:
-                # Try to find tangent non planar loop
-                loop = tangentEdgeLoop(obj, sub[0])
+                if not edges:
+                    # searching all horizontal wires which contains selected edges
+                    edges = PathUtils.wiresdetect(obj, subs)
 
-        if isinstance(loop, list) and len(loop) > 0 and isinstance(loop[0], Part.Edge):
-            # Select edges from list
-            objEdges = obj.Shape.Edges
+            if edges and not names:
+                hashList = [e.hashCode() for e in edges]
+                objEdges = obj.Shape.Edges
+                names = [f"Edge{i}" for i, e in enumerate(objEdges, 1) if e.hashCode() in hashList]
+
+            if names:
+                newSelection.append((obj, names))
+            else:
+                Path.Log.warning(
+                    translate(
+                        "CAM_SelectLoop",
+                        "Closed loop detection failed in model %s."
+                        "\nThis type of selection did not give result or not supported yet."
+                        % obj.Label,
+                    )
+                )
+
+        if newSelection:
             FreeCADGui.Selection.clearSelection()
-            for el in loop:
-                for eo in objEdges:
-                    if eo.hashCode() == el.hashCode():
-                        FreeCADGui.Selection.addSelection(obj, f"Edge{objEdges.index(eo) + 1}")
-            return
-
-        # Final fallback
-        if FreeCAD.GuiUp:
-            QtGui.QMessageBox.information(
-                None,
-                QT_TRANSLATE_NOOP("CAM_SelectLoop", "Feature Completion"),
-                QT_TRANSLATE_NOOP("CAM_SelectLoop", "Closed loop detection failed."),
-            )
-
-    def formsPartOfALoop(self, obj, sub, names):
-        try:
-            if names[0][0:4] != "Edge":
-                if names[0][0:4] == "Face" and horizontalFaceLoop(obj, sub, names):
-                    return True
-                return False
-            if len(names) == 1 and horizontalEdgeLoop(obj, sub):
-                return True
-            if len(names) == 1 or names[1][0:4] != "Edge":
-                return False
-            return True
-        except Exception:
-            return False
+            for obj, names in newSelection:
+                FreeCADGui.Selection.addSelection(obj, names)
 
 
 if FreeCAD.GuiUp:
@@ -179,6 +192,14 @@ class _ToggleOperation:
         if not selection:
             return False
 
+        if len(selection) == 1:
+            # allows to toggle all operations in Job
+            sel = selection[0]
+            if hasattr(sel, "Group") and sel.Name.startswith("Job"):
+                return True
+            if hasattr(sel, "Group") and sel.Name.startswith("Operations"):
+                return True
+
         for sel in selection:
             baseOp = Path.Dressup.Utils.baseOp(sel)
             if not hasattr(baseOp, "Active"):
@@ -188,9 +209,32 @@ class _ToggleOperation:
 
     def Activated(self):
         selection = FreeCADGui.Selection.getSelection()
-        for sel in selection:
-            baseOp = Path.Dressup.Utils.baseOp(sel)
-            baseOp.Active = not baseOp.Active
+        if (len(selection) == 1 and hasattr(selection[0], "Group")) and (
+            selection[0].Name.startswith("Job") or selection[0].Name.startswith("Operations")
+        ):
+            sel = selection[0]
+            # process all Operations in Job
+            if sel.Name.startswith("Job"):
+                selection = sel.Operations.Group
+            elif sel.Name.startswith("Operations"):
+                selection = sel.Group
+
+            states = [Path.Dressup.Utils.baseOp(sel).Active for sel in selection]
+            if all(states) or not any(states):
+                # all operations in one state (active or inactive) - toggle state
+                for sel in selection:
+                    baseOp = Path.Dressup.Utils.baseOp(sel)
+                    baseOp.Active = not baseOp.Active
+            else:
+                # operations in different states - set Active state
+                for sel in selection:
+                    baseOp = Path.Dressup.Utils.baseOp(sel)
+                    baseOp.Active = True
+
+        else:
+            for sel in selection:
+                baseOp = Path.Dressup.Utils.baseOp(sel)
+                baseOp.Active = not baseOp.Active
 
         FreeCAD.ActiveDocument.recompute()
 
@@ -211,20 +255,30 @@ class _CopyOperation:
         }
 
     def IsActive(self):
-        if bool(FreeCADGui.Selection.getSelection()) is False:
+        selection = FreeCADGui.Selection.getSelection()
+        if not selection:
             return False
-        try:
-            for sel in FreeCADGui.Selection.getSelectionEx():
-                if not isinstance(sel.Object.Proxy, Path.Op.Base.ObjectOp):
-                    return False
-            return True
-        except (IndexError, AttributeError):
+        if any(not PathDressup.isOp(sel) for sel in selection):
             return False
 
+        return True
+
     def Activated(self):
-        for sel in FreeCADGui.Selection.getSelectionEx():
-            jobname = findParentJob(sel.Object).Name
-            addToJob(FreeCAD.ActiveDocument.copyObject(sel.Object, False), jobname)
+        selection = FreeCADGui.Selection.getSelection()
+        for sel in selection:
+            job = PathUtils.findParentJob(sel)
+            # collect the dressup chain from the top object down to the base operation
+            baseOp = PathDressup.baseOp(sel)
+            chain = [sel]
+            while chain[-1] != baseOp:
+                chain.append(chain[-1].Base)
+
+            # copy the whole chain at once so Base links and expressions
+            # (e.g. RampEntry DressupStartDepth) point at the copies, not the originals
+            copies = FreeCAD.ActiveDocument.copyObject(chain, False)
+
+            # add to Job top object
+            PathUtils.addToJob(copies[0], job.Name)
 
 
 if FreeCAD.GuiUp:
@@ -256,3 +310,22 @@ def findShape(shape, subname=None, subtype=None):
             if sobj.isEqual(ret):
                 return obj
     return ret
+
+
+def getKeyboardModifiers():
+    """getKeyboardModifiers() ... returns list of holding modifier keys
+    Modifiers names: "ALT", "CTRL", "SHIFT"
+    Returns [] if no any modifier key holding
+    Returns ["ALT", "CTRL"] if holding Alt and Ctrl buttons
+    """
+    k = int(QApplication.queryKeyboardModifiers().value)
+    if k == int(Qt.NoModifier.value):
+        return []
+    modifiers = []
+    if k & int(Qt.AltModifier.value):
+        modifiers.append("ALT")
+    if k & int(Qt.ShiftModifier.value):
+        modifiers.append("SHIFT")
+    if k & int(Qt.ControlModifier.value):
+        modifiers.append("CTRL")
+    return modifiers

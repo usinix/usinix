@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 
+disable_occt8_deprecation_warnings()
+
 add_subdirectory(App)
 add_subdirectory(libarea)
 add_subdirectory(PathSimulator)
@@ -9,6 +11,7 @@ if(BUILD_GUI)
 endif(BUILD_GUI)
 
 set(Path_Scripts
+    Constants.py
     Init.py
     PathCommands.py
     TestCAMApp.py
@@ -56,6 +59,7 @@ SET(PathPythonBaseGui_SRCS
     Path/Base/Gui/PropertyEditor.py
     Path/Base/Gui/SetupSheet.py
     Path/Base/Gui/SetupSheetOpPrototype.py
+    Path/Base/Gui/Theme.py
     Path/Base/Gui/Util.py
 )
 
@@ -72,11 +76,13 @@ SET(PathPythonDressupGui_SRCS
     Path/Dressup/Gui/__init__.py
     Path/Dressup/Gui/Array.py
     Path/Dressup/Gui/AxisMap.py
-    Path/Dressup/Gui/Dogbone.py
+    Path/Dressup/Gui/Boundary2.py
     Path/Dressup/Gui/DogboneII.py
     Path/Dressup/Gui/Dragknife.py
     Path/Dressup/Gui/LeadInOut.py
+    Path/Dressup/Gui/Mirror.py
     Path/Dressup/Gui/Boundary.py
+    Path/Dressup/Gui/PlungeMilling.py
     Path/Dressup/Gui/Preferences.py
     Path/Dressup/Gui/RampEntry.py
     Path/Dressup/Gui/Tags.py
@@ -87,16 +93,19 @@ SET(PathPythonDressupGui_SRCS
 SET(PathPythonMain_SRCS
     Path/Main/__init__.py
     Path/Main/Job.py
+    Path/Main/Workplane.py
     Path/Main/Stock.py
 )
 
 SET(PathPythonMainGui_SRCS
     Path/Main/Gui/__init__.py
     Path/Main/Gui/Camotics.py
+    Path/Main/Gui/Editor.py
     Path/Main/Gui/Fixture.py
     Path/Main/Gui/Inspect.py
     Path/Main/Gui/Job.py
     Path/Main/Gui/JobCmd.py
+    Path/Main/Gui/WorkplaneCmd.py
     Path/Main/Gui/JobDlg.py
     Path/Main/Gui/PreferencesJob.py
     Path/Main/Gui/SanityCmd.py
@@ -119,6 +128,7 @@ SET(PathPythonTools_SRCS
     Path/Tool/__init__.py
     Path/Tool/camassets.py
     Path/Tool/Controller.py
+    Path/Tool/UpdateDocumentTools.py
 )
 
 SET(PathPythonToolsAssets_SRCS
@@ -167,6 +177,36 @@ SET(PathPythonToolsDocObjectUi_SRCS
 SET(PathPythonToolsGui_SRCS
     Path/Tool/Gui/__init__.py
     Path/Tool/Gui/Controller.py
+    Path/Tool/Gui/FeedsSpeedsDialog.py
+    Path/Tool/Gui/UpdateDocumentToolsDlg.py
+    Path/Tool/Gui/MaterialPicker.py
+)
+
+SET(PathPythonToolsFeedsSpeeds_SRCS
+    Path/Tool/FeedsSpeeds/__init__.py
+    Path/Tool/FeedsSpeeds/types.py
+    Path/Tool/FeedsSpeeds/resolver.py
+    Path/Tool/FeedsSpeeds/providers.py
+    Path/Tool/FeedsSpeeds/presets.py
+)
+
+SET(PathPythonMachineUi_SRCS
+    Machine/ui/__init__.py
+    Machine/ui/mtconnect_import_dialog.py
+)
+
+SET(PathPythonMachineUiEditor_SRCS
+    Machine/ui/editor/machine_editor.py
+    Machine/ui/editor/postprocessor_properties.py
+    Machine/ui/editor/__init__.py
+    Machine/ui/editor/output_options_layout.py
+)
+
+SET(PathPythonMachineModels_SRCS
+    Machine/models/__init__.py
+    Machine/models/machine.py
+    Machine/models/mtconnect_import.py
+    Machine/models/validate.py
 )
 
 SET(PathPythonToolsToolBit_SRCS
@@ -215,11 +255,12 @@ SET(PathPythonToolsToolBitUi_SRCS
     Path/Tool/toolbit/ui/browser.py
     Path/Tool/toolbit/ui/file.py
     Path/Tool/toolbit/ui/panel.py
-    Path/Tool/toolbit/ui/selector.py
+    Path/Tool/toolbit/ui/presets_tab.py
     Path/Tool/toolbit/ui/tablecell.py
     Path/Tool/toolbit/ui/toollist.py
     Path/Tool/toolbit/ui/util.py
     Path/Tool/toolbit/ui/view.py
+    Path/Tool/toolbit/ui/typefilter.py
 )
 
 SET(PathPythonToolsLibrary_SRCS
@@ -246,15 +287,6 @@ SET(PathPythonToolsLibraryUi_SRCS
     Path/Tool/library/ui/dock.py
     Path/Tool/library/ui/editor.py
     Path/Tool/library/ui/properties.py
-)
-
-SET(PathPythonToolsMachine_SRCS
-    Path/Tool/machine/__init__.py
-)
-
-SET(PathPythonToolsMachineModels_SRCS
-    Path/Tool/machine/models/__init__.py
-    Path/Tool/machine/models/machine.py
 )
 
 SET(PathPythonToolsShape_SRCS
@@ -295,52 +327,70 @@ SET(PathPythonToolsShapeUi_SRCS
 SET(PathPythonPost_SRCS
     Path/Post/__init__.py
     Path/Post/Command.py
+    Path/Post/CAMErrors.py
+    Path/Post/GcodeProcessingUtils.py
+    Path/Post/PathOptimizationUtils.py
+    Path/Post/PostList.py
     Path/Post/Processor.py
+    Path/Post/DrillCycleExpander.py
+    Path/Post/TiltedWorkPlane.py
     Path/Post/Utils.py
     Path/Post/UtilsArguments.py
     Path/Post/UtilsExport.py
     Path/Post/UtilsParse.py
 )
 
+SET(PathPythonPostGui_SRCS
+    Path/Post/Gui/__init__.py
+    Path/Post/Gui/DlgPostProcess.py
+)
+
 SET(PathPythonPostScripts_SRCS
     Path/Post/scripts/__init__.py
+    Path/Post/scripts/centroid_legacy_post.py
     Path/Post/scripts/centroid_post.py
-    Path/Post/scripts/comparams_post.py
     Path/Post/scripts/dxf_post.py
+    Path/Post/scripts/dynapath_legacy_post.py
+    Path/Post/scripts/dynapath_4060_legacy_post.py
     Path/Post/scripts/dynapath_post.py
-    Path/Post/scripts/dynapath_4060_post.py
-    Path/Post/scripts/estlcam_post.py
-    Path/Post/scripts/example_pre.py
-    Path/Post/scripts/fablin_post.py
+    Path/Post/scripts/estlcam_legacy_post.py
+    Path/Post/scripts/fablin_legacy_post.py
+    Path/Post/scripts/fanuc_legacy_post.py
     Path/Post/scripts/fanuc_post.py
-    Path/Post/scripts/fangling_post.py
+    Path/Post/scripts/fangling_legacy_post.py
     Path/Post/scripts/gcode_pre.py
     Path/Post/scripts/generic_post.py
+    Path/Post/scripts/generic_sheet_cutting_post.py
+    Path/Post/scripts/generic_multi_axis_industrial_post.py
     Path/Post/scripts/grbl_post.py
+    Path/Post/scripts/haas_post.py
+    Path/Post/scripts/grbl_legacy_post.py
+    Path/Post/scripts/heidenhain_legacy_post.py
     Path/Post/scripts/heidenhain_post.py
-    Path/Post/scripts/jtech_post.py
-    Path/Post/scripts/KineticNCBeamicon2_post.py
+    Path/Post/scripts/estlcam_post.py
+    Path/Post/scripts/KineticNCBeamicon2_legacy_post.py
     Path/Post/scripts/linuxcnc_post.py
+    Path/Post/scripts/linuxcnc_legacy_post.py
+    Path/Post/scripts/jtech_legacy_post.py
+    Path/Post/scripts/mach3_mach4_legacy_post.py
     Path/Post/scripts/mach3_mach4_post.py
+    Path/Post/scripts/masso_g3_post.py
+    Path/Post/scripts/marlin_legacy_post.py
     Path/Post/scripts/marlin_post.py
-    Path/Post/scripts/nccad_post.py
+    Path/Post/scripts/nccad_legacy_post.py
+    Path/Post/scripts/opensbp_legacy_post.py
     Path/Post/scripts/opensbp_post.py
     Path/Post/scripts/opensbp_pre.py
-    Path/Post/scripts/philips_post.py
-    Path/Post/scripts/refactored_centroid_post.py
-    Path/Post/scripts/refactored_grbl_post.py
-    Path/Post/scripts/refactored_linuxcnc_post.py
-    Path/Post/scripts/refactored_mach3_mach4_post.py
-    Path/Post/scripts/refactored_masso_g3_post.py
-    Path/Post/scripts/refactored_test_post.py
-    Path/Post/scripts/rml_post.py
-    Path/Post/scripts/rrf_post.py
+    Path/Post/scripts/philips_legacy_post.py
+    Path/Post/scripts/test_post.py
+    Path/Post/scripts/rml_legacy_post.py
+    Path/Post/scripts/rrf_legacy_post.py
     Path/Post/scripts/slic3r_pre.py
     Path/Post/scripts/smoothie_post.py
-    Path/Post/scripts/snapmaker_post.py
+    Path/Post/scripts/snapmaker_legacy_post.py
     Path/Post/scripts/svg_post.py
-    Path/Post/scripts/uccnc_post.py
-    Path/Post/scripts/wedm_post.py
+    Path/Post/scripts/uccnc_legacy_post.py
+    Path/Post/scripts/wedm_legacy_post.py
 )
 
 SET(PathPythonOp_SRCS
@@ -353,17 +403,21 @@ SET(PathPythonOp_SRCS
     Path/Op/Deburr.py
     Path/Op/Engrave.py
     Path/Op/EngraveBase.py
+    Path/Op/Flute.py
     Path/Op/FeatureExtension.py
     Path/Op/Drilling.py
     Path/Op/Helix.py
     Path/Op/MillFace.py
+    Path/Op/MillFacing.py
     Path/Op/Pocket.py
     Path/Op/PocketBase.py
     Path/Op/PocketShape.py
     Path/Op/Probe.py
     Path/Op/Profile.py
+    Path/Op/RotarySurface.py
     Path/Op/Slot.py
     Path/Op/Surface.py
+    Path/Op/PlanarSurface.py
     Path/Op/SurfaceSupport.py
     Path/Op/Tapping.py
     Path/Op/ThreadMilling.py
@@ -385,19 +439,23 @@ SET(PathPythonOpGui_SRCS
     Path/Op/Gui/Drilling.py
     Path/Op/Gui/Engrave.py
     Path/Op/Gui/FeatureExtension.py
+    Path/Op/Gui/Flute.py
     Path/Op/Gui/Helix.py
     Path/Op/Gui/MillFace.py
-    Path/Op/Gui/PathShapeTC.py
+    Path/Op/Gui/MillFacing.py
+    Path/Op/Gui/PathShape.py
     Path/Op/Gui/Pocket.py
     Path/Op/Gui/PocketBase.py
     Path/Op/Gui/PocketShape.py
     Path/Op/Gui/Probe.py
     Path/Op/Gui/Profile.py
+    Path/Op/Gui/RotarySurface.py
     Path/Op/Gui/Selection.py
     Path/Op/Gui/SimpleCopy.py
     Path/Op/Gui/Slot.py
     Path/Op/Gui/Stop.py
     Path/Op/Gui/Surface.py
+    Path/Op/Gui/PlanarSurface.py
     Path/Op/Gui/Tapping.py
     Path/Op/Gui/ThreadMilling.py
     Path/Op/Gui/Vcarve.py
@@ -413,13 +471,36 @@ SET(PathScripts_SRCS
 )
 
 SET(PathPythonBaseGenerator_SRCS
+    Path/Base/Generator/adaptive_common.py
     Path/Base/Generator/dogboneII.py
     Path/Base/Generator/drill.py
+    Path/Base/Generator/facing_common.py
+    Path/Base/Generator/spiral_facing.py
+    Path/Base/Generator/zigzag_facing.py
+    Path/Base/Generator/directional_facing.py
+    Path/Base/Generator/bidirectional_facing.py
     Path/Base/Generator/helix.py
+    Path/Base/Generator/leadinout.py
+    Path/Base/Generator/linking.py
+    Path/Base/Generator/ramp_entry.py
+    Path/Base/Generator/rotary_dropcutter.py
+    Path/Base/Generator/rotary_parallel.py
+    Path/Base/Generator/rotary_rings.py
+    Path/Base/Generator/rotary_spiral.py
+    Path/Base/Generator/rotary_wrap.py
     Path/Base/Generator/rotation.py
+    Path/Base/Generator/spiral.py
     Path/Base/Generator/tapping.py
     Path/Base/Generator/threadmilling.py
     Path/Base/Generator/toolchange.py
+    Path/Base/Generator/surface_common.py
+    Path/Base/Generator/surface_dropcutter.py
+    Path/Base/Generator/surface_pattern.py
+    Path/Base/Generator/surface_mesh.py
+    Path/Base/Generator/surface_waterline.py
+    Path/Base/Generator/surface_postprocess.py
+    Path/Base/Generator/surface_zlevel.py
+    Path/Base/Generator/follow_wire.py
 )
 
 SET(PathPythonGui_SRCS
@@ -444,6 +525,7 @@ SET(Tools_Bit_SRCS
     Tools/Bit/6mm_Ball_End.fctb
     Tools/Bit/6mm_Bullnose.fctb
     Tools/Bit/90degree_Vbit.fctb
+    Tools/Bit/M8x1.25_Tap.fctb
     Tools/Bit/probe.fctb
     Tools/Bit/slittingsaw.fctb
 )
@@ -481,52 +563,99 @@ SET(Tools_Shape_SRCS
     Tools/Shape/thread-mill.svg
     Tools/Shape/v-bit.fcstd
     Tools/Shape/v-bit.svg
+    Tools/Shape/shape_aliases.json
 )
 
 SET(Tests_SRCS
     CAMTests/__init__.py
     CAMTests/boxtest.fcstd
-    CAMTests/boxtest1.fcstd
     CAMTests/dressuptest.FCStd
     CAMTests/Drilling_1.FCStd
-    CAMTests/drill_test1.FCStd
     CAMTests/FilePathTestUtils.py
     CAMTests/PathTestUtils.py
+    CAMTests/PostTestMocks.py
     CAMTests/test_adaptive.fcstd
     CAMTests/test_profile.fcstd
-    CAMTests/test_centroid_00.ngc
-    CAMTests/test_filenaming.fcstd
     CAMTests/test_geomop.fcstd
     CAMTests/test_holes00.fcstd
+    CAMTests/TestAreaOperations.py
+    CAMTests/TestArcFitting.py
+    CAMTests/TestSlicer.py
     CAMTests/TestCAMSanity.py
+    CAMTests/TestCentroidLegacyPost.py
     CAMTests/TestCentroidPost.py
+    CAMTests/TestDxfPost.py
+    CAMTests/TestDynapath4060Post.py
+    CAMTests/TestDynapathPost.py
+    CAMTests/TestFanucLegacyPost.py
+    CAMTests/TestFanucPost.py
+    CAMTests/TestGenericPost.py
+    CAMTests/TestGenericSheetCutting.py
+    CAMTests/TestGenericMultiAxisIndustrial.py
     CAMTests/TestGrblPost.py
+    CAMTests/TestHaasPost.py
+    CAMTests/TestHeidenhainPost.py
+    CAMTests/TestEstlCamPost.py
+    CAMTests/TestKineticNCBeamicon2LegacyPost.py
     CAMTests/TestLinuxCNCPost.py
+    CAMTests/TestLinuxCNCLegacyPost.py
+    CAMTests/TestLegacyPostRetractMode.py
+    CAMTests/TestLinkingGenerator.py
+    CAMTests/TestMachine.py
+    CAMTests/TestMachineValidate.py
+    CAMTests/TestMach3Mach4LegacyPost.py
     CAMTests/TestMach3Mach4Post.py
+    CAMTests/TestMassoG3Post.py
+    CAMTests/TestMarlinPost.py
+    CAMTests/TestOpenSBPPost.py
     CAMTests/TestPathAdaptive.py
+    CAMTests/TestPathCommandAnnotations.py
     CAMTests/TestPathCore.py
+    CAMTests/TestPathCustom.py
     CAMTests/TestPathDepthParams.py
     CAMTests/TestPathDressupArray.py
-    CAMTests/TestPathDressupDogbone.py
     CAMTests/TestPathDressupDogboneII.py
+    CAMTests/TestPathDressupDragknife.py
     CAMTests/TestPathDressupHoldingTags.py
     CAMTests/TestPathDrillGenerator.py
+    CAMTests/TestPathDrilling.py
+    CAMTests/TestDrillingPostIntegration.py
+    CAMTests/TestDrillCycleExpander.py
     CAMTests/TestPathDrillable.py
+    CAMTests/TestPathEngrave.py
+    CAMTests/TestPathFacingGenerator.py
+    CAMTests/TestPathFlute.py
+    CAMTests/TestPathFollowWireGenerator.py
     CAMTests/TestPathGeneratorDogboneII.py
     CAMTests/TestPathGeom.py
     CAMTests/TestPathHelix.py
     CAMTests/TestPathHelpers.py
     CAMTests/TestPathHelixGenerator.py
+    CAMTests/TestPathLeadInOutGenerator.py
     CAMTests/TestPathLanguage.py
     CAMTests/TestPathLog.py
+    CAMTests/TestPathLogNew.py
+    CAMTests/TestPathMillFacing.py
     CAMTests/TestPathOpDeburr.py
+    CAMTests/TestPathOpDeprecation.py
     CAMTests/TestPathOpUtil.py
-    CAMTests/TestPathPost.py
+    CAMTests/TestPostCore.py
+    CAMTests/TestPostProcessor.py
+    CAMTests/TestPostOutput.py
+    CAMTests/TestPathPocket.py
     CAMTests/TestPathPreferences.py
     CAMTests/TestPathProfile.py
     CAMTests/TestPathPropertyBag.py
+    CAMTests/TestPathRampEntryGenerator.py
+    CAMTests/TestPathRotaryGenerators.py
+    CAMTests/TestPathRotaryParallel.py
+    CAMTests/TestPathRotaryRings.py
+    CAMTests/TestPathRotarySurface.py
+    CAMTests/TestPathRotaryPostRegression.py
+    CAMTests/TestPathRotaryWrap.py
     CAMTests/TestPathRotationGenerator.py
     CAMTests/TestPathSetupSheet.py
+    CAMTests/TestPathSpiralGenerator.py
     CAMTests/TestPathStock.py
     CAMTests/TestPathTapGenerator.py
     CAMTests/TestPathToolChangeGenerator.py
@@ -543,35 +672,80 @@ SET(Tests_SRCS
     CAMTests/TestPathToolBitEditorWidget.py
     CAMTests/TestPathToolBitListWidget.py
     CAMTests/TestPathToolBitPropertyEditorWidget.py
+    CAMTests/TestPathToolDocObject.py
     CAMTests/TestPathToolDocumentObjectEditorWidget.py
     CAMTests/TestPathToolShapeClasses.py
     CAMTests/TestPathToolShapeDoc.py
     CAMTests/TestPathToolShapeIcon.py
     CAMTests/TestPathToolLibrary.py
     CAMTests/TestPathToolLibrarySerializer.py
-    CAMTests/TestPathToolMachine.py
     CAMTests/TestPathToolController.py
     CAMTests/TestPathUtil.py
     CAMTests/TestPathVcarve.py
     CAMTests/TestPathVoronoi.py
-    CAMTests/TestRefactoredCentroidPost.py
-    CAMTests/TestRefactoredGrblPost.py
-    CAMTests/TestRefactoredLinuxCNCPost.py
-    CAMTests/TestRefactoredMach3Mach4Post.py
-    CAMTests/TestRefactoredMassoG3Post.py
-    CAMTests/TestRefactoredTestDressupPost.py
-    CAMTests/TestRefactoredTestPost.py
-    CAMTests/TestRefactoredTestPostGCodes.py
-    CAMTests/TestRefactoredTestPostMCodes.py
+    CAMTests/TestPathWorkplane.py
+    CAMTests/TestPathWorkplaneFrame.py
+    CAMTests/TestPathTiltedWorkPlane.py
+    CAMTests/TestPathJobModelLinks.py
+    CAMTests/TestPathSharedWorkplane.py
+    CAMTests/TestProcessorOptimizations.py
+    CAMTests/TestGrblLegacyPost.py
+    CAMTests/TestDressupPost.py
+    CAMTests/TestTestPost.py
+    CAMTests/TestPostGCodes.py
+    CAMTests/TestPostMCodes.py
     CAMTests/TestSnapmakerPost.py
+    CAMTests/TestPostTapping.py
+    CAMTests/TestPostToolProcessing.py
+    CAMTests/TestSVGPost.py
+    CAMTests/TestTSPSolver.py
+    CAMTests/TestGcodeProcessingUtils.py
+    CAMTests/TestFeedsSpeedsResolver.py
+    CAMTests/TestFeedsSpeedsToolBitPresets.py
+    CAMTests/TestFeedsSpeedsToolController.py
+    CAMTests/TestUpdateDocumentTools.py
     CAMTests/Tools/Bit/test-path-tool-bit-bit-00.fctb
     CAMTests/Tools/Library/test-path-tool-bit-library-00.fctl
     CAMTests/Tools/Shape/test-path-tool-bit-shape-00.fcstd
     CAMTests/TestToolBitRecomputeState.py
+    CAMTests/TestAdaptiveCommonGenerator.py
+    CAMTests/TestPlanarSurfaceOp.py
+    CAMTests/TestSurfaceGenerator.py
+    CAMTests/TestSurfaceCommonGenerator.py
+    CAMTests/TestSurfacePostprocessGenerator.py
+    CAMTests/TestSurfacePatternGenerator.py
+    CAMTests/TestSurfaceDropCutterGenerator.py
+    CAMTests/TestSurfaceMeshGenerator.py
+    CAMTests/TestSurfaceWaterlineGenerator.py
+    CAMTests/TestSurfaceZLevelGenerator.py
+    CAMTests/TestMachineMTConnectImport.py
+)
+
+# Generate _cam_test_modules.py listing all Test*.py modules for __init__.py
+set(_cam_module_lines "")
+foreach(_src ${Tests_SRCS})
+    if(_src MATCHES "CAMTests/([^/]+)\\.py$" AND NOT CMAKE_MATCH_1 STREQUAL "__init__")
+        list(APPEND _cam_module_lines "    \"${CMAKE_MATCH_1}\",")
+    endif()
+endforeach()
+string(JOIN "\n" _cam_module_list_str ${_cam_module_lines})
+file(GENERATE
+    OUTPUT "${CMAKE_BINARY_DIR}/Mod/CAM/CAMTests/cam_test_modules.py"
+    CONTENT "# Auto-generated by CMake. Do not edit.\nMODULES = [\n${_cam_module_list_str}\n]\n"
 )
 
 SET(Tests_Fixtures
     CAMTests/Fixtures/OpHelix_v0-21.FCStd
+    CAMTests/Fixtures/test_17748_cam_profile.FCStd
+    CAMTests/Fixtures/test_28534_truncated_pocket.FCStd
+)
+
+SET(Tests_Fixtures_MTConnect
+    CAMTests/Fixtures/mtconnect/probe_xyz_mm.xml
+    CAMTests/Fixtures/mtconnect/probe_xyz_inch.xml
+    CAMTests/Fixtures/mtconnect/probe_xyzac_trt.xml
+    CAMTests/Fixtures/mtconnect/probe_foreign_vendor.xml
+    CAMTests/Fixtures/mtconnect/probe_multi_device.xml
 )
 
 SET(PathImages_Ops
@@ -610,6 +784,7 @@ SET(all_files
     ${PathPythonOp_SRCS}
     ${PathPythonOpGui_SRCS}
     ${PathPythonPost_SRCS}
+    ${PathPythonPostGui_SRCS}
     ${PathPythonPostScripts_SRCS}
     ${PathPythonTools_SRCS}
     ${PathPythonToolsAssets_SRCS}
@@ -619,6 +794,7 @@ SET(all_files
     ${PathPythonToolsDocObject_SRCS}
     ${PathPythonToolsDocObjectModels_SRCS}
     ${PathPythonToolsDocObjectUi_SRCS}
+    ${PathPythonToolsFeedsSpeeds_SRCS}
     ${PathPythonToolsGui_SRCS}
     ${PathPythonToolsShape_SRCS}
     ${PathPythonToolsShapeModels_SRCS}
@@ -632,8 +808,9 @@ SET(all_files
     ${PathPythonToolsLibraryModels_SRCS}
     ${PathPythonToolsLibrarySerializers_SRCS}
     ${PathPythonToolsLibraryUi_SRCS}
-    ${PathPythonToolsMachine_SRCS}
-    ${PathPythonToolsMachineModels_SRCS}
+    ${PathPythonMachineModels_SRCS}
+    ${PathPythonMachineUi_SRCS}
+    ${PathPythonMachineUiEditor_SRCS}
     ${PathPythonGui_SRCS}
     ${Tools_SRCS}
     ${Tools_Bit_SRCS}
@@ -651,6 +828,7 @@ SET(test_files
   ${Path_Scripts}
   ${Tests_SRCS}
   ${Tests_Fixtures}
+  ${Tests_Fixtures_MTConnect}
 )
 
 ADD_CUSTOM_TARGET(Tests ALL
@@ -659,6 +837,11 @@ ADD_CUSTOM_TARGET(Tests ALL
 
 fc_copy_sources(PathScripts "${CMAKE_BINARY_DIR}/Mod/CAM" ${all_files})
 fc_copy_sources(Tests "${CMAKE_BINARY_DIR}/Mod/CAM" ${test_files})
+
+# Copy machine templates to build directory
+file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/Machine/machines/
+     DESTINATION ${CMAKE_BINARY_DIR}/Mod/CAM/Machine/machines
+     FILES_MATCHING PATTERN "*.fcm")
 
 INSTALL(
     FILES
@@ -750,6 +933,13 @@ INSTALL(
 
 INSTALL(
     FILES
+        ${PathPythonPostGui_SRCS}
+    DESTINATION
+        Mod/CAM/Path/Post/Gui
+)
+
+INSTALL(
+    FILES
         ${PathPythonPostScripts_SRCS}
     DESTINATION
         Mod/CAM/Path/Post/scripts
@@ -795,6 +985,13 @@ INSTALL(
         ${PathPythonToolsGui_SRCS}
     DESTINATION
         Mod/CAM/Path/Tool/Gui
+)
+
+INSTALL(
+    FILES
+        ${PathPythonToolsFeedsSpeeds_SRCS}
+    DESTINATION
+        Mod/CAM/Path/Tool/FeedsSpeeds
 )
 
 INSTALL(
@@ -904,16 +1101,23 @@ INSTALL(
 
 INSTALL(
     FILES
-        ${PathPythonToolsMachine_SRCS}
+        ${PathPythonMachineModels_SRCS}
     DESTINATION
-        Mod/CAM/Path/Tool/machine
+        Mod/CAM/Machine/models
 )
 
 INSTALL(
     FILES
-        ${PathPythonToolsMachineModels_SRCS}
+        ${PathPythonMachineUi_SRCS}
     DESTINATION
-        Mod/CAM/Path/Tool/machine/models
+        Mod/CAM/Machine/ui
+)
+
+INSTALL(
+    FILES
+        ${PathPythonMachineUiEditor_SRCS}
+    DESTINATION
+        Mod/CAM/Machine/ui/editor
 )
 
 INSTALL(
@@ -925,9 +1129,23 @@ INSTALL(
 
 INSTALL(
     FILES
+        "${CMAKE_BINARY_DIR}/Mod/CAM/CAMTests/cam_test_modules.py"
+    DESTINATION
+        Mod/CAM/CAMTests
+)
+
+INSTALL(
+    FILES
         ${Tests_Fixtures}
     DESTINATION
         Mod/CAM/CAMTests/Fixtures
+)
+
+INSTALL(
+    FILES
+        ${Tests_Fixtures_MTConnect}
+    DESTINATION
+        Mod/CAM/CAMTests/Fixtures/mtconnect
 )
 
 INSTALL(
@@ -985,4 +1203,12 @@ INSTALL(
         ${PathData_Threads}
     DESTINATION
         Mod/CAM/Data/Threads
+)
+
+INSTALL(
+    DIRECTORY
+        Machine/machines/
+    DESTINATION
+        Mod/CAM/Machine/machines
+    FILES_MATCHING PATTERN "*.fcm"
 )

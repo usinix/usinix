@@ -28,12 +28,19 @@
 #include <QItemSelectionModel>
 
 
+#include <App/Application.h>
 #include <App/DocumentObject.h>
 
 #include "Utilities.h"
 
 
 using namespace Gui;
+
+
+bool Gui::isInternalGuiTestRun()
+{
+    return App::Application::Config()["RunMode"] == "Internal";
+}
 
 
 ViewVolumeProjection::ViewVolumeProjection(const SbViewVolume& vv)
@@ -140,7 +147,7 @@ public:
     {}
     bool operator()(const App::DocumentObject* obj)
     {
-        return name == QLatin1String(obj->getNameInDocument());
+        return name == QString::fromUtf8(obj->getNameInDocument());
     }
 
 private:

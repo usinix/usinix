@@ -25,8 +25,8 @@
 #include <QColorDialog>
 #include <sstream>
 
-
 #include <App/ElementNamingUtils.h>
+#include <App/Transactions.h>
 #include <App/Document.h>
 
 #include "TaskElementColors.h"
@@ -50,7 +50,7 @@ namespace sp = std::placeholders;
 class ElementColors::Private: public Gui::SelectionGate
 {
 public:
-    using Connection = boost::signals2::connection;
+    using Connection = fastsignals::connection;
     std::unique_ptr<Ui_TaskElementColors> ui;
     ViewProviderDocumentObject* vp;
     ViewProviderDocumentObject* vpParent;
@@ -64,6 +64,7 @@ public:
     bool busy;
     long onTopMode;
     bool touched;
+    int tid {0};  // Transaction id
 
     std::string editDoc;
     std::string editObj;
@@ -77,15 +78,14 @@ public:
         , vpDoc(vp->getDocument())
         , editElement(element)
     {
-        auto doc = Application::Instance->editDocument();
-        if (doc) {
-            auto editVp = doc->getInEdit(&vpParent, &editSub);
-            if (editVp == vp) {
-                auto obj = vpParent->getObject();
-                editDoc = obj->getDocument()->getName();
-                editObj = obj->getNameInDocument();
-                editSub = Data::noElementName(editSub.c_str());
-            }
+        if (Application::Instance->editDocument([this, &vp](Gui::Document* editDoc) {
+                return editDoc->getInEdit(&vpParent, &editSub) == vp;
+            })) {
+
+            auto obj = vpParent->getObject();
+            this->editDoc = obj->getDocument()->getName();
+            this->editObj = obj->getNameInDocument();
+            this->editSub = Data::noElementName(editSub.c_str());
         }
         if (editDoc.empty()) {
             vpParent = vp;
@@ -153,11 +153,11 @@ public:
             auto icon = BitmapFactory().pixmap("Invisible");
             auto item = new QListWidgetItem(
                 icon,
-                QString::fromLatin1(std::string(sub, marker - sub).c_str()),
+                QString::fromStdString(std::string(sub, marker - sub)),
                 ui->elementList
             );
             item->setData(Qt::UserRole, QColor());
-            item->setData(Qt::UserRole + 1, QString::fromLatin1(sub));
+            item->setData(Qt::UserRole + 1, QString::fromUtf8(sub));
             elements.emplace(sub, item);
             return;
         }
@@ -176,11 +176,11 @@ public:
             px.fill(c);
             auto item = new QListWidgetItem(
                 QIcon(px),
-                QString::fromLatin1(Data::oldElementName(v.first.c_str()).c_str()),
+                QString::fromStdString(Data::oldElementName(v.first.c_str())),
                 ui->elementList
             );
             item->setData(Qt::UserRole, c);
-            item->setData(Qt::UserRole + 1, QString::fromLatin1(v.first.c_str()));
+            item->setData(Qt::UserRole + 1, QString::fromStdString(v.first));
             if (push) {
                 items.push_back(item);
             }
@@ -195,11 +195,11 @@ public:
         for (int i = 0; i < count; ++i) {
             auto item = ui->elementList->item(i);
             auto col = item->data(Qt::UserRole).value<QColor>();
-            std::string sub = qPrintable(item->data(Qt::UserRole + 1).value<QString>());
+            std::string sub = item->data(Qt::UserRole + 1).toString().toStdString();
             info.emplace(sub, Base::Color::fromValue<QColor>(col));
         }
-        if (!App::GetApplication().getActiveTransaction()) {
-            App::GetApplication().setActiveTransaction("Set colors");
+        if (tid == App::NullTransaction) {
+            tid = vpDoc->openCommand(QT_TRANSLATE_NOOP("Command", "Set colors"));
         }
         vp->setElementColors(info);
         touched = true;
@@ -209,8 +209,12 @@ public:
     void reset()
     {
         touched = false;
-        App::GetApplication().closeActiveTransaction(true);
+        App::GetApplication().abortTransaction(tid);
         Selection().clearSelection();
+
+        Application::Instance->unsetEditDocumentIf([this](Gui::Document* editdoc) {
+            return editdoc->getEditViewProvider() == vp;
+        });
     }
 
     void accept()
@@ -221,7 +225,11 @@ public:
             obj->getDocument()->recompute(obj->getInListRecursive());
             touched = false;
         }
-        App::GetApplication().closeActiveTransaction();
+
+        App::GetApplication().commitTransaction(tid);
+        Application::Instance->unsetEditDocumentIf([this](Gui::Document* editdoc) {
+            return editdoc->getEditViewProvider() == vp;
+        });
     }
 
     void removeAll()
@@ -238,7 +246,7 @@ public:
     {
         const auto items = ui->elementList->selectedItems();
         for (auto item : items) {
-            std::string sub = qPrintable(item->data(Qt::UserRole + 1).value<QString>());
+            std::string sub = item->data(Qt::UserRole + 1).toString().toStdString();
             if (sub == hiddenSub) {
                 hiddenSub.clear();
             }
@@ -250,7 +258,7 @@ public:
 
     void editItem(QWidget* parent, QListWidgetItem* item)
     {
-        std::string sub = qPrintable(item->data(Qt::UserRole + 1).value<QString>());
+        std::string sub = item->data(Qt::UserRole + 1).toString().toStdString();
         if (ViewProvider::hasHiddenMarker(sub.c_str())) {
             return;
         }
@@ -287,7 +295,7 @@ public:
                     if (editDoc == msg.pDocName && editObj == msg.pObjectName
                         && boost::starts_with(msg.pSubName, editSub)) {
                         const auto items = ui->elementList->findItems(
-                            QString::fromLatin1(msg.pSubName - editSub.size()),
+                            QString::fromUtf8(msg.pSubName - editSub.size()),
                             Qt::MatchExactly
                         );
                         for (auto item : items) {
@@ -325,7 +333,7 @@ public:
         }
         const auto items = ui->elementList->selectedItems();
         for (auto item : items) {
-            std::string name(qPrintable(item->data(Qt::UserRole + 1).value<QString>()));
+            std::string name = item->data(Qt::UserRole + 1).toString().toStdString();
             if (ViewProvider::hasHiddenMarker(name.c_str())) {
                 continue;
             }
@@ -435,14 +443,14 @@ void ElementColors::onTopClicked(bool checked)
 void ElementColors::slotDeleteDocument(const Document& Doc)
 {
     if (d->vpDoc == &Doc || d->editDoc == Doc.getDocument()->getName()) {
-        Control().closeDialog();
+        Control().closeDialog(Doc.getDocument());
     }
 }
 
 void ElementColors::slotDeleteObject(const ViewProvider& obj)
 {
     if (d->vp == &obj) {
-        Control().closeDialog();
+        Control().closeDialog(d->vpDoc->getDocument());
     }
 }
 
@@ -507,9 +515,17 @@ void ElementColors::onAddSelectionClicked()
                 break;
             }
             for (auto& sub : subs) {
-                if (boost::starts_with(sub, d->editSub)) {
-                    d->addItem(-1, sub.c_str() + d->editSub.size(), true);
+                if (!boost::starts_with(sub, d->editSub)) {
+                    continue;
                 }
+                std::string s(sub.c_str() + d->editSub.size());
+                // When no specific element is selected (empty) or a child object
+                // is selected (ends with '.'), default to overriding all faces.
+                constexpr const char* allFacesWildcard = "Face";
+                if (s.empty() || s.back() == '.') {
+                    s += allFacesWildcard;
+                }
+                d->addItem(-1, s.c_str(), true);
             }
             break;
         }
@@ -543,14 +559,12 @@ void ElementColors::onRemoveAllClicked()
 bool ElementColors::accept()
 {
     d->accept();
-    Application::Instance->setEditDocument(nullptr);
     return true;
 }
 
 bool ElementColors::reject()
 {
     d->reset();
-    Application::Instance->setEditDocument(nullptr);
     return true;
 }
 
@@ -575,7 +589,7 @@ void ElementColors::leaveEvent(QEvent* e)
 
 void ElementColors::onElementListItemEntered(QListWidgetItem* item)
 {
-    std::string name(qPrintable(item->data(Qt::UserRole + 1).value<QString>()));
+    std::string name = item->data(Qt::UserRole + 1).toString().toStdString();
     if (!d->hiddenSub.empty()) {
         d->vp->partialRender({d->hiddenSub}, false);
         d->hiddenSub.clear();

@@ -25,6 +25,7 @@
 # *                                                                         *
 # ***************************************************************************
 """Provides the task panel code for the Draft ShapeString tool."""
+
 ## @package task_shapestring
 # \ingroup drafttaskpanels
 # \brief Provides the task panel code for the Draft ShapeString tool.
@@ -211,9 +212,10 @@ class ShapeStringTaskPanel:
         if self.pointPicked:
             Gui.HintManager.hide()
         else:
-            Gui.HintManager.show(
+            hints = [
                 Gui.InputHint(translate("draft", "%1 pick point"), Gui.UserInput.MouseLeft)
-            )
+            ] + gui_tool_utils._get_hint_mod_snap()
+            Gui.HintManager.show(*hints)
 
 
 class ShapeStringTaskPanelCmd(ShapeStringTaskPanel):
@@ -233,11 +235,11 @@ class ShapeStringTaskPanelCmd(ShapeStringTaskPanel):
         """Create object in the current document."""
         Gui.addModule("Draft")
         Gui.addModule("WorkingPlane")
-        cmd = "Draft.make_shapestring("
-        cmd += "String=" + self.quote_string(self.text) + ", "
-        cmd += "FontFile=" + self.quote_string(self.font_file) + ", "
-        cmd += "Size=" + str(self.height) + ", "
-        cmd += "Tracking=0.0"
+        cmd = "Draft.make_shape_string("
+        cmd += "string=" + self.quote_string(self.text) + ", "
+        cmd += "fontfile=" + self.quote_string(self.font_file) + ", "
+        cmd += "size=" + str(self.height) + ", "
+        cmd += "tracking=0.0"
         cmd += ")"
         self.sourceCmd.commit(
             translate("draft", "Create ShapeString"),

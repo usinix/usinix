@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2011 Thomas Anderson <ta@nextgenengineering>            *
  *                                                                         *
@@ -52,8 +54,10 @@ ButtonView::ButtonView(QWidget* parent)
 
 void ButtonView::selectButton(int number)
 {
-    this->selectionModel()->select(this->model()->index(number, 0), QItemSelectionModel::ClearAndSelect);
-    this->scrollTo(this->model()->index(number, 0), QAbstractItemView::EnsureVisible);
+    QModelIndex idx = this->model()->index(number, 0);
+    this->selectionModel()->select(idx, QItemSelectionModel::ClearAndSelect);
+    this->setCurrentIndex(idx);
+    this->scrollTo(idx, QAbstractItemView::EnsureVisible);
 }
 
 void ButtonView::goSelectionChanged(const QItemSelection& selected, const QItemSelection& deselected)
@@ -177,7 +181,7 @@ void ButtonModel::load3DConnexionButtons(const char* RequiredDeviceName)
     }
     catch (const std::exception& e) {
         // We don't mind not finding the file to be opened
-        Base::Console().warning("%s\n", e.what());
+        Base::Console().warning("{}\n", e.what());
     }
 }
 
@@ -297,11 +301,12 @@ QString ButtonModel::getLabel(const int& number) const
 
 void ButtonModel::loadConfig(const char* RequiredDeviceName)
 {
-    goClear();
-    if (!RequiredDeviceName) {
-        return;
+    beginResetModel();
+    spaceballButtonGroup()->Clear();
+    if (RequiredDeviceName) {
+        load3DConnexionButtons(RequiredDeviceName);
     }
-    load3DConnexionButtons(RequiredDeviceName);
+    endResetModel();
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////
@@ -478,20 +483,20 @@ QVariant CommandModel::data(const QModelIndex& index, int role) const
     }
     if (role == Qt::UserRole) {
         if (node->nodeType == CommandNode::CommandType) {
-            return {QString::fromLatin1(node->aCommand->getName())};
+            return {QString::fromUtf8(node->aCommand->getName())};
         }
         if (node->nodeType == CommandNode::GroupType) {
             if (node->children.empty()) {
                 return {};
             }
             CommandNode* childNode = node->children.at(0);
-            return {QString::fromLatin1(childNode->aCommand->getGroupName())};
+            return {QString::fromUtf8(childNode->aCommand->getGroupName())};
         }
         return {};
     }
     if (role == Qt::ToolTipRole) {
         if (node->nodeType == CommandNode::CommandType) {
-            return {QString::fromLatin1(node->aCommand->getToolTipText())};
+            return {QString::fromUtf8(node->aCommand->getToolTipText())};
         }
     }
     return {};
@@ -582,7 +587,7 @@ void CommandModel::goRemoveMacro(const QByteArray& macroName)
     QModelIndexList macroList(this->match(
         this->index(0, 0),
         Qt::UserRole,
-        QVariant(QString::fromLatin1(macroName.data())),
+        QVariant(QString::fromUtf8(macroName.data())),
         1,
         Qt::MatchWrap | Qt::MatchRecursive
     ));
@@ -643,7 +648,7 @@ QStringList CommandModel::orderedGroups()
     QStringList groups;
     std::vector<Command*> commands = Application::Instance->commandManager().getAllCommands();
     for (const auto& command : commands) {
-        QString groupName(QString::fromLatin1(command->getGroupName()));
+        QString groupName(QString::fromUtf8(command->getGroupName()));
         if (!groups.contains(groupName)) {
             groups << groupName;
         }
@@ -999,7 +1004,7 @@ QStringList DlgCustomizeSpaceball::getModels()
     }
     catch (const std::exception& e) {
         // We don't mind not finding the file to be opened
-        Base::Console().warning("%s\n", e.what());
+        Base::Console().warning("{}\n", e.what());
     }
 
     return modelList;

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /******************************************************************************
  *   Copyright (c) 2012 Jan Rheinländer <jrheinlaender@users.sourceforge.net> *
  *                                                                            *
@@ -21,8 +23,7 @@
  ******************************************************************************/
 
 
-#ifndef GUI_TASKVIEW_TaskTransformedParameters_H
-#define GUI_TASKVIEW_TaskTransformedParameters_H
+#pragma once
 
 #include <Gui/ComboLinks.h>
 #include <Gui/DocumentObserver.h>
@@ -100,6 +101,11 @@ protected:
      */
     void setupUI();
 
+    /// Place the next widget after all parameter controls, including those added at runtime.
+    /// Defaults to placing Recompute on Change after the main parameter panel.
+    void updateTabOrder();
+    static void updateTabOrder(QWidget* parameterWidget, QWidget* nextWidget);
+
     /**
      * Returns the base transformation
      * For standalone features it will be object associated with the view provider
@@ -144,9 +150,9 @@ protected:
     void onSelectionChanged(const Gui::SelectionChanges& msg) override;
 
     /// Fill combobox with the axis from the sketch and the own bodys origin axis
-    void fillAxisCombo(Gui::ComboLinks& combolinks, Part::Part2DObject* sketch);
+    void fillAxisCombo(Gui::ComboLinks& combolinks, Part::Part2DObject* sketch, bool allowEmpty = false);
     /// Fill combobox with the planes from the sketch and the own bodys origin planes
-    void fillPlanesCombo(Gui::ComboLinks& combolinks, Part::Part2DObject* sketch);
+    void fillPlanesCombo(Gui::ComboLinks& combolinks, Part::Part2DObject* sketch, bool allowEmpty = false);
 
     /**
      * Returns the base transformed objectfromStdString
@@ -158,13 +164,19 @@ protected:
     bool isEnabledTransaction() const;
     void setupTransaction();
 
+    /**
+     * Returns the base transformation view provider
+     * For stand alone features it will be view provider associated with this object
+     * For features inside multitransform it will be the view provider of the multitransform object
+     */
+    PartDesignGui::ViewProviderTransformed* getTopTransformedView() const;
+
 private Q_SLOTS:
     virtual void onUpdateView(bool /*unused*/) = 0;
 
     void onButtonAddFeature(bool checked);
     void onButtonRemoveFeature(bool checked);
     void onFeatureDeleted();
-    void indexesMoved();
     void onModeChanged(int mode_id);
 
 private:
@@ -185,13 +197,6 @@ private:
     /// Return the base object of the base transformed object (see getTopTransformedObject())
     // Either through the ViewProvider or the currently active subFeature of the parentTask
     App::DocumentObject* getBaseObject() const;
-
-    /**
-     * Returns the base transformation view provider
-     * For stand alone features it will be view provider associated with this object
-     * For features inside multitransform it will be the view provider of the multitransform object
-     */
-    PartDesignGui::ViewProviderTransformed* getTopTransformedView() const;
 
     void changeEvent(QEvent* event) override;
 
@@ -241,5 +246,3 @@ protected:
 };
 
 }  // namespace PartDesignGui
-
-#endif  // GUI_TASKVIEW_TASKAPPERANCE_H

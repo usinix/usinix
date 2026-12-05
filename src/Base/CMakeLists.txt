@@ -1,6 +1,26 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 
 add_library(FreeCADBase SHARED)
+add_dependencies(FreeCADBase fc_version)
+
+check_cxx_source_compiles(
+    "#include <charconv>
+int main()
+{
+    double value {};
+    const auto result = std::from_chars(\"\", \"\", value, std::chars_format::general);
+    return result.ec == std::errc {};
+}"
+    FREECAD_HAS_FLOATING_POINT_FROM_CHARS
+)
+
+if(FREECAD_HAS_FLOATING_POINT_FROM_CHARS)
+    target_compile_definitions(FreeCADBase PRIVATE FC_HAS_FLOATING_POINT_FROM_CHARS=1)
+else()
+    target_compile_definitions(FreeCADBase PRIVATE FC_HAS_FLOATING_POINT_FROM_CHARS=0)
+endif()
+
+target_compile_definitions(FreeCADBase PRIVATE FC_BUILD_TYPE="$<CONFIG>")
 
 if(WIN32)
     add_definitions(-DFCBase)
@@ -12,6 +32,10 @@ endif(WIN32)
 if(BUILD_TRACY_FRAME_PROFILER)
     add_definitions(-DBUILD_TRACY_FRAME_PROFILER)
 endif()
+
+if(FREECAD_RELEASE_SEH)
+    add_definitions(-DHAVE_SEH)
+endif(FREECAD_RELEASE_SEH)
 
 target_include_directories(
     FreeCADBase
@@ -29,7 +53,6 @@ target_include_directories(
     ${Boost_INCLUDE_DIRS}
     ${PYCXX_INCLUDE_DIRS}
     ${Python3_INCLUDE_DIRS}
-    ${QtCore_INCLUDE_DIRS}
     ${XercesC_INCLUDE_DIRS}
     ${ZLIB_INCLUDE_DIR}
     ${ZIPIOS_INCLUDES}
@@ -48,6 +71,7 @@ if(MSVC)
         optimized MSVCPRT.LIB
         Rpcrt4.lib
         version.lib
+        dbghelp.lib
     )
 
     #Universal C runtime introduced in VS 2015 (cl version 19)
@@ -82,9 +106,16 @@ if(BUILD_TRACY_FRAME_PROFILER)
     list(APPEND FreeCADBase_LIBS TracyClient)
 endif()
 
-list(APPEND FreeCADBase_LIBS ${QtCore_LIBRARIES})
+list(APPEND FreeCADBase_LIBS libfastsignals)
 
-list(APPEND FreeCADBase_LIBS fmt::fmt)
+if(cpptrace_FOUND)
+    list(APPEND FreeCADBase_LIBS cpptrace::cpptrace)
+    target_compile_definitions(FreeCADBase PRIVATE FC_HAVE_CPPTRACE)
+    # The CrashReporter Reader uses this to reduce the absolute source paths recorded in the
+    # debug info to paths relative to the source root, so a crash report cannot leak the
+    # build machine's directory layout.
+    target_compile_definitions(FreeCADBase PRIVATE FC_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+endif()
 
 if (BUILD_DYNAMIC_LINK_PYTHON)
     list(APPEND FreeCADBase_LIBS ${Python3_LIBRARIES})
@@ -108,7 +139,21 @@ generate_from_py(Axis)
 generate_from_py(Unit)
 generate_from_py(Quantity)
 generate_from_py(Precision)
-generate_from_any(Parameter.xsd Parameter.inl xmlSchemeString)
+generate_from_py(CrashReporter/CrashFrame)
+generate_from_py(CrashReporter/CrashReport)
+generate_module_from_py(
+    FreeCAD.Qt
+    Qt_MODULE_GENERATED_SRCS
+)
+generate_module_from_py(
+    FreeCAD.Console
+    Console_MODULE_GENERATED_SRCS
+)
+generate_module_from_py(
+    FreeCAD.Units
+    Units_MODULE_GENERATED_SRCS
+)
+generate_from_any(Resources/schemas/Parameter.xsd ParameterSchema.h ParameterSchema)
 
 if(SWIG_FOUND)
     # Create the file swigpyrun.hh and then compare with the file swigpyrun.h.
@@ -125,13 +170,6 @@ endif(SWIG_FOUND)
 
 SOURCE_GROUP("pycxx" FILES ${PYCXX_SOURCES})
 
-# auto-generate resource file with all available translations
-set (FreeCADBase_TR_QRC ${CMAKE_CURRENT_BINARY_DIR}/Resources/Base_translation.qrc)
-qt_find_and_add_translation(QM_SRCS "Resources/translations/*_*.ts"
-    ${CMAKE_CURRENT_BINARY_DIR}/Resources/translations)
-qt_create_resource_file(${FreeCADBase_TR_QRC} ${QM_SRCS})
-qt_add_resources(FreeCADBase_QRC_SRCS ${FreeCADBase_TR_QRC})
-
 SET(FreeCADBase_Pyi_SRCS
     Axis.pyi
     BaseClass.pyi
@@ -146,6 +184,11 @@ SET(FreeCADBase_Pyi_SRCS
     Type.pyi
     Unit.pyi
     Precision.pyi
+    CrashReporter/CrashFrame.pyi
+    CrashReporter/CrashReport.pyi
+    FreeCAD.Qt.module.pyi
+    FreeCAD.Console.module.pyi
+    FreeCAD.Units.module.pyi
 )
 SOURCE_GROUP("Pyi" FILES ${FreeCADBase_Pyi_SRCS})
 
@@ -153,6 +196,7 @@ SET(FreeCADBase_UNITAPI_SRCS
     UnitsApi.cpp
     UnitsApiPy.cpp
     UnitsApi.h
+    ${Units_MODULE_GENERATED_SRCS}
     UnitsConvData.h
     UnitsSchema.h
     UnitsSchema.cpp
@@ -160,6 +204,10 @@ SET(FreeCADBase_UNITAPI_SRCS
     UnitsSchemas.h
     UnitsSchemasData.h
     UnitsSchemasSpecs.h
+    NumericInput.h
+    NumericInput.cpp
+    NumericInputLocale.h
+    NumericInputLocale.cpp
     Quantity.h
     Quantity.cpp
     QuantityPyImp.cpp
@@ -168,6 +216,7 @@ SET(FreeCADBase_UNITAPI_SRCS
     Unit.h
     Unit.cpp
     UnitPyImp.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/ParameterSchema.h
 )
 SOURCE_GROUP("Units" FILES ${FreeCADBase_UNITAPI_SRCS})
 
@@ -185,17 +234,18 @@ SET(FreeCADBase_CPP_SRCS
     BoundBoxPyImp.cpp
     Builder3D.cpp
     Console.cpp
+    ${Console_MODULE_GENERATED_SRCS}
     ConsoleObserver.cpp
     Color.cpp
+    OkLch.cpp
     CoordinateSystem.cpp
     CoordinateSystemPyImp.cpp
-    Debugger.cpp
     DualQuaternion.cpp
     Exception.cpp
     ExceptionFactory.cpp
     Factory.cpp
     FileInfo.cpp
-    FutureWatcherProgress.cpp
+    FileLock.cpp
     GeometryPyCXX.cpp
     Handle.cpp
     InputSource.cpp
@@ -203,16 +253,17 @@ SET(FreeCADBase_CPP_SRCS
     Matrix.cpp
     MatrixPyImp.cpp
     Observer.cpp
-    Parameter.xsd
+    Resources/schemas/Parameter.xsd
     Parameter.cpp
+    ParameterObserver.cpp
     ParameterPy.cpp
     Persistence.cpp
     PersistencePyImp.cpp
     Placement.cpp
     PlacementPyImp.cpp
     PrecisionPyImp.cpp
-    ProgressIndicator.cpp
     ProgressIndicatorPy.cpp
+    PyException.cpp
     PyExport.cpp
     PyObjectBase.cpp
     PythonTypeExt.cpp
@@ -223,11 +274,16 @@ SET(FreeCADBase_CPP_SRCS
     ServiceProvider.cpp
     SmartPtrPy.cpp
     Stream.cpp
+    StringUtils.cpp
     Swap.cpp
+    NumericFormatting.cpp
     ${SWIG_SRCS}
+    SystemHandler.cpp
     Tools.cpp
     Tools2D.cpp
     Tools3D.cpp
+    Translation.cpp
+    ${Qt_MODULE_GENERATED_SRCS}
     Translate.cpp
     Type.cpp
     TypePyImp.cpp
@@ -235,9 +291,11 @@ SET(FreeCADBase_CPP_SRCS
     Uuid.cpp
     Vector3D.cpp
     VectorPyImp.cpp
+    Version.cpp
     ViewProj.cpp
     Writer.cpp
     XMLTools.cpp
+    XMLParser.cpp
     ZipHeader.cpp
 )
 
@@ -258,27 +316,30 @@ SET(FreeCADBase_HPP_SRCS
     ConsoleObserver.h
     Converter.h
     Color.h
+    OkLch.h
     CoordinateSystem.h
-    Debugger.h
     DualNumber.h
     DualQuaternion.h
     Exception.h
     ExceptionFactory.h
     Factory.h
     FileInfo.h
-    FutureWatcherProgress.h
+    FileLock.h
     GeometryPyCXX.h
     Handle.h
     InputSource.h
     Interpreter.h
     Matrix.h
+    Maturity.h
+    NumericFormatting.h
     Observer.h
     Parameter.h
+    ParameterObserver.h
     Persistence.h
     Placement.h
     Precision.h
     ProgressIndicatorPy.h
-    ProgressIndicator.h
+    PyException.h
     PyExport.h
     PyObjectBase.h
     PyWrapParseTupleAndKeywords.h
@@ -289,31 +350,50 @@ SET(FreeCADBase_HPP_SRCS
     Sequencer.h
     SmartPtrPy.h
     Stream.h
+    StringUtils.h
     Swap.h
     ${SWIG_HEADERS}
+    SystemHandler.h
     TimeInfo.h
     Tools.h
     Tools2D.h
     Tools3D.h
+    Translation.h
     Translate.h
     Type.h
     UnlimitedUnsigned.h
     UniqueNameManager.h
     Uuid.h
     Vector3D.h
+    Version.h
     ViewProj.h
     Writer.h
     XMLTools.h
+    XMLParser.h
     ZipHeader.h
+)
+
+SET (FreeCADBase_CrashReporter_SRCS
+    CrashReporter/CrashFramePyImp.cpp
+    CrashReporter/CrashReportPyImp.cpp
+    CrashReporter/FaultCodes.h
+    CrashReporter/FaultCodes.cpp
+    CrashReporter/Format.h
+    CrashReporter/Manager.h
+    CrashReporter/Manager.cpp
+    CrashReporter/Reader.h
+    CrashReporter/Reader.cpp
+    CrashReporter/Writer.h
+    CrashReporter/Writer.cpp
 )
 
 SET(FreeCADBase_SRCS
     ${PYCXX_SOURCES}
-    ${FreeCADBase_QRC_SRCS}
     ${FreeCADBase_CPP_SRCS}
     ${FreeCADBase_HPP_SRCS}
     ${FreeCADBase_Pyi_SRCS}
     ${FreeCADBase_UNITAPI_SRCS}
+    ${FreeCADBase_CrashReporter_SRCS}
     PyTools.c
     PyTools.h
     PreCompiled.h
@@ -324,7 +404,10 @@ IF (MSVC)
         ${FreeCADBase_SRCS}
         StackWalker.cpp
         StackWalker.h
+        CrashReporter/WindowsCrashReporter.cpp
+        CrashReporter/WindowsCrashReporter.h
     )
+
 ENDIF(MSVC)
 
 if(FREECAD_USE_EXTERNAL_ZIPIOS)
@@ -347,11 +430,9 @@ if (MSVC)
     target_compile_definitions(FreeCADBase PRIVATE WIN32_LEAN_AND_MEAN)
 endif()
 
-if (FREECAD_WARN_ERROR)
-    target_compile_warn_error(FreeCADBase)
-endif()
+target_compile_warn_error(FreeCADBase)
 
-SET_BIN_DIR(FreeCADBase FreeCADBase)
+SET_BIN_DIR(FreeCADBase)
 
 if(WIN32)
     INSTALL(TARGETS FreeCADBase

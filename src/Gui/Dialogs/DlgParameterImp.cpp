@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2002 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -342,33 +344,25 @@ void DlgParameterImp::onGroupSelected(QTreeWidgetItem* item)
         // filling up Int nodes
         std::vector<std::pair<std::string, long>> mcIntMap = _hcGrp->GetIntMap();
         for (const auto& It3 : mcIntMap) {
-            (
-                void
-            )new ParameterInt(paramValue, QString::fromUtf8(It3.first.c_str()), It3.second, _hcGrp);
+            (void)new ParameterInt(paramValue, QString::fromUtf8(It3.first.c_str()), It3.second, _hcGrp);
         }
 
         // filling up Float nodes
         std::vector<std::pair<std::string, double>> mcFloatMap = _hcGrp->GetFloatMap();
         for (const auto& It4 : mcFloatMap) {
-            (
-                void
-            )new ParameterFloat(paramValue, QString::fromUtf8(It4.first.c_str()), It4.second, _hcGrp);
+            (void)new ParameterFloat(paramValue, QString::fromUtf8(It4.first.c_str()), It4.second, _hcGrp);
         }
 
         // filling up bool nodes
         std::vector<std::pair<std::string, bool>> mcBoolMap = _hcGrp->GetBoolMap();
         for (const auto& It5 : mcBoolMap) {
-            (
-                void
-            )new ParameterBool(paramValue, QString::fromUtf8(It5.first.c_str()), It5.second, _hcGrp);
+            (void)new ParameterBool(paramValue, QString::fromUtf8(It5.first.c_str()), It5.second, _hcGrp);
         }
 
         // filling up UInt nodes
         std::vector<std::pair<std::string, unsigned long>> mcUIntMap = _hcGrp->GetUnsignedMap();
         for (const auto& It6 : mcUIntMap) {
-            (
-                void
-            )new ParameterUInt(paramValue, QString::fromUtf8(It6.first.c_str()), It6.second, _hcGrp);
+            (void)new ParameterUInt(paramValue, QString::fromUtf8(It6.first.c_str()), It6.second, _hcGrp);
         }
         paramValue->setSortingEnabled(sortingEnabled);
     }
@@ -390,11 +384,10 @@ void DlgParameterImp::onChangeParameterSet(int itemPos)
     ParameterManager* rcParMngr = App::GetApplication().GetParameterSet(
         ui->parameterSet->itemData(itemPos).toByteArray()
     );
-    if (!rcParMngr) {
+    if (!rcParMngr || !rcParMngr->CheckDocument()) {
         return;
     }
 
-    rcParMngr->CheckDocument();
     ui->buttonSaveToDisk->setEnabled(rcParMngr->HasSerializer());
 
     // remove all labels
@@ -540,7 +533,7 @@ void ParameterGroup::onDeleteSelectedItem()
     if (sel && sel->isSelected() && sel->parent()) {
         if (QMessageBox::question(
                 this,
-                tr("Remove group"),
+                tr("Remove Group"),
                 tr("Remove this parameter group?"),
                 QMessageBox::Yes | QMessageBox::No,
                 QMessageBox::No
@@ -579,7 +572,7 @@ void ParameterGroup::onCreateSubgroup()
     bool ok;
     QString name = QInputDialog::getText(
         this,
-        QObject::tr("New sub-group"),
+        QObject::tr("New Sub-Group"),
         QObject::tr("Enter the name:"),
         QLineEdit::Normal,
         QString(),
@@ -596,7 +589,7 @@ void ParameterGroup::onCreateSubgroup()
             if (hGrp->HasGroup(name.toLatin1())) {
                 QMessageBox::critical(
                     this,
-                    tr("Existing sub-group"),
+                    tr("Existing Sub-Group"),
                     tr("The sub-group '%1' already exists.").arg(name)
                 );
                 return;
@@ -613,9 +606,9 @@ void ParameterGroup::onExportToFile()
 {
     QString file = FileDialog::getSaveFileName(
         this,
-        tr("Export parameter to file"),
+        tr("Export Parameter to File"),
         QString(),
-        QStringLiteral("XML (*.FCParam)")
+        FileDialog::FilterList {{"XML", {"*.FCParam"}}}
     );
     if (!file.isEmpty()) {
         QTreeWidgetItem* item = currentItem();
@@ -631,9 +624,9 @@ void ParameterGroup::onImportFromFile()
 {
     QString file = FileDialog::getOpenFileName(
         this,
-        tr("Import parameter from file"),
+        tr("Import Parameter From File"),
         QString(),
-        QStringLiteral("XML (*.FCParam)")
+        FileDialog::FilterList {{"XML", {"*.FCParam"}}}
     );
     if (!file.isEmpty()) {
         QTreeWidgetItem* item = currentItem();
@@ -659,7 +652,7 @@ void ParameterGroup::onImportFromFile()
             catch (const Base::Exception&) {
                 QMessageBox::critical(
                     this,
-                    tr("Import error"),
+                    tr("Import Error"),
                     tr("Reading from '%1' failed.").arg(file)
                 );
             }
@@ -815,7 +808,7 @@ void ParameterValue::onCreateTextItem()
     bool ok;
     QString name = QInputDialog::getText(
         this,
-        QObject::tr("New text item"),
+        QObject::tr("New Text Item"),
         QObject::tr("Enter the name:"),
         QLineEdit::Normal,
         QString(),
@@ -832,7 +825,7 @@ void ParameterValue::onCreateTextItem()
         if (name == QLatin1String(it.first.c_str())) {
             QMessageBox::critical(
                 this,
-                tr("Existing item"),
+                tr("Existing Item"),
                 tr("The item '%1' already exists.").arg(name)
             );
             return;
@@ -841,7 +834,7 @@ void ParameterValue::onCreateTextItem()
 
     QString val = QInputDialog::getText(
         this,
-        QObject::tr("New text item"),
+        QObject::tr("New Text Item"),
         QObject::tr("Enter text:"),
         QLineEdit::Normal,
         QString(),
@@ -860,7 +853,7 @@ void ParameterValue::onCreateIntItem()
     bool ok;
     QString name = QInputDialog::getText(
         this,
-        QObject::tr("New integer item"),
+        QObject::tr("New Integer Item"),
         QObject::tr("Enter the name:"),
         QLineEdit::Normal,
         QString(),
@@ -877,7 +870,7 @@ void ParameterValue::onCreateIntItem()
         if (name == QLatin1String(it.first.c_str())) {
             QMessageBox::critical(
                 this,
-                tr("Existing item"),
+                tr("Existing Item"),
                 tr("The item '%1' already exists.").arg(name)
             );
             return;
@@ -886,7 +879,7 @@ void ParameterValue::onCreateIntItem()
 
     int val = QInputDialog::getInt(
         this,
-        QObject::tr("New integer item"),
+        QObject::tr("New Integer Item"),
         QObject::tr("Enter number:"),
         0,
         -2147483647,
@@ -908,7 +901,7 @@ void ParameterValue::onCreateUIntItem()
     bool ok;
     QString name = QInputDialog::getText(
         this,
-        QObject::tr("New unsigned item"),
+        QObject::tr("New Unsigned Item"),
         QObject::tr("Enter the name:"),
         QLineEdit::Normal,
         QString(),
@@ -925,7 +918,7 @@ void ParameterValue::onCreateUIntItem()
         if (name == QLatin1String(it.first.c_str())) {
             QMessageBox::critical(
                 this,
-                tr("Existing item"),
+                tr("Existing Item"),
                 tr("The item '%1' already exists.").arg(name)
             );
             return;
@@ -953,7 +946,7 @@ void ParameterValue::onCreateFloatItem()
     bool ok;
     QString name = QInputDialog::getText(
         this,
-        QObject::tr("New float item"),
+        QObject::tr("New Float Item"),
         QObject::tr("Enter the name:"),
         QLineEdit::Normal,
         QString(),
@@ -970,7 +963,7 @@ void ParameterValue::onCreateFloatItem()
         if (name == QLatin1String(it.first.c_str())) {
             QMessageBox::critical(
                 this,
-                tr("Existing item"),
+                tr("Existing Item"),
                 tr("The item '%1' already exists.").arg(name)
             );
             return;
@@ -979,7 +972,7 @@ void ParameterValue::onCreateFloatItem()
 
     double val = QInputDialog::getDouble(
         this,
-        QObject::tr("New float item"),
+        QObject::tr("New Float Item"),
         QObject::tr("Enter number:"),
         0,
         -2147483647,
@@ -1000,7 +993,7 @@ void ParameterValue::onCreateBoolItem()
     bool ok;
     QString name = QInputDialog::getText(
         this,
-        QObject::tr("New boolean item"),
+        QObject::tr("New Boolean Item"),
         QObject::tr("Enter the name:"),
         QLineEdit::Normal,
         QString(),
@@ -1017,7 +1010,7 @@ void ParameterValue::onCreateBoolItem()
         if (name == QLatin1String(it.first.c_str())) {
             QMessageBox::critical(
                 this,
-                tr("Existing item"),
+                tr("Existing Item"),
                 tr("The item '%1' already exists.").arg(name)
             );
             return;
@@ -1028,7 +1021,7 @@ void ParameterValue::onCreateBoolItem()
     list << QStringLiteral("true") << QStringLiteral("false");
     QString val = QInputDialog::getItem(
         this,
-        QObject::tr("New boolean item"),
+        QObject::tr("New Boolean Item"),
         QObject::tr("Choose an item:"),
         list,
         0,

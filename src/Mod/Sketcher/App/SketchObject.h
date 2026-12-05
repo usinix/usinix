@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2008 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -20,8 +22,7 @@
  *                                                                         *
  ***************************************************************************/
 
-#ifndef SKETCHER_SKETCHOBJECT_H
-#define SKETCHER_SKETCHOBJECT_H
+#pragma once
 
 #include <App/FeaturePython.h>
 #include <App/IndexedName.h>
@@ -61,7 +62,6 @@ ENABLE_BITMASK_OPERATORS(Sketcher::DeleteOption)
 
 namespace Sketcher
 {
-
 class SketchAnalysis;
 
 struct ExternalToAdd
@@ -97,18 +97,20 @@ public:
      0 refers to sketch axes and external geometry.  posId is a PointPos enum, documented in
      Constraint.h.
     */
-    Part ::PropertyGeometryList Geometry;
+    Part::PropertyGeometryList Geometry;
     Sketcher::PropertyConstraintList Constraints;
-    App ::PropertyLinkSubList ExternalGeometry;
+    App::PropertyLinkSubList ExternalGeometry;
     App::PropertyIntegerList ExternalTypes;
-    App ::PropertyLinkListHidden Exports;
-    Part ::PropertyGeometryList ExternalGeo;
-    App ::PropertyBool FullyConstrained;
-    App ::PropertyPrecision ArcFitTolerance;
-    Part ::PropertyPartShape InternalShape;
-    App ::PropertyPrecision InternalTolerance;
-    App ::PropertyBool MakeInternals;
-    App ::PropertyInteger _ExternalGeoVersion;
+    App::PropertyLinkListHidden Exports;
+    Part::PropertyGeometryList ExternalGeo;
+    App::PropertyBool FullyConstrained;
+    App::PropertyPrecision ArcFitTolerance;
+    Part::PropertyPartShape InternalShape;
+    App::PropertyPrecision InternalTolerance;
+    App::PropertyBool MakeInternals;
+    // Internal-face pipeline: 1 = legacy FaceMakerRing (<= 1.1), 2 = FaceMakerBuildFace.
+    // Kept so old documents' internal-face names stay stable and references resolve.
+    App::PropertyInteger _InternalFaceVersion;
     /** @name methods override Feature */
     //@{
     short mustExecute() const override;
@@ -142,6 +144,22 @@ public:
      \retval bool - true if the geometry is supported
      */
     bool isSupportedGeometry(const Part::Geometry* geo) const;
+
+    /*!
+     \brief Returns true if the geometry is in a group
+     \param geoId - the geometry id in the sketch
+     \param includeHandle - return true if geoId is the group construction line handle
+     \retval bool - true if the geometry is supported
+     */
+    bool isInGroup(int geoId, bool includeHandle = true) const;
+    bool isGroupHandle(int geoId) const;
+    std::set<int> getGroupGeometries(int handleGeoId) const;
+    /*!
+     \brief Returns geoId if it's not in a group. Or the group handle if it is in a group.
+     \param geoId - the geometry id in the sketch
+     */
+    int getGroupHandleIfInGroup(int geoId);
+
     /*!
      \brief Add geometry to a sketch - It adds a copy with a different uuid (internally uses copy()
      instead of clone()) \param geo - geometry to add \param construction - true for construction
@@ -290,6 +308,8 @@ public:
     {
         return ExternalGeo.getSize();
     }
+    /// Ensure ExternalGeo contains H/V axis. Must be called when rebuilding external or restoring.
+    void fixMissingAxisInExternalGeo();
     /// auto fix external geometry references
     void fixExternalGeometry(const std::vector<int>& geoIds = {});
 
@@ -319,23 +339,26 @@ public:
      * the sketch object */
     int diagnoseAdditionalConstraints(std::vector<Sketcher::Constraint*> additionalconstraints);
 
-    /** solves the sketch and updates the geometry, but not all the dependent features (does not
-       recompute) When a recompute is necessary, recompute triggers execute() which solves the
-       sketch and updates all dependent features When a solve only is necessary (e.g. DoF changed),
-       solve() solves the sketch and updates the geometry (if updateGeoAfterSolving==true), but does
-       not trigger any recompute.
-       @return 0 if no error, if error, the following codes in this order of priority:
-       -4 if overconstrained,
-       -3 if conflicting constraints,
-       -5 if malformed constraints,
-       -1 if solver error,
-       -2 if redundant constraints
-    */
-    int solve(bool updateGeoAfterSolving = true);
+    /** Solves the sketch and (optionally) updates the geometry.
+     * Does not trigger a recompute of any dependent features; when that is necessary, call
+     * execute() instead. A change in DoF does not require updating dependents, for instance.
+     * @return SketchSolveStatus::Success if no error, or else any of these in this order of
+     *         priority: Overconstrained, ConflictingConstraints, MalformedConstraints,
+     *         SolverError, RedundantConstraints.
+     */
+    SketchSolveStatus solve(bool updateGeoAfterSolving = true);
     /// set the datum of a Distance or Angle constraint and solve
-    int setDatum(int ConstrId, double Datum);
+    SketchSolveStatus setDatum(int ConstrId, double Datum);
     /// get the datum of a Distance or Angle constraint
     double getDatum(int ConstrId) const;
+    /// set the text and font of a text constraint
+    SketchSolveStatus setTextAndFont(
+        int ConstrId,
+        std::string& newText,
+        std::string& newFont,
+        bool isHeight,
+        bool isConstruction = false
+    );
     /// set the driving status of this constraint and solve
     int setDriving(int ConstrId, bool isdriving);
     /// get the driving status of this constraint
@@ -350,6 +373,8 @@ public:
     int setActive(int ConstrId, bool isactive);
     /// get the driving status of this constraint
     int getActive(int ConstrId, bool& isactive);
+    // Return true if the constraint is active, includes checking if it's not in a group
+    bool isConstraintActiveInSketch(const Sketcher::Constraint* cstr) const;
     /// toggle the driving status of this constraint
     int toggleActive(int ConstrId);
 
@@ -370,15 +395,12 @@ public:
     /// Change an angle constraint to its supplementary angle.
     void reverseAngleConstraintToSupplementary(Constraint* constr, int constNum);
     void inverseAngleConstraint(Constraint* constr);
-    /// Modify an angle constraint expression string to its supplementary angle
-    static std::string reverseAngleConstraintExpression(std::string expression);
 
     // Check if a constraint has an expression associated.
     bool constraintHasExpression(int constNum) const;
     // Get a constraint associated expression
     std::string getConstraintExpression(int constNum) const;
     // Set a constraint associated expression
-    void setConstraintExpression(int constNum, const std::string& newExpression);
     void setExpression(const App::ObjectIdentifier& path, std::shared_ptr<App::Expression> expr) override;
 
     /// set the driving status of this constraint and solve
@@ -394,13 +416,13 @@ public:
     /// set the visibility of a group of constraints at once
     int setVisibility(std::vector<int> constrIds, bool isVisible);
     /// move this point to a new location and solve
-    int moveGeometries(
+    SketchSolveStatus moveGeometries(
         const std::vector<GeoElementId>& geoEltIds,
         const Base::Vector3d& toPoint,
         bool relative = false,
         bool updateGeoBeforeMoving = false
     );
-    int moveGeometry(
+    SketchSolveStatus moveGeometry(
         int GeoId,
         PointPos PosId,
         const Base::Vector3d& toPoint,
@@ -410,13 +432,6 @@ public:
     /// retrieves the coordinates of a point
     static Base::Vector3d getPoint(const Part::Geometry* geo, PointPos PosId);
     Base::Vector3d getPoint(int GeoId, PointPos PosId) const;
-    template<class GeomType>
-    static Base::Vector3d getPointForGeometry(const GeomType* geo, PointPos PosId)
-    {
-        (void)geo;
-        (void)PosId;
-        return Base::Vector3d();
-    }
 
     /// toggle geometry to draft line
     int toggleConstruction(int GeoId);
@@ -460,9 +475,9 @@ public:
     );
 
     /// trim a curve
-    int trim(int geoId, const Base::Vector3d& point);
+    SketchSolveStatus trim(int geoId, const Base::Vector3d& point, bool includeSketchAxes = false);
     /// extend a curve
-    int extend(int geoId, double increment, PointPos endPoint);
+    SketchSolveStatus extend(int geoId, double increment, PointPos endPoint);
     /// Once smaller pieces have been created from a larger curve (by split or trim, say), derive
     /// the constraint that will replace the given one (which is to be deleted). NOTE: Currently
     /// assuming all constraints on the end points of the old curve have been transferred or
@@ -472,7 +487,8 @@ public:
         const int oldId,
         const std::vector<int>& newIds,
         const Constraint* con,
-        std::vector<Constraint*>& newConstraints
+        std::vector<Constraint*>& newConstraints,
+        const bool assumeTangency = false
     ) const;
     // Explicitly giving `newGeos` for cases where they are not yet added
     bool deriveConstraintsForPieces(
@@ -480,7 +496,8 @@ public:
         const std::vector<int>& newIds,
         const std::vector<const Part::Geometry*>& newGeo,
         const Constraint* con,
-        std::vector<Constraint*>& newConstraints
+        std::vector<Constraint*>& newConstraints,
+        const bool assumeTangency = false
     ) const;
 
     /// split a curve
@@ -566,6 +583,17 @@ public:
      succeed.
      */
     bool convertToNURBS(int GeoId);
+    /**
+     * @brief Whether convertToNURBS() leaves @p GeoId unchanged.
+     *
+     * Replacing an existing spline would discard its constraints and detach its internal
+     * geometry, and converting an axis or pole would detach it from its parent. External geometry
+     * is never exempt, since its conversion creates a new internal copy.
+     *
+     * @param[in] GeoId The geometry to check.
+     * @return @c true for internal splines and internal-aligned geometry.
+     */
+    bool isExemptFromNURBSConversion(int GeoId) const;
 
     /*!
      \brief Increases the degree of a BSpline by degreeincrement, which defaults to 1
@@ -647,13 +675,19 @@ public:
         std::vector<int>& GeoIdList,
         std::vector<PointPos>& PosIdList
     ) const;
+    void getDirectlyCoincidentPoints(
+        const int GeoId1,
+        const int GeoId2,
+        std::vector<int>& GeoIds3,
+        std::vector<PointPos>& PosIds3
+    ) const;
     bool arePointsCoincident(int GeoId1, PointPos PosId1, int GeoId2, PointPos PosId2);
 
     // Returns true if the sketch has 1 or more block constraint
     bool hasBlockConstraint() const;
 
     /// returns a list of indices of all constraints involving given GeoId
-    void getConstraintIndices(int GeoId, std::vector<int>& constraintList);
+    void getConstraintIndices(int GeoId, std::vector<int>& constraintList) const;
 
     /// generates a warning message about constraint conflicts and appends it to the given message
     static void appendConflictMsg(const std::vector<int>& conflicting, std::string& msg);
@@ -725,7 +759,7 @@ public:
         return lastHasMalformedConstraints;
     }
     /// gets solver status of last solver execution
-    inline int getLastSolverStatus() const
+    inline GCS::SolveStatus getLastSolverStatus() const
     {
         return lastSolverStatus;
     }
@@ -774,26 +808,21 @@ public: /* Solver exposed interface */
     /// Forwards a request for a temporary initMove to the solver using the current sketch state as
     /// a reference (enables dragging)
 
-    inline int initTemporaryMove(std::vector<GeoElementId> moved, bool fine = true);
-    inline int initTemporaryMove(int geoId, PointPos pos, bool fine = true);
+    inline int initTemporaryMove(std::vector<GeoElementId> moved);
+    inline int initTemporaryMove(int geoId, PointPos pos);
     /// Forwards a request for a temporary initBSplinePieceMove to the solver using the current
     /// sketch state as a reference (enables dragging)
-    inline int initTemporaryBSplinePieceMove(
-        int geoId,
-        PointPos pos,
-        const Base::Vector3d& firstPoint,
-        bool fine = true
-    );
+    inline int initTemporaryBSplinePieceMove(int geoId, PointPos pos, const Base::Vector3d& firstPoint);
     /** Forwards a request for point or curve temporary movement to the solver using the current
      * state as a reference (enables dragging). NOTE: A temporary move operation must always be
      * preceded by a initTemporaryMove() operation.
      */
-    inline int moveGeometriesTemporary(
+    inline GCS::SolveStatus moveGeometriesTemporary(
         std::vector<GeoElementId> moved,
         Base::Vector3d toPoint,
         bool relative = false
     );
-    inline int moveGeometryTemporary(
+    inline GCS::SolveStatus moveGeometryTemporary(
         int geoId,
         PointPos pos,
         Base::Vector3d toPoint,
@@ -919,6 +948,7 @@ public:
     bool seekTrimPoints(
         int GeoId,
         const Base::Vector3d& point,
+        bool includeSketchAxes,
         int& GeoId1,
         Base::Vector3d& intersect1,
         int& GeoId2,
@@ -970,8 +1000,9 @@ public:
     std::vector<Base::Vector3d> getOpenVertices() const;
 
     // Signaled when solver has done update
-    boost::signals2::signal<void()> signalSolverUpdate;
-    boost::signals2::signal<void()> signalElementsChanged;
+    fastsignals::signal<void()> signalSolverUpdate;
+    fastsignals::signal<void()> signalElementsChanged;
+    fastsignals::signal<void(Constraint*)> signalConstraintAdded;
 
     Part::TopoShape buildInternals(const Part::TopoShape& edges) const;
 
@@ -982,6 +1013,12 @@ public:  // geometry extension functionalities for single element sketch object 
     int setGeometryId(int GeoId, long id);
     int setGeometryIds(std::vector<std::pair<int, long>> GeoIdsToIds);
     int getGeometryId(int GeoId, long& id) const;
+
+    /// Replaces geometries at `oldGeoIds` with `newGeos`, lower Ids first.
+    /// If `oldGeoIds` is bigger, deletes the remaining.
+    /// If `newGeos` is bigger, adds the remaining geometries at the end.
+    /// NOTE: Does NOT move any constraints
+    void replaceGeometries(std::vector<int> oldGeoIds, std::vector<Part::Geometry*>& newGeos);
 
 protected:
     // Only the first flag is toggled, the rest of the flags is set or cleared following the first
@@ -995,12 +1032,6 @@ protected:
     /// get called by the container when a property has changed
     void onChanged(const App::Property* /*prop*/) override;
 
-    /// Replaces geometries at `oldGeoIds` with `newGeos`, lower Ids first.
-    /// If `oldGeoIds` is bigger, deletes the remaining.
-    /// If `newGeos` is bigger, adds the remaining geometries at the end.
-    /// NOTE: Does NOT move any constraints
-    void replaceGeometries(std::vector<int> oldGeoIds, std::vector<Part::Geometry*>& newGeos);
-
     /// Helper functions for `deleteUnusedInternalGeometry` by cases
     /// two foci for ellipses and arcs of ellipses and hyperbolas
     int deleteUnusedInternalGeometryWhenTwoFoci(int GeoId, bool delgeoid = false);
@@ -1008,6 +1039,17 @@ protected:
     int deleteUnusedInternalGeometryWhenOneFocus(int GeoId, bool delgeoid = false);
     /// b-splines need their own treatment
     int deleteUnusedInternalGeometryWhenBSpline(int GeoId, bool delgeoid = false);
+    /// center-coincident arc of the same conic (left by a trim) that can take over the internal
+    /// alignment of GeoId, or GeoUndef
+    int findInternalAlignmentSibling(int GeoId) const;
+
+    void onGeometryChanged();
+    void onConstraintsChanged();
+    void onExternalGeoChanged();
+    void onExternalGeometryChanged();
+    void onPlacementChanged();
+    void onExpressionEngineChanged();
+    void onAttachmentSupportChanged();
 
     void onDocumentRestored() override;
     void restoreFinished() override;
@@ -1030,19 +1072,6 @@ protected:
     void updateGeoHistory();
     void generateId(const Part::Geometry* geo);
 
-    /*!
-     \brief Transfer constraints on lines being filleted.
-
-     Since filleting moves the endpoints of the input geometry, existing constraints may no longer
-     be sensible. If fillet() was called with preserveCorner=false, the constraints are simply
-     deleted. But if the lines are coincident and preserveCorner=true, we can preserve most
-     constraints on the old end points by moving them to the preserved corner, or transforming
-     distance constraints on straight lines into point-to-point distance constraints.
-
-     \param geoId1, podId1, geoId2, posId2 - The two lines that have just been filleted
-     */
-    void transferFilletConstraints(int geoId1, PointPos posId1, int geoId2, PointPos posId2);
-
     // refactoring functions
     // check whether constraint may be changed driving status
     int testDrivingChange(int ConstrId, bool isdriving);
@@ -1059,6 +1088,9 @@ protected:
 
     // migration functions
     void migrateSketch();
+    /// Derive the signed-constraint orientations of a legacy sketch from its stored geometry.
+    /// Must be called once the external geometry of the sketch is available.
+    void migrateConstraintOrientations();
 
     static void appendConstraintsMsg(
         const std::vector<int>& vector,
@@ -1107,6 +1139,13 @@ protected:
         Sketcher::PointPos thirdPos = Sketcher::PointPos::none
     );
 
+    // sets the constraint's orientation flag
+    // if applicable using the geometric state
+    // if reset is set to false, the function
+    // will return early when the constraint
+    // already has an orientation
+    void setOrientation(Constraint* constr, bool reset);
+
 public:
     // FIXME: These may not need to be public. Decide before merging.
     std::unique_ptr<Constraint> getConstraintAfterDeletingGeo(
@@ -1117,6 +1156,15 @@ public:
     void changeConstraintAfterDeletingGeo(Constraint* constr, const int deletedGeoId) const;
 
 private:
+    /// As getGeometry, but warns instead of quietly returning nullptr when @p geoId cannot be
+    /// resolved, so that a constraint left without an orientation is traceable.
+    const Part::Geometry* getGeometryOrWarn(int geoId) const;
+    void setOrientationDistance(Constraint* constr);
+    void setOrientationTangent(Constraint* constr);
+    /// Re-derive the orientation of every signed constraint that references one of
+    /// @p reversedGeoIds, whose projection came back running the other way.
+    void reorientConstraintsOnReversedGeometry(const std::set<int>& reversedGeoIds);
+
     /// Internal helper method for exposeInternalGeometryForType
     /// Add geometry and constraints to `this`, then delete the geometry and constraints in the
     /// vectors Note that the contents of the two vectors are invalid after this call.
@@ -1144,7 +1192,7 @@ private:
     bool lastHasRedundancies;
     bool lastHasPartialRedundancies;
     bool lastHasMalformedConstraints;
-    int lastSolverStatus;
+    GCS::SolveStatus lastSolverStatus;
     float lastSolveTime;
 
     std::vector<int> lastConflicting;
@@ -1152,8 +1200,8 @@ private:
     std::vector<int> lastPartiallyRedundant;
     std::vector<int> lastMalformedConstraints;
 
-    boost::signals2::scoped_connection constraintsRenamedConn;
-    boost::signals2::scoped_connection constraintsRemovedConn;
+    fastsignals::scoped_connection constraintsRenamedConn;
+    fastsignals::scoped_connection constraintsRemovedConn;
 
     bool AutoLockTangencyAndPerpty(Constraint* cstr, bool bForce = false, bool bLock = true);
 
@@ -1207,26 +1255,25 @@ private:
     mutable std::map<std::string, std::string> internalElementMap;
 };
 
-inline int SketchObject::initTemporaryMove(std::vector<GeoElementId> moved, bool fine /*=true*/)
+inline int SketchObject::initTemporaryMove(std::vector<GeoElementId> moved)
 {
     if (solverNeedsUpdate) {
         solve();
     }
 
-    return solvedSketch.initMove(moved, fine);
+    return solvedSketch.initMove(moved);
 }
 
-inline int SketchObject::initTemporaryMove(int geoId, PointPos pos, bool fine /*=true*/)
+inline int SketchObject::initTemporaryMove(int geoId, PointPos pos)
 {
     std::vector<GeoElementId> moved = {GeoElementId(geoId, pos)};
-    return initTemporaryMove(moved, fine);
+    return initTemporaryMove(moved);
 }
 
 inline int SketchObject::initTemporaryBSplinePieceMove(
     int geoId,
     PointPos pos,
-    const Base::Vector3d& firstPoint,
-    bool fine
+    const Base::Vector3d& firstPoint
 )
 {
     // if a previous operation did not update the geometry (including geometry extensions)
@@ -1236,15 +1283,16 @@ inline int SketchObject::initTemporaryBSplinePieceMove(
         solve();
     }
 
-    return solvedSketch.initBSplinePieceMove(geoId, pos, firstPoint, fine);
+    return solvedSketch.initBSplinePieceMove(geoId, pos, firstPoint);
 }
 
-inline int SketchObject::
+inline GCS::SolveStatus SketchObject::
     moveGeometriesTemporary(std::vector<GeoElementId> geoEltIds, Base::Vector3d toPoint, bool relative /*=false*/)
 {
     return solvedSketch.moveGeometries(geoEltIds, toPoint, relative);
 }
-inline int SketchObject::moveGeometryTemporary(int geoId, PointPos pos, Base::Vector3d toPoint, bool relative /*=false*/)
+inline GCS::SolveStatus SketchObject::
+    moveGeometryTemporary(int geoId, PointPos pos, Base::Vector3d toPoint, bool relative /*=false*/)
 {
     std::vector<GeoElementId> moved = {GeoElementId(geoId, pos)};
     return moveGeometriesTemporary(moved, toPoint, relative);
@@ -1255,6 +1303,3 @@ using SketchObjectPython = App::FeaturePythonT<SketchObject>;
 
 // ---------------------------------------------------------
 }  // namespace Sketcher
-
-
-#endif  // SKETCHER_SKETCHOBJECT_H

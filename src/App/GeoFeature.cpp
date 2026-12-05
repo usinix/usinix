@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2002 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -71,6 +73,12 @@ const PropertyComplexGeoData* GeoFeature::getPropertyOfGeometry() const
     return nullptr;
 }
 
+const PropertyComplexGeoData* GeoFeature::getPropertyOfGeometry(const DocumentObject* object)
+{
+    auto* geoFeature = freecad_cast<const GeoFeature*>(object);
+    return geoFeature ? geoFeature->getPropertyOfGeometry() : nullptr;
+}
+
 PyObject* GeoFeature::getPyObject()
 {
     if (PythonObject.is(Py::_None())) {
@@ -112,7 +120,7 @@ ElementNamePair GeoFeature::_getElementName(const char* name,
         mapped.index.appendToStringBuffer(result);
         return ElementNamePair(ss.str().c_str(), result.c_str());
     }
-    else if (mapped.name) {
+    if (mapped.name) {
         //        FC_TRACE("element mapped name " << name << " not found in " << getFullName());
         const char* dot = strrchr(name, '.');
         if (dot) {
@@ -124,11 +132,9 @@ ElementNamePair GeoFeature::_getElementName(const char* name,
         }
         return ElementNamePair(name, "");
     }
-    else {
-        std::string oldName;
-        mapped.index.appendToStringBuffer(oldName);
-        return ElementNamePair("", oldName.c_str());
-    }
+    std::string oldName;
+    mapped.index.appendToStringBuffer(oldName);
+    return ElementNamePair("", oldName.c_str());
 }
 
 DocumentObject* GeoFeature::resolveElement(const DocumentObject* obj,
@@ -137,7 +143,7 @@ DocumentObject* GeoFeature::resolveElement(const DocumentObject* obj,
                                            bool append,
                                            ElementNameType type,
                                            const DocumentObject* filter,
-                                           const char** _element,
+                                           const char** element,
                                            GeoFeature** geoFeature)
 {
     elementName.newName.clear();
@@ -148,11 +154,11 @@ DocumentObject* GeoFeature::resolveElement(const DocumentObject* obj,
     if (!subname) {
         subname = "";
     }
-    const char* element = Data::findElementName(subname);
-    if (_element) {
-        *_element = element;
+    const char* foundElement = Data::findElementName(subname);
+    if (element) {
+        *element = foundElement;
     }
-    auto sobj = obj->getSubObject(std::string(subname, element).c_str());
+    auto sobj = obj->getSubObject(std::string(subname, foundElement).c_str());
     if (!sobj) {
         return nullptr;
     }
@@ -170,16 +176,16 @@ DocumentObject* GeoFeature::resolveElement(const DocumentObject* obj,
     if (filter && geo != filter) {
         return nullptr;
     }
-    if (!element || !element[0]) {
+    if (!foundElement || !foundElement[0]) {
         if (append) {
             elementName.oldName = Data::oldElementName(subname);
         }
         return sobj;
     }
 
-    if (!geo || hasHiddenMarker(element)) {
+    if (!geo || hasHiddenMarker(foundElement)) {
         if (!append) {
-            elementName.oldName = element;
+            elementName.oldName = foundElement;
         }
         else {
             elementName.oldName = Data::oldElementName(subname);
@@ -187,11 +193,11 @@ DocumentObject* GeoFeature::resolveElement(const DocumentObject* obj,
         return sobj;
     }
     if (!append) {
-        elementName = geo->getElementName(element, type);
+        elementName = geo->getElementName(foundElement, type);
     }
     else {
-        const auto& names = geo->getElementName(element, type);
-        std::string prefix(subname, element - subname);
+        const auto& names = geo->getElementName(foundElement, type);
+        std::string prefix(subname, foundElement - subname);
         if (!names.newName.empty()) {
             elementName.newName = prefix + names.newName;
         }
@@ -216,6 +222,26 @@ bool GeoFeature::getCameraAlignmentDirection(Base::Vector3d& directionZ, Base::V
     Q_UNUSED(directionZ)
     Q_UNUSED(directionX)
     return false;
+}
+
+bool GeoFeature::getCameraAlignmentDirection(Base::Vector3d& directionZ,
+                                             const std::vector<std::string>& subnames) const
+{
+    Base::Vector3d sum(0, 0, 0);
+    int count = 0;
+    for (const auto& sub : subnames) {
+        Base::Vector3d z(0, 0, 0);
+        Base::Vector3d x(0, 0, 0);
+        if (getCameraAlignmentDirection(z, x, sub.c_str())) {
+            sum += z;
+            ++count;
+        }
+    }
+    if (count == 0) {
+        return false;
+    }
+    directionZ = sum.Normalize();
+    return true;
 }
 
 bool GeoFeature::hasMissingElement(const char* subname)
@@ -326,7 +352,7 @@ Base::Placement GeoFeature::getGlobalPlacement(App::DocumentObject* targetObj,
 Base::Placement GeoFeature::getGlobalPlacement(App::DocumentObject* targetObj,
                                                App::PropertyXLinkSub* prop)
 {
-    if (!targetObj || !prop) {
+    if (!prop) {
         return Base::Placement();
     }
 
@@ -354,4 +380,5 @@ Base::Placement GeoFeature::getGlobalPlacement(const DocumentObject* obj)
 
     return placementProperty->getValue();
 }
+
 

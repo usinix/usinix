@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /****************************************************************************
  *   Copyright (c) 2018 Zheng Lei (realthunder) <realthunder.dev@gmail.com> *
  *                                                                          *
@@ -19,8 +21,7 @@
  *   Suite 330, Boston, MA  02111-1307, USA                                 *
  *                                                                          *
  ****************************************************************************/
-#ifndef GUI_DLGOBJECTSELECTION_H
-#define GUI_DLGOBJECTSELECTION_H
+#pragma once
 
 #include <QDialog>
 #include <QTimer>
@@ -93,6 +94,8 @@ public:
     /// Get the selected objects
     std::vector<App::DocumentObject*> getSelections(SelectionOptions options = SelectionOptions()) const;
 
+    bool eventFilter(QObject* o, QEvent* e) override;
+
     /// Add a user defined checkbox at the bottom of the dialog
     void addCheckBox(QCheckBox* box);
 
@@ -128,6 +131,7 @@ private:
 
     void setItemState(App::DocumentObject* obj, Qt::CheckState state, bool forced = false);
     void updateAllItemState();
+    void updateDepSplitter();
 
 private:
     Ui_DlgObjectSelection* ui;
@@ -145,10 +149,10 @@ private:
 
     QTimer timer;
     ParameterGrp::handle hGrp;
+
+    QList<int> userCustomDepSplit;
 };
 
 }  // namespace Gui
 
 ENABLE_BITMASK_OPERATORS(Gui::DlgObjectSelection::SelectionOptions);
-
-#endif  // GUI_DLGOBJECTSELECTION_H

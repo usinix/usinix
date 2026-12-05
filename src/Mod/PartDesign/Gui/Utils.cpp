@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (C) 2015 Alexander Golubev (Fat-Zer) <fatzer2@gmail.com>    *
  *                                                                         *
@@ -38,6 +40,7 @@
 #include <Mod/PartDesign/App/Body.h>
 #include <Mod/PartDesign/App/Feature.h>
 #include <Mod/PartDesign/App/FeatureSketchBased.h>
+#include <Mod/PartDesign/App/PartDesignParameter.h>
 #include <Mod/Sketcher/App/SketchObject.h>
 
 #include "Utils.h"
@@ -164,39 +167,34 @@ PartDesign::Body* getBody(
     PartDesign::Body* activeBody = nullptr;
     Gui::MDIView* activeView = Gui::Application::Instance->activeView();
 
-    if (activeView) {
+    if (activeView && assertModern) {
         auto doc = activeView->getAppDocument();
-        bool singleBodyDocument = doc->countObjectsOfType<PartDesign::Body>() == 1;
-        if (assertModern) {
-            activeBody = activeView->getActiveObject<PartDesign::Body*>(PDBODYKEY, topParent, subname);
+        activeBody = activeView->getActiveObject<PartDesign::Body*>(PDBODYKEY, topParent, subname);
 
-            // Usinix: a ferramenta segue a seleção. Se tudo o que está selecionado é de um mesmo corpo
-            // e ele não é o ativo, ativa esse corpo (com aviso na barra de status) em vez de recusar com
-            // "a seleção não está no corpo ativo". Preferência Mod/Usinix/AtivarCorpoDaSelecao.
-            if (messageIfNot && autoActivate) {
-                PartDesign::Body* doSelecionado = bodyOfSelection(doc);
-                if (doSelecionado && doSelecionado != activeBody) {
-                    auto* novo = makeBodyActive(doSelecionado, doc, topParent, subname);
-                    if (novo) {
-                        activeBody = novo;
-                        Gui::getMainWindow()->showMessage(
-                            QObject::tr("Active body changed to \"%1\" (the body of the selection)")
-                                .arg(QString::fromUtf8(novo->Label.getValue())),
-                            5000
-                        );
-                    }
+        // Usinix: a ferramenta segue a seleção. Se tudo o que está selecionado é de um mesmo corpo
+        // e ele não é o ativo, ativa esse corpo (com aviso na barra de status) em vez de recusar com
+        // "a seleção não está no corpo ativo". Preferência Mod/Usinix/AtivarCorpoDaSelecao.
+        if (messageIfNot && autoActivate) {
+            PartDesign::Body* doSelecionado = bodyOfSelection(doc);
+            if (doSelecionado && doSelecionado != activeBody) {
+                auto* novo = makeBodyActive(doSelecionado, doc, topParent, subname);
+                if (novo) {
+                    activeBody = novo;
+                    Gui::getMainWindow()->showMessage(
+                        QObject::tr("Active body changed to \"%1\" (the body of the selection)")
+                            .arg(QString::fromUtf8(novo->Label.getValue())),
+                        5000
+                    );
                 }
             }
+        }
 
-            if (!activeBody && singleBodyDocument && autoActivate) {
-                auto bodies = doc->getObjectsOfType(PartDesign::Body::getClassTypeId());
-                App::DocumentObject* body = nullptr;
-                if (bodies.size() == 1) {
-                    body = bodies[0];
-                    activeBody = makeBodyActive(body, doc, topParent, subname);
-                }
+        if (!activeBody) {
+            auto bodies = doc->getObjectsOfType(PartDesign::Body::getClassTypeId());
+            if (autoActivate && (bodies.size() == 1)) {
+                activeBody = makeBodyActive(bodies[0], doc, topParent, subname);
             }
-            if (!activeBody && messageIfNot) {
+            else if (messageIfNot) {
                 DlgActiveBody dia(
                     Gui::getMainWindow(),
                     doc,
@@ -268,11 +266,7 @@ void needActiveBodyError()
 
 PartDesign::Body* makeBody(App::Document* doc)
 {
-    Base::Reference<ParameterGrp> hGrp = App::GetApplication().GetUserParameter().GetGroup(
-        "BaseApp/Preferences/Mod/PartDesign"
-    );
-
-    bool allowCompound = hGrp->GetBool("AllowCompoundDefault", true);
+    bool allowCompound = PartDesign::PartDesignParameter::instance()->getAllowCompoundDefault();
 
     // This is intended as a convenience when starting a new document.
     auto bodyName(doc->getUniqueObjectName("Body"));
@@ -287,7 +281,7 @@ PartDesign::Body* makeBody(App::Document* doc)
         "App.getDocument('%s').getObject('%s').AllowCompound = %s",
         doc->getName(),
         bodyName.c_str(),
-        allowCompound ? "True" : "False"
+        Gui::asString(allowCompound)
     );
 
 

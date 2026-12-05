@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2015 Stefan Tröger <stefantroeger@gmx.net>              *
  *                                                                         *
@@ -25,6 +27,7 @@
 #include <QMessageBox>
 
 
+#include <App/Document.h>
 #include <Gui/BitmapFactory.h>
 #include <Gui/Command.h>
 #include <Gui/Control.h>
@@ -60,7 +63,7 @@ QIcon ViewProviderPrimitive::getIcon() const
 
     QString str = QStringLiteral("PartDesign_");
     auto* prim = getObject<PartDesign::FeaturePrimitive>();
-    if (prim->getAddSubType() == PartDesign::FeatureAddSub::Additive) {
+    if (prim->getAddSubType() == PartDesign::FeatureAddSub::Type::Additive) {
         str += QStringLiteral("Additive");
     }
     else {

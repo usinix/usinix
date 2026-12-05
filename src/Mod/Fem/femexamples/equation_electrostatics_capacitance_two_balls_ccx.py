@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 # ***************************************************************************
 # *   Copyright (c) 2020 Sudhanshu Dubey <sudhanshu.thethunder@gmail.com>   *
 # *   Copyright (c) 2021 Bernd Hahnebach <bernd@bimstatik.org>              *
@@ -42,7 +44,7 @@ def get_information():
         "name": "Electrostatics Capacitance Two Balls CCX",
         "meshtype": "solid",
         "meshelement": "Tet4",
-        "constraints": ["electrostatic potential", "electric charge density"],
+        "constraints": ["electromagnetic", "electric charge density"],
         "solvers": ["calculix"],
         "material": "fluid",
         "equations": ["electrostatic"],
@@ -148,7 +150,7 @@ def setup(doc=None, solvertype="calculix"):
 
     # constraint potential large sphere
     name_pot1 = "ElectrostaticPotential1"
-    con_elect_pot1 = ObjectsFem.makeConstraintElectrostaticPotential(doc, name_pot1)
+    con_elect_pot1 = ObjectsFem.makeConstraintElectromagnetic(doc, name_pot1)
     con_elect_pot1.References = [(geom_obj, "Face1")]
     con_elect_pot1.Potential = "0.0 mV"
     analysis.addObject(con_elect_pot1)

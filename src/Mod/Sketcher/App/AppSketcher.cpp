@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2008 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -34,6 +36,7 @@
 #include "GeometryFacadePy.h"
 #include "PropertyConstraintList.h"
 #include "Sketch.h"
+#include "SketchGeometry.h"
 #include "SketchGeometryExtension.h"
 #include "SketchGeometryExtensionPy.h"
 #include "SketchObject.h"
@@ -62,21 +65,21 @@ PyMOD_INIT_FUNC(Sketcher)
     PyObject* sketcherModule = Sketcher::initModule();
 
     // Add Types to module
-    Base::Interpreter().addType(&Sketcher::ConstraintPy ::Type, sketcherModule, "Constraint");
-    Base::Interpreter().addType(&Sketcher::SketchPy ::Type, sketcherModule, "Sketch");
+    Base::Interpreter().addType(&Sketcher::ConstraintPy::Type, sketcherModule, "Constraint");
+    Base::Interpreter().addType(&Sketcher::SketchPy::Type, sketcherModule, "Sketch");
     Base::Interpreter().addType(
-        &Sketcher::ExternalGeometryExtensionPy ::Type,
+        &Sketcher::ExternalGeometryExtensionPy::Type,
         sketcherModule,
         "ExternalGeometryExtension"
     );
     Base::Interpreter().addType(
-        &Sketcher::SketchGeometryExtensionPy ::Type,
+        &Sketcher::SketchGeometryExtensionPy::Type,
         sketcherModule,
         "SketchGeometryExtension"
     );
-    Base::Interpreter().addType(&Sketcher::GeometryFacadePy ::Type, sketcherModule, "GeometryFacade");
+    Base::Interpreter().addType(&Sketcher::GeometryFacadePy::Type, sketcherModule, "GeometryFacade");
     Base::Interpreter().addType(
-        &Sketcher::ExternalGeometryFacadePy ::Type,
+        &Sketcher::ExternalGeometryFacadePy::Type,
         sketcherModule,
         "ExternalGeometryFacade"
     );
@@ -86,20 +89,21 @@ PyMOD_INIT_FUNC(Sketcher)
     // call PyType_Ready, otherwise we run into a segmentation fault, later on.
     // This function is responsible for adding inherited slots from a type's base class.
 
-    Sketcher::SketchGeometryExtension ::init();
-    Sketcher::ExternalGeometryExtension ::init();
-    Sketcher::SolverGeometryExtension ::init();
-    Sketcher::GeometryFacade ::init();
-    Sketcher::ExternalGeometryFacade ::init();
-    Sketcher::SketchObjectSF ::init();
-    Sketcher::SketchObject ::init();
-    Sketcher::SketchObjectPython ::init();
-    Sketcher::Sketch ::init();
-    Sketcher::Constraint ::init();
-    Sketcher::PropertyConstraintList ::init();
+    Sketcher::SketchGeometryType::init();
+    Sketcher::SketchGeometryExtension::init();
+    Sketcher::ExternalGeometryExtension::init();
+    Sketcher::SolverGeometryExtension::init();
+    Sketcher::GeometryFacade::init();
+    Sketcher::ExternalGeometryFacade::init();
+    Sketcher::SketchObjectSF::init();
+    Sketcher::SketchObject::init();
+    Sketcher::SketchObjectPython::init();
+    Sketcher::Sketch::init();
+    Sketcher::Constraint::init();
+    Sketcher::PropertyConstraintList::init();
 
     // connect to unified measurement facility
-    Sketcher::Measure ::initialize();
+    Sketcher::Measure::initialize();
 
 
     Base::Console().log("Loading Sketcher module… done\n");

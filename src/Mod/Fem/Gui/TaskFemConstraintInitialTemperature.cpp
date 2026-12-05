@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2015 FreeCAD Developers                                 *
  *   Authors: Michael Hindley <hindlemp@eskom.co.za>                       *
@@ -60,9 +62,9 @@ TaskFemConstraintInitialTemperature::TaskFemConstraintInitialTemperature(
     std::vector<std::string> SubElements = pcConstraint->References.getSubValues();
 
     // Fill data into dialog elements
-    ui->if_temperature->setValue(pcConstraint->initialTemperature.getQuantityValue());
+    ui->if_temperature->setValue(pcConstraint->InitialTemperature.getQuantityValue());
 
-    ui->if_temperature->bind(pcConstraint->initialTemperature);
+    ui->if_temperature->bind(pcConstraint->InitialTemperature);
 }
 
 TaskFemConstraintInitialTemperature::~TaskFemConstraintInitialTemperature() = default;
@@ -102,7 +104,7 @@ bool TaskDlgFemConstraintInitialTemperature::accept()
     try {
         Gui::Command::doCommand(
             Gui::Command::Doc,
-            "App.ActiveDocument.%s.initialTemperature = \"%s\"",
+            "App.ActiveDocument.%s.InitialTemperature = \"%s\"",
             name.c_str(),
             parameterTemperature->get_temperature().c_str()
         );
@@ -110,11 +112,15 @@ bool TaskDlgFemConstraintInitialTemperature::accept()
         if (!ConstraintView->getObject()->isValid()) {
             throw Base::RuntimeError(ConstraintView->getObject()->getStatusString());
         }
+
+        ConstraintView->getDocument()->commitCommand();  // Opened in
+                                                         // ViewProviderDocumentObject::startDefaultEditMode()
         Gui::Command::doCommand(Gui::Command::Gui, "Gui.activeDocument().resetEdit()");
-        Gui::Command::commitCommand();
     }
     catch (const Base::Exception& e) {
-        QMessageBox::warning(parameter, tr("Input error"), QString::fromLatin1(e.what()));
+        ConstraintView->getDocument()->abortCommand();  // Opened in
+                                                        // ViewProviderDocumentObject::startDefaultEditMode()
+        QMessageBox::warning(parameter, tr("Input Error"), QString::fromUtf8(e.what()));
         return false;
     }
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 
-from Metadata import export, constmethod, class_declarations
+from Metadata import export, constmethod, class_declarations, typing_only
 from PyObjectBase import PyObjectBase
 from Matrix import Matrix as MatrixPy
 from Rotation import Rotation as RotationPy
@@ -13,14 +13,12 @@ from typing import Sequence, overload
     NumberProtocol=True,
     RichCompare=True,
 )
-@class_declarations(
-    """public:
+@class_declarations("""public:
             PlacementPy(const Placement & pla, PyTypeObject *T = &Type)
             :PyObjectBase(new Placement(pla),T){}
             Placement value() const
             { return *(getPlacementPtr()); }
-        """
-)
+        """)
 class Placement(PyObjectBase):
     """
     Base.Placement class.
@@ -59,13 +57,20 @@ class Placement(PyObjectBase):
     angle : float
     """
 
-    Base: Vector = None
-    """Vector to the Base Position of the Placement."""
+    @property
+    def Base(self) -> Vector:
+        """Vector to the Base Position of the Placement."""
 
-    Rotation: Vector = None
-    """Orientation of the placement expressed as rotation."""
+    @Base.setter
+    def Base(self, value: Vector | Sequence[float]) -> None: ...
+    @property
+    def Rotation(self) -> RotationPy:
+        """Orientation of the placement expressed as rotation."""
 
-    Matrix: MatrixPy = None
+    @Rotation.setter
+    def Rotation(self, value: RotationPy | tuple[float, float, float, float]) -> None: ...
+
+    Matrix: MatrixPy = ...
     """Set/get matrix representation of the placement."""
 
     # fmt: off
@@ -83,45 +88,47 @@ class Placement(PyObjectBase):
     def __init__(self, base: Vector, axis: Vector, angle: float) -> None: ...
     # fmt: on
 
+    @typing_only
+    @overload
+    def __mul__(self, vector: Vector, /) -> Vector: ...
+    @typing_only
+    @overload
+    def __mul__(self, rotation: RotationPy, /) -> "Placement": ...
+    @typing_only
+    @overload
+    def __mul__(self, matrix: MatrixPy, /) -> MatrixPy: ...
+    @typing_only
+    @overload
+    def __mul__(self, placement: "Placement", /) -> "Placement": ...
     @constmethod
     def copy(self) -> "Placement":
         """
-        copy() -> Base.Placement
-
         Returns a copy of this placement.
         """
-        ...
 
-    def move(self, vector: Vector) -> None:
+    def move(self, vector: Vector, /) -> None:
         """
-        move(vector) -> None
-
         Move the placement along a vector.
 
         vector : Base.Vector
             Vector by which to move the placement.
         """
-        ...
 
-    def translate(self, vector: Vector) -> None:
+    def translate(self, vector: Vector, /) -> None:
         """
-        translate(vector) -> None
-
         Alias to move(), to be compatible with TopoShape.translate().
 
         vector : Base.Vector
             Vector by which to move the placement.
         """
-        ...
 
     @overload
     def rotate(
         self, center: Sequence[float], axis: Sequence[float], angle: float, *, comp: bool = False
     ) -> None: ...
+    @overload
     def rotate(self, center: Vector, axis: Vector, angle: float, *, comp: bool = False) -> None:
         """
-        rotate(center, axis, angle, comp) -> None
-
         Rotate the current placement around center and axis with the given angle.
         This method is compatible with TopoShape.rotate() if the (optional) keyword
         argument comp is True (default=False).
@@ -136,56 +143,42 @@ class Placement(PyObjectBase):
             optional keyword only argument, if True (default=False),
         behave like TopoShape.rotate() (i.e. the resulting placements are interchangeable).
         """
-        ...
 
+    def rotate(self, *args, **kwargs) -> None: ...
     @constmethod
-    def multiply(self, placement: "Placement") -> "Placement":
+    def multiply(self, placement: "Placement", /) -> "Placement":
         """
-        multiply(placement) -> Base.Placement
-
         Right multiply this placement with another placement.
         Also available as `*` operator.
 
         placement : Base.Placement
             Placement by which to multiply this placement.
         """
-        ...
 
     @constmethod
-    def multVec(self, vector: Vector) -> Vector:
+    def multVec(self, vector: Vector, /) -> Vector:
         """
-        multVec(vector) -> Base.Vector
-
         Compute the transformed vector using the placement.
 
         vector : Base.Vector
             Vector to be transformed.
         """
-        ...
 
     @constmethod
-    def toMatrix(self) -> MatrixPy:
+    def toMatrix(self) -> Matrix:
         """
-        toMatrix() -> Base.Matrix
-
         Compute the matrix representation of the placement.
         """
-        ...
 
     @constmethod
     def inverse(self) -> "Placement":
         """
-        inverse() -> Base.Placement
-
         Compute the inverse placement.
         """
-        ...
 
     @constmethod
-    def pow(self, t: float, shorten: bool = True) -> "Placement":
+    def pow(self, t: float, shorten: bool = True, /) -> "Placement":
         """
-        pow(t, shorten=True) -> Base.Placement
-
         Raise this placement to real power using ScLERP interpolation.
         Also available as `**` operator.
 
@@ -195,13 +188,10 @@ class Placement(PyObjectBase):
             If True, ensures rotation quaternion is net positive to make
             the path shorter.
         """
-        ...
 
     @constmethod
-    def sclerp(self, placement2: "Placement", t: float, shorten: bool = True) -> "Placement":
+    def sclerp(self, placement2: "Placement", t: float, shorten: bool = True, /) -> "Placement":
         """
-        sclerp(placement2, t, shorten=True) -> Base.Placement
-
         Screw Linear Interpolation (ScLERP) between this placement and `placement2`.
         Interpolation is a continuous motion along a helical path parametrized by `t`
         made of equal transforms if discretized.
@@ -216,13 +206,10 @@ class Placement(PyObjectBase):
             If True, the signs are harmonized before interpolation and the interpolation
             takes the shorter path.
         """
-        ...
 
     @constmethod
-    def slerp(self, placement2: "Placement", t: float) -> "Placement":
+    def slerp(self, placement2: "Placement", t: float, /) -> "Placement":
         """
-        slerp(placement2, t) -> Base.Placement
-
         Spherical Linear Interpolation (SLERP) between this placement and `placement2`.
         This function performs independent interpolation of rotation and movement.
         Result of such interpolation might be not what application expects, thus this tool
@@ -233,27 +220,20 @@ class Placement(PyObjectBase):
         t : float
             Parameter of the path. t=0 returns this placement, t=1 returns `placement2`.
         """
-        ...
 
     @constmethod
-    def isIdentity(self, tol: float = 0.0) -> bool:
+    def isIdentity(self, tol: float = 0.0, /) -> bool:
         """
-        isIdentity([tol=0.0]) -> bool
-
         Returns True if the placement has no displacement and no rotation.
         Matrix representation is the 4D identity matrix.
         tol : float
             Tolerance used to check for identity.
             If tol is negative or zero, no tolerance is used.
         """
-        ...
 
     @constmethod
-    def isSame(self, other: "Placement", tol: float = 0.0) -> bool:
+    def isSame(self, other: "Placement", tol: float = 0.0, /) -> bool:
         """
-        isSame(Base.Placement, [tol=0.0]) -> bool
-
         Checks whether this and the given placement are the same.
         The default tolerance is set to 0.0
         """
-        ...

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 from typing import Any
 
 from Base.Metadata import export
@@ -19,6 +21,6 @@ class StepShape(PyObjectBase):
     """
 
     def read(self) -> Any:
-        """method read()
-        Read a STEP file into memory and make it accessible"""
-        ...
+        """
+        Read a STEP file into memory and make it accessible
+        """

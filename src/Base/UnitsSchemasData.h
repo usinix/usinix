@@ -21,19 +21,19 @@
  *                                                                      *
  ************************************************************************/
 
-#ifndef BASE_UNITSSCHEMASDATA_H
-#define BASE_UNITSSCHEMASDATA_H
+#pragma once
 
+#include <cmath>
+#include <format>
 #include <map>
 #include <vector>
 
-#include <QtGlobal>
-
-#include "fmt/format.h"
-#include "fmt/ranges.h"
-
 #include "UnitsConvData.h"
 #include "UnitsSchemasSpecs.h"
+
+#ifndef QT_TRANSLATE_NOOP
+# define QT_TRANSLATE_NOOP(context, sourceText) sourceText
+#endif
 
 /**
  * UnitSchemas raw data
@@ -64,6 +64,8 @@ inline const UnitsSchemaSpec s1
         { "Length",             {{ 0 , "m"    , 1e3 }}},
         { "Area",               {{ 0 , "m^2"  , 1e6 }}},
         { "Volume",             {{ 0 , "m^3"  , 1e9 }}},
+        { "MassMomentOfInertia",{{ 0 , "kg*m^2", 1e6 }}},
+        { "AreaMomentOfInertia",{{ 0 , "m^4"  , 1e12 }}},
         { "Power",              {{ 0 , "W"    , 1e6 }}},
         { "ElectricPotential",  {{ 0 , "V"    , 1e6 }}},
         { "HeatFlux",           {{ 0 , "W/m^2", 1.0 }}},
@@ -79,6 +81,8 @@ inline const UnitsSchemaSpec s2
         { "Area",         {{ 0 , "in^2"    , in * in           }}},
         { "Volume",       {{ 0 , "in^3"    , in * in * in      }}},
         { "Mass",         {{ 0 , "lb"      , lb                }}},
+        { "MassMomentOfInertia", {{ 0 , "lb*in^2", lb * in * in }}},
+        { "AreaMomentOfInertia", {{ 0 , "in^4", in * in * in * in }}},
         { "Pressure",     {{ 0 , "psi"     , psi               }}},
         { "Stiffness",    {{ 0 , "lbf/in"  , lbf / in * 1000   }}},
         { "Velocity",     {{ 0 , "in/min"  , in / 60           }}},
@@ -113,6 +117,12 @@ inline const UnitsSchemaSpec s3
         { "Angle", {
             { 0               , "°"          , 1.0             }}
         },
+        { "ElectricCurrent", {
+            { 1e-6            , "nA"         , 1e-9            },
+            { 1e-3            , "\xC2\xB5""A", 1e-6            },
+            { 1               , "mA"         , 1e-3            },
+            { 0               , "A"          , 1.0             }}
+        },
         { "Mass", {
             { 1e-6            , "\xC2\xB5g"  , 1e-9            },
             { 1e-3            , "mg"         , 1e-6            },
@@ -120,10 +130,27 @@ inline const UnitsSchemaSpec s3
             { 1e3             , "kg"         , 1.0             },
             { 0               , "t"          , 1e3             }}
         },
+        { "MassMomentOfInertia", {
+            { 0               , "kg*mm^2"    , 1.0             }}
+        },
+        { "AreaMomentOfInertia", {
+            { 0               , "mm^4"       , 1.0             }}
+        },
         { "Density", {
             { 1e-4            , "kg/m^3"     , 1e-9            },
             { 1.0             , "kg/cm^3"    , 1e-3            },
             { 0               , "kg/mm^3"    , 1.0             }}
+        },
+        { "Concentration", {
+            { 1e-9            , "\xC2\xB5mol/l", 1e-12         },
+            { 1e-6            , "mmol/l"     , 1e-9            },
+            { 0               , "mol/l"      , 1e-6            }}
+        },
+        { "AmountOfSubstance", {
+            { 1e-6            , "nmol"       , 1e-9            },
+            { 1e-3            , "\xC2\xB5mol", 1e-6            },
+            { 1               , "mmol"       , 1e-3            },
+            { 0               , "mol"        , 1.0             }}
         },
         { "ThermalConductivity", {
             { 1e6             , "W/m/K"      , 1e3             },
@@ -176,6 +203,8 @@ inline const UnitsSchemaSpec s3
             { 0               , "MN"         , 1e9             }}
         },
         { "Power", {
+            { 1               , "nW"         , 1e-3            },
+            { 1e3             , "\xC2\xB5W"  , 1               },
             { 1e6             , "mW"         , 1e3             },
             { 1e9             , "W"          , 1e6             },
             { 0               , "kW"         , 1e9             }}
@@ -224,7 +253,7 @@ inline const UnitsSchemaSpec s3
             { 0               , "A/mm^2"     , 1               }}
         },
         { "MagneticFluxDensity", {
-            { 1e-3            , "G"          , 1e-4            },
+            { 1.0             , "mT"         , 1e-3            },
             { 0               , "T"          , 1.0             }}
         },
         { "MagneticFieldStrength", {
@@ -353,6 +382,14 @@ inline const UnitsSchemaSpec s4
             { 1e3             , "kg"         , 1.0             },
             { 0               , "t"          , 1e3             }}
         },
+        { "MassMomentOfInertia", {
+            { 0               , "kg*m^2"     , 1e6             }}
+        },
+        { "AreaMomentOfInertia", {
+            { 1e4             , "mm^4"       , 1.0             },
+            { 1e10            , "cm^4"       , 1e4             },
+            { 0               , "m^4"        , 1e12            }}
+        },
         { "Density", {
             { 0.0001          , "kg/m^3"     , 0.000000001     },
             { 1.0             , "kg/cm^3"    , 0.001           },
@@ -416,6 +453,9 @@ inline const UnitsSchemaSpec s4
             { 1e9             , "W"          , 1e6             },
             { 0               , "kW"         , 1e9             }}
         },
+        { "Moment", {
+            { 0               , "Nm"         , 1e6             }}
+        },
         { "ElectricPotential", {
             { 1e6             , "mV"         , 1e3             },
             { 1e9             , "V"          , 1e6             },
@@ -436,7 +476,7 @@ inline const UnitsSchemaSpec s4
             { 0               , "A/mm^2"     , 1.0             }}
         },
         { "MagneticFluxDensity", {
-            { 1e-3            , "G"          , 1e-4            },
+            { 1.0             , "mT"         , 1e-3            },
             { 0               , "T"          , 1.0             }}
         },
         { "MagneticFieldStrength", {
@@ -562,6 +602,12 @@ inline const UnitsSchemaSpec s5
         { "Volume", {
             { 0              , "m^3"         , 1e9              }}
         },
+        { "MassMomentOfInertia", {
+            { 0              , "kg*cm^2"     , 1e2              }}
+        },
+        { "AreaMomentOfInertia", {
+            { 0              , "cm^4"        , 1e4              }}
+        },
         { "Power", {
             { 0              , "W"           , 1e6              }}
         },
@@ -581,10 +627,150 @@ inline const UnitsSchemaSpec s6
 { 8, "FEM", "mm", false , false , QT_TRANSLATE_NOOP("UnitsApi", "FEM (mm, N, s)"), false,
     {
         { "Length", {
-            { 0             , "mm"           , 1.0               }}
+            { 0             , "mm"           , 1.0              }}
+        },
+        { "Area", {
+            { 0             , "mm^2"         , 1.0              }}
+        },
+        { "Volume", {
+            { 0             , "mm^3"         , 1.0              }}
         },
         { "Mass",   {
-            { 0             , "t"            , 1e3               }}
+            { 0             , "t"            , 1e3              }}
+        },
+        { "Inertia", {
+            { 0             , "t*mm^2"       , 1e3              }}
+        },
+        { "Density", {
+            { 0             , "kg/m^3"       , 1e-9             }}
+        },
+        { "Acceleration", {
+            { 0             , "mm/s^2"       , 1.0              }}
+        },
+        { "Pressure", {
+            { 10            , "kPa"          , 1.0              },
+            { 0             , "MPa"          , 1e3              }}
+        },
+        { "Stress", {
+            { 10            , "kPa"          , 1.0              },
+            { 0             , "MPa"          , 1e3              }}
+        },
+        { "Stiffness", {
+            { 0             , "N/mm"         , 1e3              }}
+        },
+        { "StiffnessDensity", {
+            { 0             , "MPa/mm"       , 1e3              }}
+        },
+        { "ThermalConductivity", {
+            { 0             , "mW/mm/K"      , 1e3              }}
+        },
+        { "ThermalExpansionCoefficient", {
+            { 0             , "\xC2\xB5m/m/K", 1e-6             }}
+        },
+        { "VolumetricThermalExpansionCoefficient", {
+            { 0             , "mm^3/m^3/K"   , 1e-9             }}
+        },
+        { "SpecificHeat", {
+            { 0             , "mJ/t/K"       , 1.0              }}
+        },
+        { "ThermalTransferCoefficient", {
+            { 0             , "mW/mm^2/K"    , 1e3              }}
+        },
+        { "Force", {
+            { 0             , "N"            , 1e3              }}
+        },
+        { "Power", {
+            { 0             , "mW"           , 1e3              }}
+        },
+        { "ElectricPotential", {
+            { 0             , "mV"           , 1e3              }}
+        },
+        { "ElectricCharge", {
+            { 0             , "C"            , 1.0              }}
+        },
+        { "SurfaceChargeDensity", {
+            { 0             , "C/mm^2"       , 1.0              }}
+        },
+        { "VolumeChargeDensity", {
+            { 0             , "C/mm^3"       , 1.0              }}
+        },
+        { "CurrentDensity", {
+            { 0             , "A/mm^2"       , 1.0              }}
+        },
+        { "MagneticFluxDensity", {
+            { 0             , "mT"           , 1e-3             }}
+        },
+        { "MagneticFieldStrength", {
+            { 0             , "A/mm"         , 1.0              }}
+        },
+        { "MagneticFlux", {
+            { 0             , "mJ/A"         , 1e3              }}
+        },
+        { "Magnetization", {
+            { 0             , "A/mm"         , 1.0              }}
+        },
+        { "ElectromagneticPotential", {
+            { 0             , "mJ/A/mm"      , 1e3              }}
+        },
+        { "ElectricalConductance", {
+            { 0             , "kS"           , 1e-3             }}
+        },
+        { "ElectricalResistance", {
+            { 0             , "Ohm"          , 1e6              }}
+        },
+        { "ElectricalConductivity", {
+            { 0             , "kS/mm"        , 1e-3             }}
+        },
+        { "ElectricalCapacitance", {
+            { 0             , "C/mV"         , 1e-3             }}
+        },
+        { "ElectricalInductance", {
+            { 0             , "mH"           , 1e3              }}
+        },
+        { "VacuumPermittivity", {
+            { 0             , "C/mV/mm"      , 1e-3             }}
+        },
+        { "Work", {
+            { 0             , "mJ"           , 1e3              }}
+        },
+        { "Moment", {
+            { 0             , "Nmm"          , 1e3              }}
+        },
+        { "SpecificEnergy", {
+            { 0             , "mJ/t"         , 1.0              }}
+        },
+        { "HeatFlux", {
+            { 0             , "mW/mm^2"      , 1e3              }}
+        },
+        { "Frequency", {
+            { 0             , "Hz"           , 1.0              }}
+        },
+        { "Velocity", {
+            { 0             , "mm/s"         , 1.0              }}
+        },
+        { "DynamicViscosity", {
+            { 0             , "MPa*s"        , 1e3              }}
+        },
+        { "KinematicViscosity", {
+            { 0             , "mm^2/s"       , 1.0              }}
+        },
+        { "VolumeFlowRate", {
+            { 0             , "mm^3/s"       , 1.0              }}
+        },
+        { "DissipationRate", {
+            { 0             , "mW/t"         , 1.0              }}
+        },
+        { "InverseLength", {
+            { 0             , "1/mm"         , 1.0              }}
+        },
+        { "InverseArea", {
+            { 0             , "1/mm^2"       , 1.0              }}
+        },
+        { "InverseVolume", {
+            { 0             , "1/mm^3"       , 1.0              }}
+        },
+        { "Angle", {
+            { 0             , "°"            , 1.0              }}
         }
     }
 };
@@ -607,11 +793,20 @@ inline const UnitsSchemaSpec s7
         { "Area", {
             { 0               , "in^2"     , in * in           }}
         },
+        { "Density", {
+            { 0               , "lb/in^3"  , lb / (in * in * in)}}
+        },
         { "Volume", {
             { 0               , "in^3"     , in * in * in      }}
         },
         { "Mass", {
             { 0               , "lb"       , lb                }}
+        },
+        { "MassMomentOfInertia", {
+            { 0               , "lb*in^2"  , lb * in * in      }}
+        },
+        { "AreaMomentOfInertia", {
+            { 0               , "in^4"     , in * in * in * in }}
         },
         { "Pressure", {
             { 1000 * psi      , "psi"      , psi               },
@@ -634,6 +829,8 @@ inline const UnitsSchemaSpec s8
         { "Angle"    , {{ 0   , "°"               , 1.0            }}},
         { "Area"     , {{ 0   , "sqft"            , ft * ft        }}},
         { "Volume"   , {{ 0   , "cft"             , ft * ft * ft   }}},
+        { "Density"  , {{ 0   , "lb/ft^3"         , lb / (ft * ft * ft) }}},
+        { "Pressure" , {{ 0   , "psi"             , psi            }}},
         { "Velocity" , {{ 0   , "in/min"          , in / 60        }}}
     }
 };
@@ -645,6 +842,9 @@ inline const UnitsSchemaSpec s9
         { "Area"     , {{ 0   , "ft^2"  , ft * ft                  }}},
         { "Volume"   , {{ 0   , "ft^3"  , ft * ft * ft             }}},
         { "Mass"     , {{ 0   , "lb"    , lb                       }}},
+        { "MassMomentOfInertia"  , {{ 0 , "lb*ft^2", lb * ft * ft }}},
+        { "AreaMomentOfInertia"  , {{ 0 , "ft^4", ft * ft * ft * ft }}},
+        { "Density"  , {{ 0   , "lb/ft^3", lb / (ft * ft * ft)     }}},
         { "Pressure" , {{ 0   , "psi"   , psi                      }}},
         { "Stiffness", {{ 0   , "lbf/in", lbf / in * 1000          }}},
         { "Velocity" , {{ 0   , "mph"   , mi / 3600                }}},
@@ -702,21 +902,21 @@ inline std::string toFractional(const double value, std::size_t denominator)
     }
 
     if (feet > 0) {
-        result += fmt::format("{}'", feet);
+        result += std::format("{}'", feet);
         addSpace = true;
     }
 
     if (inches > 0) {
-        result += fmt::format("{}{}\"", addSpace ? " " : "", inches);
+        result += std::format("{}{}\"", addSpace ? " " : "", inches);
         addSpace = false;
     }
 
     if (numerator > 0) {
         if (inches > 0) {
-            result += fmt::format(" {} ", value < 0 ? "-" : "+");
+            result += std::format(" {} ", value < 0 ? "-" : "+");
             addSpace = false;
         }
-        result += fmt::format("{}{}/{}\"", addSpace ? " " : "", numerator, denominator);
+        result += std::format("{}{}/{}\"", addSpace ? " " : "", numerator, denominator);
     }
 
     return result;
@@ -735,14 +935,14 @@ inline std::string toDms(const double value)
     };
 
     auto [degrees, totalMinutes] = calc(value);
-    std::string out = fmt::format("{}°", degrees);
+    std::string out = std::format("{}°", degrees);
 
     if (totalMinutes > 0) {
         auto [minutes, totalSeconds] = calc(totalMinutes);
-        out += fmt::format("{}′", minutes);
+        out += std::format("{}′", minutes);
 
         if (totalSeconds > 0) {
-            out += fmt::format("{}″", std::round(totalSeconds));
+            out += std::format("{}″", std::round(totalSeconds));
         }
     }
 
@@ -795,4 +995,3 @@ inline const UnitsSchemasDataPack unitSchemasDataPack {schemaSpecs, defDecimals,
 
 
 }  // namespace Base::UnitsSchemasData
-#endif  // BASE_UNITSSCHEMASDATA_H

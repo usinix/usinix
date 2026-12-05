@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2011 Juergen Riegel <FreeCAD@juergen-riegel.net>        *
  *                                                                         *
@@ -27,6 +29,8 @@
 #include <App/FeaturePythonPyImp.h>
 #include <Mod/Part/App/modelRefine.h>
 #include <Mod/Part/App/TopoShapeOpCode.h>
+#include <GProp_GProps.hxx>
+#include <BRepGProp.hxx>
 
 #include "FeatureAddSub.h"
 #include "FeaturePy.h"
@@ -46,16 +50,68 @@ PROPERTY_SOURCE(PartDesign::FeatureAddSub, PartDesign::FeatureRefine)
 FeatureAddSub::FeatureAddSub()
 {
     ADD_PROPERTY(AddSubShape, (TopoDS_Shape()));
+    ADD_PROPERTY_TYPE(Operation, (false), "Part Design", App::Prop_None, "Boolean operation to compute");
+    Operation.setEnums({"Union", "Subtraction", "Common"});
 }
 
-void FeatureAddSub::onChanged(const App::Property* property)
-{
-    Feature::onChanged(property);
-}
 
 FeatureAddSub::Type FeatureAddSub::getAddSubType()
 {
     return addSubType;
+}
+
+FeatureAddSub::BooleanOperation FeatureAddSub::getBooleanOperation()
+{
+    return booleanOperation;
+}
+
+void FeatureAddSub::defineAdditive()
+{
+    addSubType = FeatureAddSub::Type::Additive;
+    Operation.setStatus(App::Property::Status::Hidden, true);
+    Operation.setEnums({"Union"});
+    Operation.setValue("Union");
+}
+
+void FeatureAddSub::defineSubtractive()
+{
+    addSubType = FeatureAddSub::Type::Subtractive;
+    Operation.setStatus(App::Property::Status::Hidden, false);
+    Operation.setEnums({"Subtraction", "Common"});
+    Operation.setValue("Subtraction");
+}
+
+const char* FeatureAddSub::getBooleanMaker() const
+{
+    switch (booleanOperation) {
+        case BooleanOperation::Subtraction:
+            return Part::OpCodes::Cut;
+        case BooleanOperation::Common:
+            return Part::OpCodes::Common;
+        default:
+            return Part::OpCodes::Fuse;
+    }
+}
+
+void FeatureAddSub::onChanged(const App::Property* property)
+{
+    if (property == &Operation) {
+        const char* strOp = Operation.getValueAsString();
+        if (strcmp(strOp, "Subtraction") == 0) {
+            booleanOperation = BooleanOperation::Subtraction;
+            addSubType = Type::Subtractive;
+        }
+        else if (strcmp(strOp, "Common") == 0) {
+            booleanOperation = BooleanOperation::Common;
+            addSubType = Type::Subtractive;
+        }
+        else {
+            booleanOperation = BooleanOperation::Union;
+            addSubType = Type::Additive;
+        }
+    }
+
+    Feature::onChanged(property);
 }
 
 short FeatureAddSub::mustExecute() const
@@ -68,10 +124,10 @@ short FeatureAddSub::mustExecute() const
 
 void FeatureAddSub::getAddSubShape(Part::TopoShape& addShape, Part::TopoShape& subShape)
 {
-    if (addSubType == Additive) {
+    if (addSubType == Type::Additive) {
         addShape = AddSubShape.getShape();
     }
-    else if (addSubType == Subtractive) {
+    else {
         subShape = AddSubShape.getShape();
     }
 }
@@ -81,32 +137,53 @@ void FeatureAddSub::updatePreviewShape()
     const auto notifyWarning = [](const QString& message) {
         Base::Console().translatedUserWarning(
             "Preview",
-            tr("Failure while computing removed volume preview: %1").arg(message).toUtf8()
+            "{}",
+            tr("Failure while computing removed volume preview: %1").arg(message).toStdString()
         );
     };
 
     // for subtractive shapes we want to also showcase removed volume, not only the tool
-    if (addSubType == Subtractive) {
+    if (getBooleanMaker() != Part::OpCodes::Fuse) {
         TopoShape base = getBaseTopoShape(true).moved(getLocation().Inverted());
+        const TopoShape& tool = AddSubShape.getShape();
 
-        if (const TopoShape& addSubShape = AddSubShape.getShape(); !addSubShape.isEmpty()) {
+        if (!tool.isEmpty()) {
             try {
-                base.makeElementBoolean(Part::OpCodes::Common, {base, addSubShape});
+                TopoShape common;
+                common.makeElementBoolean(
+                    Part::OpCodes::Common,
+                    {base, tool},
+                    "Preview",
+                    Precision::Confusion()
+                );
+
+                // Use the boolean intersection, not the tool: compound tools may overlap.
+                GProp_GProps propsCommon;
+                BRepGProp::VolumeProperties(common.getShape(), propsCommon);
+
+                // Subtraction removes the intersection; Common keeps it instead.
+                double removed = propsCommon.Mass();
+                if (getBooleanOperation() == BooleanOperation::Common) {
+                    GProp_GProps propsBase;
+                    BRepGProp::VolumeProperties(base.getShape(), propsBase);
+                    removed = propsBase.Mass() - removed;
+                }
+
+                if (removed <= Precision::Confusion()) {
+                    notifyWarning(
+                        tr("Resulting shape is empty. That may indicate that no material will be "
+                           "removed or a problem with the model.")
+                    );
+                }
+                PreviewShape.setValue(common);
+                return;
             }
             catch (Standard_Failure& e) {
                 notifyWarning(QString::fromUtf8(e.GetMessageString()));
             }
             catch (Base::Exception& e) {
-                notifyWarning(QString::fromStdString(e.getMessage()));
+                notifyWarning(QString::fromStdString(e.what()));
             }
-
-            if (base.isEmpty()) {
-                notifyWarning(
-                    tr("Resulting shape is empty. That may indicate that no material will be "
-                       "removed or a problem with the model.")
-                );
-            }
-
             PreviewShape.setValue(base);
             return;
         }
@@ -149,7 +226,7 @@ PROPERTY_SOURCE(PartDesign::FeatureAdditivePython, PartDesign::FeatureAddSubPyth
 
 FeatureAdditivePython::FeatureAdditivePython()
 {
-    addSubType = Additive;
+    defineAdditive();
 }
 
 FeatureAdditivePython::~FeatureAdditivePython() = default;
@@ -159,7 +236,7 @@ PROPERTY_SOURCE(PartDesign::FeatureSubtractivePython, PartDesign::FeatureAddSubP
 
 FeatureSubtractivePython::FeatureSubtractivePython()
 {
-    addSubType = Subtractive;
+    defineSubtractive();
 }
 
 FeatureSubtractivePython::~FeatureSubtractivePython() = default;

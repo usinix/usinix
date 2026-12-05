@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 from Base.Metadata import export
 from Part.App.Part2DObject import Part2DObject
 
@@ -12,5 +14,3 @@ class SketchObjectSF(Part2DObject):
     Author: Juergen Riegel (FreeCAD@juergen-riegel.net)
     Licence: LGPL
     """
-
-    ...

@@ -21,11 +21,16 @@
  ***************************************************************************/
 
 #include <FCConfig.h>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <App/Application.h>
 
 #include "GuiNativeEventLinux.h"
 
 #include "GuiApplicationNativeEventAware.h"
 #include <Base/Console.h>
+#include <Base/Parameter.h>
 #include <QMainWindow>
 
 #include <QSocketNotifier>
@@ -34,6 +39,54 @@
 #include <sys/socket.h>
 
 #include <spnav.h>
+
+// Cached per-axis deadzone values, auto-updated via Observer when user.cfg changes.
+class Gui::DeadzoneCache: public ParameterGrp::ObserverType
+{
+public:
+    static constexpr std::array<const char*, 6> keys = {
+        "PanLRDeadzone",
+        "PanUDDeadzone",
+        "ZoomDeadzone",
+        "TiltDeadzone",
+        "RollDeadzone",
+        "SpinDeadzone",
+    };
+
+    std::array<int, 6> values {};
+
+    explicit DeadzoneCache(ParameterGrp::handle hGrp)
+        : hGrp(std::move(hGrp))
+    {
+        loadAll();
+        this->hGrp->Attach(this);
+    }
+
+    ~DeadzoneCache() override
+    {
+        hGrp->Detach(this);
+    }
+
+    void OnChange(ParameterGrp::SubjectType& /*rCaller*/, ParameterGrp::MessageType reason) override
+    {
+        for (size_t i = 0; i < keys.size(); i++) {
+            if (std::strcmp(reason, keys[i]) == 0) {
+                values[i] = static_cast<int>(hGrp->GetInt(keys[i], 0));
+                return;
+            }
+        }
+    }
+
+private:
+    void loadAll()
+    {
+        for (size_t i = 0; i < keys.size(); i++) {
+            values[i] = static_cast<int>(hGrp->GetInt(keys[i], 0));
+        }
+    }
+
+    ParameterGrp::handle hGrp;
+};
 
 Gui::GuiNativeEvent::GuiNativeEvent(Gui::GUIApplicationNativeEventAware* app)
     : GuiAbstractNativeEvent(app)
@@ -60,9 +113,13 @@ void Gui::GuiNativeEvent::initSpaceball(QMainWindow* window)
         );
     }
     else {
+        spnav_client_name("FreeCAD");
         Base::Console().log("Connected to spacenav daemon\n");
         spnavNotifier = new QSocketNotifier(spnav_fd(), QSocketNotifier::Read, this);
         connect(spnavNotifier, SIGNAL(activated(int)), this, SLOT(pollSpacenav()));
+        dzCache = std::make_unique<DeadzoneCache>(
+            App::GetApplication().GetParameterGroupByPath("User parameter:BaseApp/Spaceball/Motion")
+        );
         mainApp->setSpaceballPresent(true);
     }
 }
@@ -70,6 +127,7 @@ void Gui::GuiNativeEvent::initSpaceball(QMainWindow* window)
 void Gui::GuiNativeEvent::pollSpacenav()
 {
     spnav_event ev;
+    bool hasMotion = false;
     bool gotEvent = false;
 
     while (spnav_poll_event(&ev)) {
@@ -82,7 +140,7 @@ void Gui::GuiNativeEvent::pollSpacenav()
                 motionDataArray[3] = -ev.motion.rx;
                 motionDataArray[4] = -ev.motion.rz;
                 motionDataArray[5] = -ev.motion.ry;
-                mainApp->postMotionEvent(motionDataArray);
+                hasMotion = true;
                 break;
             }
             case SPNAV_EVENT_BUTTON: {
@@ -90,6 +148,19 @@ void Gui::GuiNativeEvent::pollSpacenav()
                 break;
             }
         }
+    }
+    if (hasMotion) {
+        // Per-axis deadzone: zero out axes below their individual threshold.
+        // Values cached and auto-updated via Observer when user.cfg changes.
+        if (dzCache) {
+            for (size_t i = 0; i < dzCache->values.size(); i++) {
+                int dz = dzCache->values[i];
+                if (dz > 0 && std::abs(motionDataArray[i]) < dz) {
+                    motionDataArray[i] = 0;
+                }
+            }
+        }
+        mainApp->postMotionEvent(motionDataArray);
     }
 
     if (!gotEvent) {

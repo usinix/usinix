@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2012 Jan Rheinländer                                    *
  *                                   <jrheinlaender@users.sourceforge.net> *
@@ -21,29 +23,30 @@
  *                                                                         *
  ***************************************************************************/
 
+#include <string_view>
 
 #include <QAction>
-#include <QApplication>
-#include <QKeyEvent>
 #include <QListWidgetItem>
-#include <QTimer>
-
 
 #include <App/Application.h>
 #include <App/Document.h>
 #include <App/DocumentObject.h>
-#include <Gui/BitmapFactory.h>
+#include <App/Transactions.h>
 #include <Gui/Command.h>
 #include <Gui/Selection/Selection.h>
 #include <Gui/Tools.h>
-#include <Gui/WaitCursor.h>
 #include <Mod/PartDesign/App/Body.h>
 #include <Mod/PartDesign/Gui/ReferenceSelection.h>
 
 #include "TaskDressUpParameters.h"
 
+#include "TopExp_Explorer.hxx"
+#include "TopTools_IndexedDataMapOfShapeListOfShape.hxx"
+#include "TopTools_IndexedMapOfShape.hxx"
 
 FC_LOG_LEVEL_INIT("PartDesign", true, true)
+
+using namespace std::literals::string_view_literals;
 
 using namespace PartDesignGui;
 using namespace Gui;
@@ -55,6 +58,8 @@ TaskDressUpParameters::TaskDressUpParameters(
     ViewProviderDressUp* DressUpView,
     bool selectEdges,
     bool selectFaces,
+    bool selectSolids,
+    bool solidNoSubShapes,
     QWidget* parent
 )
     : TaskFeatureParameters(DressUpView, parent, DressUpView->featureIcon(), DressUpView->menuName)
@@ -63,10 +68,12 @@ TaskDressUpParameters::TaskDressUpParameters(
     , addAllEdgesAction(nullptr)
     , allowFaces(selectFaces)
     , allowEdges(selectEdges)
+    , allowSolids(selectSolids)
+    , solidNoSubShapes(solidNoSubShapes)
     , DressUpView(DressUpView)
 {
     // remember initial transaction ID
-    App::GetApplication().getActiveTransaction(&transactionID);
+    transactionID = DressUpView->getObject()->getDocument()->getBookedTransactionID();
 
     selectionMode = none;
 }
@@ -83,48 +90,334 @@ void TaskDressUpParameters::setupTransaction()
         return;
     }
 
-    int tid = 0;
-    App::GetApplication().getActiveTransaction(&tid);
-    if (tid && tid == transactionID) {
+    int tid = DressUpView->getObject()->getDocument()->getBookedTransactionID();
+    if (tid != App::NullTransaction && tid == transactionID) {
         return;
     }
 
     // open a transaction if none is active
+    // where is this transaction committed - theo-vt?
     std::string n("Edit ");
     n += DressUpView->getObject()->Label.getValue();
-    transactionID = App::GetApplication().setActiveTransaction(n.c_str());
+    transactionID = DressUpView->getObject()->getDocument()->openTransaction(n.c_str());
 }
 
-void TaskDressUpParameters::referenceSelected(const Gui::SelectionChanges& msg, QListWidget* widget)
+void TaskDressUpParameters::referenceSelected(const SelectionChanges& msg, QListWidget* widget)
 {
-    if (strcmp(msg.pDocName, DressUpView->getObject()->getDocument()->getName()) != 0) {
+    if (std::strcmp(msg.pDocName, DressUpView->getObject()->getDocument()->getName()) != 0) {
         return;
     }
 
-    Gui::Selection().clearSelection();
+    Selection().clearSelection();
 
     PartDesign::DressUp* pcDressUp = DressUpView->getObject<PartDesign::DressUp>();
+
     App::DocumentObject* base = this->getBase();
 
-    // TODO: Must we make a copy here instead of assigning to const char* ?
-    const char* fname = base->getNameInDocument();
-    if (strcmp(msg.pObjectName, fname) != 0) {
+    if (std::strcmp(msg.pObjectName, base->getNameInDocument()) != 0) {
         return;
     }
 
-    const std::string subName(msg.pSubName);
+    const std::string_view subName {msg.pSubName};
     std::vector<std::string> refs = pcDressUp->Base.getSubValues();
 
+    const bool convertFaceToSolid = subName.starts_with("Face") && !allowFaces && allowSolids;
+    const bool convertEdgeToSolid = subName.starts_with("Edge") && !allowEdges && allowSolids;
+
+    if (convertFaceToSolid || convertEdgeToSolid) {
+        const auto* feature = dynamic_cast<const Part::Feature*>(base);
+
+        if (feature) {
+            const Part::TopoShape& topoShape = feature->Shape.getShape();
+            const TopoDS_Shape& shape = topoShape.getShape();
+
+            // TopoDS_Shape -> SolidN name.
+            TopTools_IndexedMapOfShape solids;
+            TopExp::MapShapes(shape, TopAbs_SOLID, solids);
+
+            // Face/Edge -> Containing solid
+            TopTools_IndexedDataMapOfShapeListOfShape ancestors;
+
+            const TopAbs_ShapeEnum subShapeType = convertFaceToSolid ? TopAbs_FACE : TopAbs_EDGE;
+
+            TopExp::MapShapesAndAncestors(shape, subShapeType, TopAbs_SOLID, ancestors);
+
+            const TopoDS_Shape selected = topoShape.getSubShape(msg.pSubName, true);
+
+            if (!selected.IsNull() && ancestors.Contains(selected)) {
+                const auto& solidAncestors = ancestors.FindFromKey(selected);
+
+                if (!solidAncestors.IsEmpty()) {
+                    const int solidIndex = solids.FindIndex(solidAncestors.First());
+
+                    if (solidIndex > 0) {
+                        const std::string solidName = "Solid" + std::to_string(solidIndex);
+
+                        const auto solidIt = std::ranges::find(refs, solidName);
+
+                        if (solidIt != refs.end()) {
+                            // toggle solid off
+                            refs.erase(solidIt);
+
+                            removeItemFromListWidget(widget, solidName.c_str());
+                        }
+                        else {
+                            if (solidNoSubShapes) {
+                                // replace faces/edges of the same solid if needed
+                                TopTools_IndexedMapOfShape faces;
+                                TopTools_IndexedMapOfShape edges;
+
+                                TopExp::MapShapes(shape, TopAbs_FACE, faces);
+                                TopExp::MapShapes(shape, TopAbs_EDGE, edges);
+
+                                const TopoDS_Shape& solid = solids(solidIndex);
+
+                                for (TopExp_Explorer exp(solid, TopAbs_FACE); exp.More(); exp.Next()) {
+                                    const int faceIndex = faces.FindIndex(exp.Current());
+
+                                    if (faceIndex > 0) {
+                                        const std::string faceName = "Face"
+                                            + std::to_string(faceIndex);
+
+                                        if (const auto it = std::ranges::find(refs, faceName);
+                                            it != refs.end()) {
+
+                                            refs.erase(it);
+
+                                            removeItemFromListWidget(widget, faceName.c_str());
+                                        }
+                                    }
+                                }
+
+                                for (TopExp_Explorer exp(solid, TopAbs_EDGE); exp.More(); exp.Next()) {
+                                    const int edgeIndex = edges.FindIndex(exp.Current());
+
+                                    if (edgeIndex > 0) {
+                                        const std::string edgeName = "Edge"
+                                            + std::to_string(edgeIndex);
+
+                                        if (const auto it = std::ranges::find(refs, edgeName);
+                                            it != refs.end()) {
+
+                                            refs.erase(it);
+
+                                            removeItemFromListWidget(widget, edgeName.c_str());
+                                        }
+                                    }
+                                }
+                            }
+
+                            refs.push_back(solidName);
+
+                            widget->addItem(QString::fromStdString(solidName));
+                        }
+
+                        updateFeature(pcDressUp, refs);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    // normal face/edge selection
     if (const auto f = std::ranges::find(refs, subName); f != refs.end()) {
-        refs.erase(f);  // it's in the list. Remove it
+        refs.erase(f);
         removeItemFromListWidget(widget, msg.pSubName);
     }
     else {
-        refs.push_back(subName);  // not yet in the list so we add it
+        refs.emplace_back(subName);
         widget->addItem(QString::fromStdString(msg.pSubName));
     }
 
     updateFeature(pcDressUp, refs);
+}
+
+void TaskDressUpParameters::convertSelectionToSolids(
+    QListWidget* widget,
+    const bool edgesEnabled,
+    const bool facesEnabled
+)
+{
+    PartDesign::DressUp* pcDressUp = DressUpView->getObject<PartDesign::DressUp>();
+    std::vector<std::string> refs = pcDressUp->Base.getSubValues();
+    convertSelectionToSolids(refs, edgesEnabled, facesEnabled);
+    updateFeature(pcDressUp, refs);
+
+    if (widget) {
+        QSignalBlocker block(widget);
+        widget->clear();
+        for (const auto& name : refs) {
+            widget->addItem(QString::fromStdString(name));
+        }
+    }
+}
+
+void TaskDressUpParameters::convertSelectionToSolids(
+    std::vector<std::string>& refs,
+    const bool edgesEnabled,
+    const bool facesEnabled
+) const
+{
+    const auto* feature = dynamic_cast<const Part::Feature*>(this->getBase());
+
+    if (!feature) {
+        return;
+    }
+
+    const Part::TopoShape& topoShape = feature->Shape.getShape();
+    const TopoDS_Shape& shape = topoShape.getShape();
+
+    TopTools_IndexedMapOfShape solids;
+    TopExp::MapShapes(shape, TopAbs_SOLID, solids);
+
+    TopTools_IndexedDataMapOfShapeListOfShape edgeToSolids;
+    TopTools_IndexedDataMapOfShapeListOfShape faceToSolids;
+
+    if (edgesEnabled) {
+        TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_SOLID, edgeToSolids);
+    }
+    if (facesEnabled) {
+        TopExp::MapShapesAndAncestors(shape, TopAbs_FACE, TopAbs_SOLID, faceToSolids);
+    }
+
+    std::vector<std::string> convertedRefs;
+    convertedRefs.reserve(refs.size());
+
+    for (const std::string& ref : refs) {
+        const std::string_view refView {ref};
+
+        const bool isEdge = edgesEnabled && refView.starts_with("Edge"sv);
+        const bool isFace = facesEnabled && refView.starts_with("Face"sv);
+
+        if (!isEdge && !isFace) {
+            convertedRefs.push_back(ref);
+            continue;
+        }
+
+        const TopoDS_Shape selected = topoShape.getSubShape(ref.c_str(), true);
+
+        if (selected.IsNull()) {
+            convertedRefs.push_back(ref);
+            continue;
+        }
+
+        const auto& ancestors = isEdge ? edgeToSolids : faceToSolids;
+
+        if (!ancestors.Contains(selected)) {
+            convertedRefs.push_back(ref);
+            continue;
+        }
+
+        for (const TopoDS_Shape& solid : ancestors.FindFromKey(selected)) {
+            const int solidIndex = solids.FindIndex(solid);
+
+            if (solidIndex > 0) {
+                const std::string solidName = "Solid" + std::to_string(solidIndex);
+
+                if (std::ranges::find(convertedRefs, solidName) == convertedRefs.end()) {
+                    convertedRefs.push_back(solidName);
+                }
+            }
+        }
+    }
+
+    refs = std::move(convertedRefs);
+}
+
+void TaskDressUpParameters::convertSelectionToElements(
+    QListWidget* widget,
+    const bool edgesEnabled,
+    const bool facesEnabled
+)
+{
+    PartDesign::DressUp* pcDressUp = DressUpView->getObject<PartDesign::DressUp>();
+    std::vector<std::string> refs = pcDressUp->Base.getSubValues();
+    convertSelectionToElements(refs, edgesEnabled, facesEnabled);
+    updateFeature(pcDressUp, refs);
+
+    if (widget) {
+        QSignalBlocker block(widget);
+        widget->clear();
+        for (const auto& name : refs) {
+            widget->addItem(QString::fromStdString(name));
+        }
+    }
+}
+
+void TaskDressUpParameters::convertSelectionToElements(
+    std::vector<std::string>& refs,
+    const bool edgesEnabled,
+    const bool facesEnabled
+) const
+{
+    const auto* feature = dynamic_cast<const Part::Feature*>(this->getBase());
+
+    if (!feature) {
+        return;
+    }
+
+    const Part::TopoShape& topoShape = feature->Shape.getShape();
+    const TopoDS_Shape& shape = topoShape.getShape();
+
+    TopTools_IndexedMapOfShape faces;
+    TopTools_IndexedMapOfShape edges;
+
+    if (facesEnabled) {
+        TopExp::MapShapes(shape, TopAbs_FACE, faces);
+    }
+    if (edgesEnabled) {
+        TopExp::MapShapes(shape, TopAbs_EDGE, edges);
+    }
+
+    std::vector<std::string> convertedRefs;
+    convertedRefs.reserve(refs.size());
+
+    for (const std::string& ref : refs) {
+        const std::string_view refView {ref};
+
+        if (!refView.starts_with("Solid"sv)) {
+            convertedRefs.push_back(ref);
+            continue;
+        }
+
+        const TopoDS_Shape solid = topoShape.getSubShape(ref.c_str(), true);
+
+        if (solid.IsNull()) {
+            convertedRefs.push_back(ref);
+            continue;
+        }
+
+        if (facesEnabled) {
+            for (TopExp_Explorer exp(solid, TopAbs_FACE); exp.More(); exp.Next()) {
+                const int faceIndex = faces.FindIndex(exp.Current());
+
+                if (faceIndex > 0) {
+                    const std::string faceName = "Face" + std::to_string(faceIndex);
+
+                    if (std::ranges::find(convertedRefs, faceName) == convertedRefs.end()) {
+                        convertedRefs.push_back(faceName);
+                    }
+                }
+            }
+        }
+
+        if (edgesEnabled) {
+            for (TopExp_Explorer exp(solid, TopAbs_EDGE); exp.More(); exp.Next()) {
+                const int edgeIndex = edges.FindIndex(exp.Current());
+
+                if (edgeIndex > 0) {
+                    const std::string edgeName = "Edge" + std::to_string(edgeIndex);
+
+                    if (std::ranges::find(convertedRefs, edgeName) == convertedRefs.end()) {
+                        convertedRefs.push_back(edgeName);
+                    }
+                }
+            }
+        }
+    }
+
+    refs = std::move(convertedRefs);
 }
 
 void TaskDressUpParameters::addAllEdges(QListWidget* widget)
@@ -289,7 +582,7 @@ void TaskDressUpParameters::tryAddSelection(
         e.reportException();
     }
     catch (const Standard_Failure& e) {
-        Base::Console().error("OCC error: %s\n", e.GetMessageString());
+        Base::Console().error("OCC error: {}\n", e.GetMessageString());
     }
 }
 
@@ -335,6 +628,7 @@ void TaskDressUpParameters::createDeleteAction(QListWidget* parentList)
     deleteAction->setShortcutVisibleInContextMenu(true);
     parentList->addAction(deleteAction);
     parentList->setContextMenuPolicy(Qt::ActionsContextMenu);
+    parentList->installEventFilter(this);
 }
 
 bool TaskDressUpParameters::event(QEvent* event)
@@ -352,6 +646,30 @@ bool TaskDressUpParameters::event(QEvent* event)
     }
 
     return TaskBox::event(event);
+}
+
+bool TaskDressUpParameters::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::KeyPress) {
+        auto* listWidget = qobject_cast<QListWidget*>(watched);
+        auto* keyEvent = static_cast<QKeyEvent*>(event);  // NOLINT
+        if (listWidget) {
+            const Qt::KeyboardModifiers ignoredModifiers = Qt::ShiftModifier | Qt::KeypadModifier;
+            if ((keyEvent->modifiers() & ~ignoredModifiers) == Qt::NoModifier
+                && (keyEvent->key() == Qt::Key_Down || keyEvent->key() == Qt::Key_Up)) {
+                const int row = listWidget->currentRow();
+                const int last = listWidget->count() - 1;
+                if (row >= 0
+                    && ((keyEvent->key() == Qt::Key_Down && row >= last)
+                        || (keyEvent->key() == Qt::Key_Up && row <= 0))) {
+                    keyEvent->accept();
+                    return true;
+                }
+            }
+        }
+    }
+
+    return TaskFeatureParameters::eventFilter(watched, event);
 }
 
 void TaskDressUpParameters::keyPressEvent(QKeyEvent* ke)
@@ -380,7 +698,7 @@ const std::vector<std::string> TaskDressUpParameters::getReferences() const
 // TODO: This code is identical with TaskTransformedParameters::removeItemFromListWidget()
 void TaskDressUpParameters::removeItemFromListWidget(QListWidget* widget, const char* itemstr)
 {
-    QList<QListWidgetItem*> items = widget->findItems(QString::fromLatin1(itemstr), Qt::MatchExactly);
+    QList<QListWidgetItem*> items = widget->findItems(QString::fromUtf8(itemstr), Qt::MatchExactly);
     if (!items.empty()) {
         for (auto item : items) {
             QListWidgetItem* it = widget->takeItem(widget->row(item));
@@ -424,8 +742,6 @@ void TaskDressUpParameters::setSelectionMode(selectionModes mode)
     setButtons(mode);
 
     if (mode == none) {
-        Gui::Selection().rmvSelectionGate();
-
         // remove any highlights and selections
         DressUpView->highlightReferences(false);
 
@@ -436,11 +752,6 @@ void TaskDressUpParameters::setSelectionMode(selectionModes mode)
         }
     }
     else {
-        AllowSelectionFlags allow;
-        allow.setFlag(AllowSelection::EDGE, allowEdges);
-        allow.setFlag(AllowSelection::FACE, allowFaces);
-        Gui::Selection().addSelectionGate(new ReferenceSelection(this->getBase(), allow));
-
         DressUpView->highlightReferences(true);
 
         // selection must come from the previous feature, we also need to remember the currently
@@ -448,8 +759,21 @@ void TaskDressUpParameters::setSelectionMode(selectionModes mode)
         previouslyShownViewProvider = DressUpView->getBodyViewProvider()->getShownViewProvider();
         DressUpView->showPreviousFeature(true);
     }
-
+    setSelectionGate();
     Gui::Selection().clearSelection();
+}
+void TaskDressUpParameters::setSelectionGate()
+{
+    if (selectionMode == none) {
+        Gui::Selection().rmvSelectionGate();
+    }
+    else {
+        AllowSelectionFlags allow;
+        allow.setFlag(AllowSelection::SOLID, allowSolids);
+        allow.setFlag(AllowSelection::EDGE, allowEdges);
+        allow.setFlag(AllowSelection::FACE, allowFaces);
+        Gui::Selection().addSelectionGate(new ReferenceSelection(this->getBase(), allow));
+    }
 }
 
 //**************************************************************************
@@ -472,12 +796,13 @@ TaskDlgDressUpParameters::TaskDlgDressUpParameters(ViewProviderDressUp* DressUpV
         // If there is a missing tag on the shadow sub, take a guess at a new name.
         if (boost::starts_with(shadowSub.oldName, Data::MISSING_PREFIX)) {
             Part::Feature::guessNewLink(displayName, base, shadowSub.newName.c_str());
-            newSubList.emplace_back(displayName);
             changed = true;
         }
+        newSubList.emplace_back(displayName);
     }
     if (changed) {
         pcDressUp->Base.setValue(base, newSubList);
+        pcDressUp->recomputeFeature(false);
     }
 }
 

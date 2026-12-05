@@ -1,5 +1,8 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 from Base.Metadata import export, constmethod
 from Base.BaseClass import BaseClass
+from StringID import StringID
 from typing import Any, Final, overload, Dict
 
 
@@ -16,13 +19,15 @@ class StringHasher(BaseClass):
     """
 
     @overload
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def getID(self, txt: str, base64: bool = False, /) -> StringID | None:
         ...
 
-    def getID(self, arg: Any, base64: bool = False) -> Any:
-        """
-        getID(txt|id, base64=False) -> StringID
+    @overload
+    def getID(self, id: int, index: int = 0, /) -> StringID | None:
+        ...
 
+    def getID(self, arg: Any, base64: bool = False, /) -> StringID | None:
+        """
         If the input is text, return a StringID object that is unique within this hasher. This
         StringID object is reference counted. The hasher may only save hash ID's that are used.
 
@@ -31,20 +36,12 @@ class StringHasher(BaseClass):
 
         base64: indicate if the input 'txt' is base64 encoded binary data
         """
-        ...
-
-    @overload
-    def getID(self, txt: str, base64: bool = False) -> Any: ...
-
-    @overload
-    def getID(self, id: int, base64: bool = False) -> Any: ...
 
     @constmethod
-    def isSame(self, other: "StringHasher") -> bool:
+    def isSame(self, other: "StringHasher", /) -> bool:
         """
         Check if two hasher are the same
         """
-        ...
 
     Count: Final[int] = 0
     """Return count of used hashes"""

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (C) 2015 Alexander Golubev (Fat-Zer) <fatzer2@gmail.com>    *
  *                                                                         *
@@ -105,7 +107,7 @@ void ViewProviderSketchBased::updateProfileShape()
 
     // set the correct coordinate space for the profile shape
     profileShape.setPlacement(
-        profileShape.getPlacement() * profileBased->Placement.getValue().inverse()
+        profileBased->Placement.getValue().inverse() * profileShape.getPlacement()
     );
 
     updatePreviewShape(profileShape, pcProfileShape);

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2021 Abdullah Tahiri <abdullah.tahiri.yo@gmail.com>     *
  *                                                                         *
@@ -24,11 +26,13 @@
 #include <QLocale>
 #include <QRegularExpression>
 
-#include <App/Application.h>
+#include <App/Transactions.h>
 #include <Base/Quantity.h>
 #include <Base/UnitsApi.h>
+#include <Gui/ComboView.h>
 #include <Gui/CommandT.h>
 #include <Gui/Document.h>
+#include <Gui/DockWindowManager.h>
 #include <Gui/Selection/Selection.h>
 #include <Mod/Sketcher/App/GeometryFacade.h>
 #include <Mod/Sketcher/App/SketchObject.h>
@@ -159,6 +163,21 @@ void SketcherGui::tryAutoRecomputeIfNotSolve(Sketcher::SketchObject* obj)
         if (autoremoveredundants) {
             obj->autoRemoveRedundants();
         }
+    }
+}
+
+void SketcherGui::closeAndRecompute(int& tid, bool abort, Sketcher::SketchObject* Obj)
+{
+    if (tid == App::NullTransaction) {
+        tryAutoRecompute(Obj);
+    }
+    if (abort) {
+        Gui::Command::abortCommand(tid);
+        tryAutoRecompute(Obj);
+    }
+    else {
+        tryAutoRecompute(Obj);
+        Gui::Command::commitCommand(tid);
     }
 }
 
@@ -786,7 +805,7 @@ void SketcherGui::Constraint2LinesByAngle(int geoId1, int geoId2, double angle, 
     else {
         Gui::cmdAppObjectArgs(
             obj,
-            "addConstraint(Sketcher.Constraint('Angle',%d,%d,%f)) ",
+            "addConstraint(Sketcher.Constraint('Angle',%d, 2, %d, 1, %f)) ",
             geoId1,
             geoId2,
             angle
@@ -991,4 +1010,26 @@ int SketcherGui::indexOfGeoId(const std::vector<int>& vec, int elem)
         }
     }
     return -1;
+}
+
+Gui::TreeWidget* SketcherGui::findModelTreeWidget()
+{
+    // The target dock's name depends on the tree mode
+    // (Independent -> "Tree view", Combined -> "Model").
+    auto* mgr = Gui::DockWindowManager::instance();
+
+    auto* dock = mgr->getDockWindow("Tree view");
+    if (!dock || !dock->inherits("Gui::TreeDockWidget")) {
+        dock = mgr->getDockWindow("Model");
+        if (!dock || !dock->inherits("Gui::DockWnd::ComboView")) {
+            return nullptr;
+        }
+    }
+
+    for (auto* w : dock->findChildren<QWidget*>()) {
+        if (w->inherits("Gui::TreeWidget")) {
+            return static_cast<Gui::TreeWidget*>(w);
+        }
+    }
+    return nullptr;
 }

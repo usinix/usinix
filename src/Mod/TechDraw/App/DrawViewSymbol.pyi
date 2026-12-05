@@ -1,7 +1,8 @@
-from typing import Any
+# SPDX-License-Identifier: LGPL-2.1-or-later
 
 from Base.Metadata import export
 from TechDraw.DrawView import DrawView
+
 
 @export(
     Include="Mod/TechDraw/App/DrawViewSymbol.h",
@@ -11,11 +12,10 @@ from TechDraw.DrawView import DrawView
 class DrawViewSymbol(DrawView):
     """
     Feature for creating and manipulating Drawing SVG Symbol Views
-    
+
     Author: WandererFan (wandererfan@gmail.com)
     License: LGPL-2.1-or-later
     """
 
-    def dumpSymbol(self) -> Any:
+    def dumpSymbol(self, filename: str, /) -> None:
         """dumpSymbol(fileSpec) - dump the contents of Symbol to a file"""
-        ...

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2005 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -21,13 +23,12 @@
  ***************************************************************************/
 
 
-#ifndef SRC_APP_PROPERTYCONTAINER_H_
-#define SRC_APP_PROPERTYCONTAINER_H_
+#pragma once
 
 #include <map>
-#include <cstring>
 #include <vector>
 #include <string>
+#include <memory>
 #include <limits>
 #include <Base/Persistence.h>
 
@@ -69,11 +70,15 @@ enum PropertyType
     Prop_NoRecompute = 16,
     /// The property won't be saved to file at all.
     Prop_NoPersist   = 32,
+    /// The property is a true input property.
+    Prop_Input   = 64,
 };
 // clang-format on
 
 struct AppExport PropertyData
 {
+  PropertyData();
+  ~PropertyData();
 
   /// @brief Struct to hold the property specification.
   struct PropertySpec
@@ -155,32 +160,6 @@ struct AppExport PropertyData
   private:
       const void* m_container;
   };
-
-    // clang-format off
-
-    /**
-     * @brief A multi index container for holding the property spec.
-     *
-     * The multi index has the following index:
-     * - a sequence, to preserve creation order
-     * - hash index on property name
-     * - hash index on property pointer offset
-     */
-    mutable bmi::multi_index_container<
-        PropertySpec,
-        bmi::indexed_by<
-            bmi::sequenced<>,
-            bmi::hashed_unique<
-                bmi::member<PropertySpec, const char*, &PropertySpec::Name>,
-                CStringHasher,
-                CStringHasher
-            >,
-            bmi::hashed_unique<
-                bmi::member<PropertySpec, short, &PropertySpec::Offset>
-            >
-        >
-    > propertyData;
-    // clang-format on
 
   /// Whether the property data is merged with the parent.
   mutable bool parentMerged = false;
@@ -300,6 +279,10 @@ struct AppExport PropertyData
    * @param[in] other The other PropertyData to split with; this can be the parent PropertyData.
    */
   void split(PropertyData *other);
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> impl;
 };
 
 
@@ -347,6 +330,22 @@ public:
    * @return The property if found or `nullptr` when not found.
    */
   virtual Property *getPropertyByName(const char* name) const;
+
+  /**
+   * @brief Get the canonical property name.
+   *
+   * Some property containers may have alternative names for the same property.
+   * This method returns the canonical name of the property or an empty string
+   * if the property container has no knowledge of a canonical or alternative
+   * property name.
+   *
+   * @param[in] name The name of the property to find the canonical name for.
+   * @return The canonical name of the property, or an empty string if not found.
+   */
+  virtual std::string getCanonicalPropertyName(const char* /*name*/) const
+  {
+      return {};
+  }
 
   /**
    * @brief Get the name of a property.
@@ -512,7 +511,7 @@ public:
    * as when the name is invalid.
    */
   virtual App::Property* addDynamicProperty(
-        const char* type, const char* name=nullptr,
+        std::string_view type, const char* name=nullptr,
         const char* group=nullptr, const char* doc=nullptr,
         short attr=0, bool ro=false, bool hidden=false);
 
@@ -537,7 +536,7 @@ public:
    * @return `true` if the update was successful; `false` otherwise.
    */
   bool changeDynamicProperty(const Property *prop, const char *group, const char *doc) {
-      return dynamicProps.changeDynamicProperty(prop,group,doc);
+      return dynamicProps.changeDynamicProperty(prop, group, doc);
   }
 
   /**
@@ -550,7 +549,7 @@ public:
    * @throw Base::NameError If the new name is invalid or already exists.
    */
   virtual bool renameDynamicProperty(Property *prop, const char *name) {
-      return dynamicProps.renameDynamicProperty(prop,name);
+      return dynamicProps.renameDynamicProperty(prop, name);
   }
 
   /**
@@ -870,5 +869,3 @@ template<> void _class_::init(void){\
 // clang-format on
 
 } // namespace App
-
-#endif // SRC_APP_PROPERTYCONTAINER_H_

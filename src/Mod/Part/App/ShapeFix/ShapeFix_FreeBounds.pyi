@@ -1,4 +1,6 @@
-from Base.Metadata import export, constmethod
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+from Base.Metadata import export
 from Base.PyObjectBase import PyObjectBase
 from Part.App.TopoShapeCompound import TopoShapeCompound
 from Part.App.TopoShape import TopoShape
@@ -21,16 +23,13 @@ class ShapeFix_FreeBounds(PyObjectBase):
         """
         Returns compound of closed wires out of free edges
         """
-        ...
 
     def openWires(self) -> TopoShapeCompound:
         """
         Returns compound of open wires out of free edges
         """
-        ...
 
     def shape(self) -> TopoShape:
         """
         Returns modified source shape
         """
-        ...

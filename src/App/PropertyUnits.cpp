@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2010 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -463,6 +465,28 @@ TYPESYSTEM_SOURCE(App::PropertyHeatFlux, App::PropertyQuantity)
 PropertyHeatFlux::PropertyHeatFlux()
 {
     setUnit(Base::Unit::HeatFlux);
+}
+
+//**************************************************************************
+// PropertyMassMomentOfInertia
+//++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+TYPESYSTEM_SOURCE(App::PropertyMassMomentOfInertia, App::PropertyQuantity)
+
+PropertyMassMomentOfInertia::PropertyMassMomentOfInertia()
+{
+    setUnit(Base::Unit::MassMomentOfInertia);
+}
+
+//**************************************************************************
+// PropertyAreaMomentOfInertia
+//++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+TYPESYSTEM_SOURCE(App::PropertyAreaMomentOfInertia, App::PropertyQuantity)
+
+PropertyAreaMomentOfInertia::PropertyAreaMomentOfInertia()
+{
+    setUnit(Base::Unit::AreaMomentOfInertia);
 }
 
 //**************************************************************************

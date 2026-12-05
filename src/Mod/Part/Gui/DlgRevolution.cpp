@@ -107,6 +107,7 @@ DlgRevolution::DlgRevolution(QWidget* parent, Qt::WindowFlags fl)
     : QDialog(parent, fl)
     , ui(new Ui_DlgRevolution)
     , filter(nullptr)
+    , filterSelection(false)
 {
     ui->setupUi(this);
     setupConnections();
@@ -194,7 +195,7 @@ void DlgRevolution::getAxisLink(App::PropertyLinkSub& lnk) const
     else {
         QStringList parts = text.split(QChar::fromLatin1(':'));
         App::DocumentObject* obj = App::GetApplication().getActiveDocument()->getObject(
-            parts[0].toLatin1()
+            parts[0].toUtf8()
         );
         if (!obj) {
             throw Base::ValueError(tr("Object not found: %1").arg(parts[0]).toUtf8().constData());
@@ -205,7 +206,7 @@ void DlgRevolution::getAxisLink(App::PropertyLinkSub& lnk) const
         }
         else if (parts.size() == 2) {
             std::vector<std::string> subs;
-            subs.emplace_back(parts[1].toLatin1().constData());
+            subs.emplace_back(parts[1].toUtf8().constData());
             lnk.setValue(obj, subs);
         }
     }
@@ -247,9 +248,9 @@ void DlgRevolution::setAxisLink(const App::PropertyLinkSub& lnk)
 void DlgRevolution::setAxisLink(const char* objname, const char* subname)
 {
     if (objname && strlen(objname) > 0) {
-        QString txt = QString::fromLatin1(objname);
+        QString txt = QString::fromUtf8(objname);
         if (subname && strlen(subname) > 0) {
-            txt = txt + QStringLiteral(":") + QString::fromLatin1(subname);
+            txt = txt + QStringLiteral(":") + QString::fromUtf8(subname);
         }
         ui->txtAxisLink->setText(txt);
     }
@@ -268,7 +269,7 @@ std::vector<App::DocumentObject*> DlgRevolution::getShapesToRevolve() const
 
     std::vector<App::DocumentObject*> objects;
     for (auto item : items) {
-        App::DocumentObject* obj = doc->getObject(item->data(0, Qt::UserRole).toString().toLatin1());
+        App::DocumentObject* obj = doc->getObject(item->data(0, Qt::UserRole).toString().toUtf8());
         if (!obj) {
             throw Base::RuntimeError("Object not found");
         }
@@ -407,7 +408,7 @@ void DlgRevolution::findShapes()
         // So allowed are: vertex, edge, wire, face, shell and compound
         QTreeWidgetItem* item = new QTreeWidgetItem(ui->treeWidget);
         item->setText(0, QString::fromUtf8(obj->Label.getValue()));
-        item->setData(0, Qt::UserRole, QString::fromLatin1(obj->getNameInDocument()));
+        item->setData(0, Qt::UserRole, QString::fromUtf8(obj->getNameInDocument()));
         Gui::ViewProvider* vp = activeGui->getViewProvider(obj);
         if (vp) {
             item->setIcon(0, vp->getIcon());
@@ -440,10 +441,10 @@ void DlgRevolution::accept()
         if (axisLink.getValue()) {
             strAxisLink = QStringLiteral("(App.ActiveDocument.%1, %2)")
                               .arg(
-                                  QString::fromLatin1(axisLink.getValue()->getNameInDocument()),
+                                  QString::fromUtf8(axisLink.getValue()->getNameInDocument()),
                                   axisLink.getSubValues().size() == 1
                                       ? QStringLiteral("\"%1\"").arg(
-                                            QString::fromLatin1(axisLink.getSubValues()[0].c_str())
+                                            QString::fromStdString(axisLink.getSubValues()[0])
                                         )
                                       : QString()
                               );
@@ -463,7 +464,7 @@ void DlgRevolution::accept()
         for (auto item : items) {
             shape = item->data(0, Qt::UserRole).toString();
             type = QStringLiteral("Part::Revolution");
-            name = QString::fromLatin1(activeDoc->getUniqueObjectName("Revolve").c_str());
+            name = QString::fromStdString(activeDoc->getUniqueObjectName("Revolve"));
             Base::Vector3d axis = this->getDirection();
             Base::Vector3d pos = this->getPosition();
 
@@ -493,7 +494,7 @@ void DlgRevolution::accept()
                                    symmetric
                                )  //%13
                 ;
-            Gui::Command::runCommand(Gui::Command::App, code.toLatin1());
+            Gui::Command::runCommand(Gui::Command::App, code.toUtf8());
 
             auto newObj = activeDoc->getObject(name.toStdString().c_str());
             auto sourceObj = activeDoc->getObject(shape.toStdString().c_str());
@@ -530,15 +531,17 @@ void DlgRevolution::accept()
 
 void DlgRevolution::onSelectLineClicked()
 {
-    if (!filter) {
+    if (!filterSelection) {
+        filterSelection = true;
         filter = new EdgeSelection();
         Gui::Selection().addSelectionGate(filter);
-        ui->selectLine->setText(tr("Selecting… (line or arc)"));
+        ui->selectLine->setText(tr("Selecting… (Line or Arc)"));
     }
     else {
         Gui::Selection().rmvSelectionGate();
         filter = nullptr;
-        ui->selectLine->setText(tr("Select reference"));
+        filterSelection = false;
+        ui->selectLine->setText(tr("Select Reference"));
     }
 }
 
@@ -634,8 +637,8 @@ void DlgRevolution::autoSolid()
                 return;
             }
             ShapeExtend_Explorer xp;
-            Handle(TopTools_HSequenceOfShape) leaves
-                = xp.SeqFromCompound(sh, /*recursive= */ Standard_True);
+            Handle(TopTools_HSequenceOfShape)
+                leaves = xp.SeqFromCompound(sh, /*recursive= */ Standard_True);
             int cntClosedWires = 0;
             for (int i = 0; i < leaves->Length(); i++) {
                 const TopoDS_Shape& leaf = leaves->Value(i + 1);

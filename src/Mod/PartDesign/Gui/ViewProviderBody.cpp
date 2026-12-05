@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2011 Juergen Riegel <FreeCAD@juergen-riegel.net>        *
  *                                                                         *
@@ -22,12 +24,10 @@
 
 
 #include <Inventor/actions/SoGetBoundingBoxAction.h>
-#include <Inventor/nodes/SoSeparator.h>
-#include <Precision.hxx>
 #include <QMenu>
 
-
 #include <App/Document.h>
+#include <App/GeoFeature.h>
 #include <App/Origin.h>
 #include <App/Part.h>
 #include <App/VarSet.h>
@@ -37,25 +37,41 @@
 #include <Gui/Command.h>
 #include <Gui/Document.h>
 #include <Gui/MDIView.h>
-#include <Gui/View3DInventor.h>
-#include <Gui/View3DInventorViewer.h>
-#include <Gui/ViewProviderCoordinateSystem.h>
 #include <Gui/ViewProviderDatum.h>
+#include <Mod/Part/App/PropertyTopoShape.h>
 #include <Mod/PartDesign/App/Body.h>
-#include <Mod/PartDesign/App/DatumCS.h>
 #include <Mod/PartDesign/App/FeatureSketchBased.h>
 #include <Mod/PartDesign/App/FeatureBase.h>
+#include <Mod/PartDesign/App/ShapeBinder.h>
 
 #include "ViewProviderBody.h"
 #include "Utils.h"
 #include "ViewProvider.h"
-#include "ViewProviderDatum.h"
 
 
 using namespace PartDesignGui;
 namespace sp = std::placeholders;
 
 const char* PartDesignGui::ViewProviderBody::BodyModeEnum[] = {"Through", "Tip", nullptr};
+
+namespace
+{
+
+bool hasBaseFeatureShape(const App::DocumentObject* object)
+{
+    if (!Part::Feature::getTopoShape(object, Part::ShapeOption::ResolveLink).isNull()) {
+        return true;
+    }
+    auto* shapeProperty = freecad_cast<const Part::PropertyPartShape*>(
+        App::GeoFeature::getPropertyOfGeometry(object)
+    );
+    if (shapeProperty) {
+        return !shapeProperty->getShape().isNull();
+    }
+    return false;
+}
+
+}  // namespace
 
 PROPERTY_SOURCE_WITH_EXTENSIONS(PartDesignGui::ViewProviderBody, PartGui::ViewProviderPart)
 
@@ -69,8 +85,7 @@ ViewProviderBody::ViewProviderBody()
     Gui::ViewProviderOriginGroupExtension::initExtension(this);
 }
 
-ViewProviderBody::~ViewProviderBody()
-{}
+ViewProviderBody::~ViewProviderBody() = default;
 
 void ViewProviderBody::attach(App::DocumentObject* pcFeat)
 {
@@ -79,6 +94,66 @@ void ViewProviderBody::attach(App::DocumentObject* pcFeat)
 
     // set default display mode
     onChanged(&DisplayModeBody);
+
+    if (App::Document* doc = pcFeat->getDocument()) {
+        m_RecomputedConn = doc->signalRecomputed.connect(
+            [this](const App::Document& doc, const std::vector<App::DocumentObject*>& recomputedObjs) {
+                this->afterRecompute(doc, recomputedObjs);
+            }
+        );
+    }
+    m_ChangedConn = Gui::Application::Instance->signalChangedObject.connect(
+        [this](const Gui::ViewProvider& vp, const App::Property& prop) {
+            this->onChangedObject(vp, prop);
+        }
+    );
+}
+
+void ViewProviderBody::onChangedObject(const Gui::ViewProvider& vp, const App::Property& prop)
+{
+    static const std::unordered_set<std::string> watchedProps {"Visibility"};
+    if (!watchedProps.contains(prop.getName())) {
+        return;
+    }
+    auto* vpd = dynamic_cast<const Gui::ViewProviderDocumentObject*>(&vp);
+    if (!vpd) {
+        return;
+    }
+    auto* changedObj = vpd->getObject();
+    if (!changedObj) {
+        return;
+    }
+
+    auto* body = this->getObject<PartDesign::Body>();
+    if (!body) {
+        return;
+    }
+    const auto& features = body->Group.getValues();
+    bool isRelevantChange = (changedObj == body)
+        || (std::ranges::find(features, changedObj) != features.end());
+
+    if (isRelevantChange) {
+        refreshOverlays();
+    }
+}
+
+void ViewProviderBody::afterRecompute(const App::Document& /* doc */, const std::vector<App::DocumentObject*>& /* recomputedObjs */)
+{
+    refreshOverlays();
+}
+
+void ViewProviderBody::refreshOverlays()
+{
+    auto* body = getObject<PartDesign::Body>();
+    if (!body) {
+        return;
+    }
+    for (auto* obj : body->Group.getValues()) {
+        Gui::ViewProvider* vpBase = Gui::Application::Instance->getViewProvider(obj);
+        if (auto* vpPartDesign = dynamic_cast<PartDesignGui::ViewProvider*>(vpBase)) {
+            vpPartDesign->updateOverlay();
+        }
+    }
 }
 
 // TODO on activating the body switch to the "Through" mode (2015-09-05, Fat-Zer)
@@ -110,6 +185,29 @@ void ViewProviderBody::setOverrideMode(const std::string& mode)
     }
     else {
         overrideMode = mode;
+
+        // Propagate the override mode to child features.
+        // When the Body is an external link, the global viewport loop
+        // won't reach these children automatically.
+        if (pcObject && !isRestoring()) {
+            Gui::Document* gdoc = Gui::Application::Instance->getDocument(pcObject->getDocument());
+            if (gdoc) {
+                PartDesign::Body* body = static_cast<PartDesign::Body*>(getObject());
+                auto features = body->Group.getValues();
+                for (auto feature : features) {
+                    if (feature && feature->isDerivedFrom<PartDesign::Feature>()) {
+                        if (Gui::ViewProvider* vp = gdoc->getViewProvider(feature)) {
+                            vp->setOverrideMode(mode);
+                        }
+                    }
+                }
+                if (App::DocumentObject* base = body->BaseFeature.getValue()) {
+                    if (Gui::ViewProvider* vp = gdoc->getViewProvider(base)) {
+                        vp->setOverrideMode(mode);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -194,7 +292,6 @@ bool ViewProviderBody::doubleClicked()
     return true;
 }
 
-
 // TODO To be deleted (2015-09-08, Fat-Zer)
 // void ViewProviderBody::updateTree()
 //{
@@ -204,14 +301,14 @@ bool ViewProviderBody::doubleClicked()
 //    //Base::Console().error("ViewProviderBody::updateTree()\n");
 //    PartDesign::Body* body = getObject<PartDesign::Body>();
 //    bool active = body->IsActive.getValue();
-//    //Base::Console().error("Body is %s\n", active ? "active" : "inactive");
+//    //Base::Console().error("Body is {}\n", active ? "active" : "inactive");
 //    ActiveGuiDoc->signalHighlightObject(*this, Gui::Blue, active);
 //    std::vector<App::DocumentObject*> features = body->Group.getValues();
 //    bool highlight = true;
 //    App::DocumentObject* tip = body->Tip.getValue();
 //    for (std::vector<App::DocumentObject*>::const_iterator f = features.begin(); f !=
 //    features.end(); f++) {
-//        //Base::Console().error("Highlighting %s: %s\n", (*f)->getNameInDocument(), highlight ?
+//        //Base::Console().error("Highlighting {}: {}\n", (*f)->getNameInDocument(), highlight ?
 //        "true" : "false"); Gui::ViewProviderDocumentObject* vp =
 //        dynamic_cast<Gui::ViewProviderDocumentObject*>(Gui::Application::Instance->getViewProvider(*f));
 //        if (vp != NULL)
@@ -282,7 +379,7 @@ void ViewProviderBody::onChanged(const App::Property* prop)
                 setDisplayMaskMode(DisplayMode.getValueAsString());
             }
             else {
-                Base::Console().message("Set override mode: %s\n", getOverrideMode().c_str());
+                Base::Console().message("Set override mode: {}\n", getOverrideMode());
                 setDisplayMaskMode(getOverrideMode().c_str());
             }
         }
@@ -308,7 +405,6 @@ void ViewProviderBody::onChanged(const App::Property* prop)
         ShapeAppearance.enableNotify(true);
     }
 }
-
 
 void ViewProviderBody::unifyVisualProperty(const App::Property* prop)
 {
@@ -446,22 +542,19 @@ bool ViewProviderBody::canDropObject(App::DocumentObject* obj) const
     else if (obj->isDerivedFrom<App::LocalCoordinateSystem>()) {
         return !obj->isDerivedFrom<App::Origin>();
     }
+    else if (obj->isDerivedFrom<PartDesign::SubShapeBinder>()) {
+        return true;
+    }
     else if (obj->isDerivedFrom<Part::Part2DObject>()) {
         return true;
     }
-    else if (!obj->isDerivedFrom<Part::Feature>()) {
+    else if (!hasBaseFeatureShape(obj)) {
         return false;
     }
     else if (PartDesign::Body::findBodyOf(obj)) {
         return false;
     }
     else if (obj->isDerivedFrom(Part::BodyBase::getClassTypeId())) {
-        return false;
-    }
-
-    App::Part* actPart = PartDesignGui::getActivePart();
-    App::Part* partOfBaseFeature = App::Part::getPartOfObject(obj);
-    if (partOfBaseFeature && partOfBaseFeature != actPart) {
         return false;
     }
 
@@ -511,6 +604,7 @@ void ViewProviderBody::dropObject(App::DocumentObject* obj)
         }
     }
 }
+
 bool ViewProviderBody::canDragObjectToTarget(App::DocumentObject* obj, App::DocumentObject* target) const
 {
     if (obj->isDerivedFrom<PartDesign::Feature>()) {
@@ -518,4 +612,45 @@ bool ViewProviderBody::canDragObjectToTarget(App::DocumentObject* obj, App::Docu
     }
 
     return ViewProviderPart::canDragObjectToTarget(obj, target);
+}
+
+void ViewProviderBody::show()
+{
+    // Call the base version first to ensure normal behavior
+    PartGui::ViewProviderPart::show();
+
+    auto* body = static_cast<PartDesign::Body*>(getObject());
+
+    auto tip = body->Tip.getValue();
+    if (!tip || tip->Visibility.getValue()) {
+        return;
+    }
+
+    auto features = body->Group.getValues();
+    if (features.empty()) {
+        return;
+    }
+
+    bool foundVisible = false;
+    for (const auto feature : features) {
+        if (!feature) {
+            continue;
+        }
+
+        auto vp = Gui::Application::Instance->getViewProvider(feature);
+        if (!vp) {
+            continue;
+        }
+
+        if (vp->isDerivedFrom(PartDesignGui::ViewProvider::getClassTypeId())) {
+            if (feature->Visibility.getValue()) {
+                foundVisible = true;
+                break;
+            }
+        }
+    }
+
+    if (!foundVisible) {
+        tip->Visibility.setValue(true);
+    }
 }

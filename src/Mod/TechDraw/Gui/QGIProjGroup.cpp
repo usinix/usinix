@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2012-2013 Luke Parry <l.parry@warwick.ac.uk>            *
  *                                                                         *
@@ -35,7 +37,6 @@
 #include "QGIViewPart.h"
 #include "QGSPage.h"
 
-
 using namespace TechDrawGui;
 using namespace TechDraw;
 
@@ -62,7 +63,7 @@ bool QGIProjGroup::autoDistributeEnabled() const
 
 
 // note that we are not actually handling any of these events (ie we don't return true, and we don't
-// set the the event to ignore) here.
+// set the event to ignore) here.
 bool QGIProjGroup::sceneEventFilter(QGraphicsItem* watched, QEvent *event)
 {
     auto qvpart = dynamic_cast<QGIViewPart*>(watched);
@@ -113,7 +114,7 @@ QVariant QGIProjGroup::itemChange(GraphicsItemChange change, const QVariant &val
             auto dvp = freecad_cast<TechDraw::DrawViewPart*>(fView);
             if (dvp && TechDraw::DrawView::isProjGroupItem(dvp)) {
                 auto *projItemPtr = static_cast<TechDraw::DrawProjGroupItem *>(fView);
-                QString type = QString::fromLatin1(projItemPtr->Type.getValueAsString());
+                QString type = QString::fromUtf8(projItemPtr->Type.getValueAsString());
 
                 if (type == QStringLiteral("Front")) {
                     gView->alignTo(m_origin, QStringLiteral("None"));
@@ -247,8 +248,7 @@ QList<QGIViewPart*> QGIProjGroup::secondaryQViews() const
         if (!qview) {
             continue;
         }
-        result.emplace_back(qview);
+        result.append(qview);
     }
     return result;
 }
-

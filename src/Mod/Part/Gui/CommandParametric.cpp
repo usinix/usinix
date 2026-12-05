@@ -49,7 +49,7 @@ QString getAutoGroupCommandStr()
         "part"
     );
     if (activePart) {
-        QString activePartName = QString::fromLatin1(activePart->getNameInDocument());
+        QString activePartName = QString::fromUtf8(activePart->getNameInDocument());
         return QStringLiteral(
                    "App.ActiveDocument.getObject('%1\')."
                    "addObject(App.ActiveDocument.ActiveObject)\n"
@@ -82,7 +82,7 @@ void CmdPartCylinder::activated(int iMsg)
     Q_UNUSED(iMsg);
     std::string name = qApp->translate("CmdPartCylinder", "Cylinder").toUtf8().toStdString();
     name = Base::Tools::escapeEncodeString(name);
-    openCommand(name.c_str());
+    openCommand(name);
 
     runCommand(Doc, "App.ActiveDocument.addObject(\"Part::Cylinder\",\"Cylinder\")");
     QString cmd = QStringLiteral("App.ActiveDocument.ActiveObject.Label = \"%1\"")
@@ -91,7 +91,7 @@ void CmdPartCylinder::activated(int iMsg)
     runCommand(Doc, getAutoGroupCommandStr().toUtf8());
     commitCommand();
     updateActive();
-    runCommand(Gui, "Gui.SendMsgToActiveView(\"ViewFit\")");
+    runCommand(Gui, "Gui.ActiveDocument.ActiveView.sendMessage(\"ViewFit\")");
 }
 
 bool CmdPartCylinder::isActive()
@@ -126,7 +126,7 @@ void CmdPartBox::activated(int iMsg)
     Q_UNUSED(iMsg);
     std::string name = qApp->translate("CmdPartBox", "Cube").toUtf8().toStdString();
     name = Base::Tools::escapeEncodeString(name);
-    openCommand(name.c_str());
+    openCommand(name);
 
     runCommand(Doc, "App.ActiveDocument.addObject(\"Part::Box\",\"Box\")");
     QString cmd = QStringLiteral("App.ActiveDocument.ActiveObject.Label = \"%1\"")
@@ -135,7 +135,7 @@ void CmdPartBox::activated(int iMsg)
     runCommand(Doc, getAutoGroupCommandStr().toUtf8());
     commitCommand();
     updateActive();
-    runCommand(Gui, "Gui.SendMsgToActiveView(\"ViewFit\")");
+    runCommand(Gui, "Gui.ActiveDocument.ActiveView.sendMessage(\"ViewFit\")");
 }
 
 bool CmdPartBox::isActive()
@@ -170,7 +170,7 @@ void CmdPartSphere::activated(int iMsg)
     Q_UNUSED(iMsg);
     std::string name = qApp->translate("CmdPartSphere", "Sphere").toUtf8().toStdString();
     name = Base::Tools::escapeEncodeString(name);
-    openCommand(name.c_str());
+    openCommand(name);
 
     runCommand(Doc, "App.ActiveDocument.addObject(\"Part::Sphere\",\"Sphere\")");
     QString cmd = QStringLiteral("App.ActiveDocument.ActiveObject.Label = \"%1\"")
@@ -179,7 +179,7 @@ void CmdPartSphere::activated(int iMsg)
     runCommand(Doc, getAutoGroupCommandStr().toUtf8());
     commitCommand();
     updateActive();
-    runCommand(Gui, "Gui.SendMsgToActiveView(\"ViewFit\")");
+    runCommand(Gui, "Gui.ActiveDocument.ActiveView.sendMessage(\"ViewFit\")");
 }
 
 bool CmdPartSphere::isActive()
@@ -214,7 +214,7 @@ void CmdPartCone::activated(int iMsg)
     Q_UNUSED(iMsg);
     std::string name = qApp->translate("CmdPartCone", "Cone").toUtf8().toStdString();
     name = Base::Tools::escapeEncodeString(name);
-    openCommand(name.c_str());
+    openCommand(name);
 
     runCommand(Doc, "App.ActiveDocument.addObject(\"Part::Cone\",\"Cone\")");
     QString cmd = QStringLiteral("App.ActiveDocument.ActiveObject.Label = \"%1\"")
@@ -223,7 +223,7 @@ void CmdPartCone::activated(int iMsg)
     runCommand(Doc, getAutoGroupCommandStr().toUtf8());
     commitCommand();
     updateActive();
-    runCommand(Gui, "Gui.SendMsgToActiveView(\"ViewFit\")");
+    runCommand(Gui, "Gui.ActiveDocument.ActiveView.sendMessage(\"ViewFit\")");
 }
 
 bool CmdPartCone::isActive()
@@ -258,7 +258,7 @@ void CmdPartTorus::activated(int iMsg)
     Q_UNUSED(iMsg);
     std::string name = qApp->translate("CmdPartTorus", "Torus").toUtf8().toStdString();
     name = Base::Tools::escapeEncodeString(name);
-    openCommand(name.c_str());
+    openCommand(name);
 
     runCommand(Doc, "App.ActiveDocument.addObject(\"Part::Torus\",\"Torus\")");
     QString cmd = QStringLiteral("App.ActiveDocument.ActiveObject.Label = \"%1\"")
@@ -267,7 +267,7 @@ void CmdPartTorus::activated(int iMsg)
     runCommand(Doc, getAutoGroupCommandStr().toUtf8());
     commitCommand();
     updateActive();
-    runCommand(Gui, "Gui.SendMsgToActiveView(\"ViewFit\")");
+    runCommand(Gui, "Gui.ActiveDocument.ActiveView.sendMessage(\"ViewFit\")");
 }
 
 bool CmdPartTorus::isActive()

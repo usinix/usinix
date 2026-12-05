@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2023 Pierre-Louis Boyer <pierrelouis.boyer@gmail.com>   *
  *                                                                         *
@@ -173,7 +175,7 @@ void SnapManager::ParameterObserver::subscribeToParameters()
     }
     catch (const Base::ValueError& e) {  // ensure that if parameter strings are not well-formed,
                                          // the exception is not propagated
-        Base::Console().developerError("SnapManager", "Malformed parameter string: %s\n", e.what());
+        Base::Console().developerError("SnapManager", "Malformed parameter string: {}\n", e.what());
     }
 }
 
@@ -186,7 +188,7 @@ void SnapManager::ParameterObserver::unsubscribeToParameters()
     catch (const Base::ValueError& e) {  // ensure that if parameter strings are not well-formed,
                                          // the program is not terminated when calling the noexcept
                                          // destructor.
-        Base::Console().developerError("SnapManager", "Malformed parameter string: %s\n", e.what());
+        Base::Console().developerError("SnapManager", "Malformed parameter string: {}\n", e.what());
     }
 }
 

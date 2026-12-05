@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2010 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -20,8 +22,7 @@
  *                                                                         *
  ***************************************************************************/
 
-#ifndef APP_PROPERTYUNITS_H
-#define APP_PROPERTYUNITS_H
+#pragma once
 
 #include <Base/Quantity.h>
 #include <Base/Unit.h>
@@ -450,6 +451,32 @@ class AppExport PropertyHeatFlux: public PropertyQuantity
 public:
     PropertyHeatFlux();
     ~PropertyHeatFlux() override = default;
+};
+
+/** MassMomentOfInertia property
+ * This is a property for representing the moment of inertia of mass. It is basically a float
+ * property which must not be negative. On the Gui it has a quantity like 1 kg*m^2.
+ */
+class AppExport PropertyMassMomentOfInertia: public PropertyQuantity
+{
+    TYPESYSTEM_HEADER_WITH_OVERRIDE();
+
+public:
+    PropertyMassMomentOfInertia();
+    ~PropertyMassMomentOfInertia() override = default;
+};
+
+/** AreaMomentOfInertia property
+ * This is a property for representing the moment of inertia of area. It is basically a float
+ * property which must not be negative. On the Gui it has a quantity like 1 m^4.
+ */
+class AppExport PropertyAreaMomentOfInertia: public PropertyQuantity
+{
+    TYPESYSTEM_HEADER_WITH_OVERRIDE();
+
+public:
+    PropertyAreaMomentOfInertia();
+    ~PropertyAreaMomentOfInertia() override = default;
 };
 
 /** InverseArea property
@@ -923,6 +950,3 @@ public:
 };
 
 }  // namespace App
-
-#endif  // APP_PROPERTYUNITS_H
-

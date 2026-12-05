@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2013 Jan Rheinländer                                    *
  *                                   <jrheinlaender@users.sourceforge.net> *
@@ -22,6 +24,7 @@
  ***************************************************************************/
 
 
+#include <QLineEdit>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
 #include <QTextStream>
@@ -53,7 +56,7 @@ TaskSketchBasedParameters::TaskSketchBasedParameters(
     const std::string& pixmapname,
     const QString& parname
 )
-    : TaskFeatureParameters(vp, parent, pixmapname, parname)
+    : TaskFeatureAddSubParameters(vp, parent, pixmapname, parname)
 {
     // disable selection
     this->blockSelection(true);
@@ -101,11 +104,48 @@ const QString TaskSketchBasedParameters::onAddSelection(
     return refStr;
 }
 
+void TaskSketchBasedParameters::updateReferenceName(
+    QLineEdit* lineEdit,
+    const App::PropertyLinkSub& reference,
+    const QString& emptyPlaceholder
+)
+{
+    App::DocumentObject* referencedObject = reference.getValue();
+    const auto subValues = reference.getSubValues();
+    const std::string subName = subValues.empty() ? "" : subValues.front();
+
+    if (!referencedObject) {
+        lineEdit->clear();
+        lineEdit->setProperty("FeatureName", QVariant());
+        lineEdit->setProperty("FaceName", QVariant());
+        lineEdit->setPlaceholderText(emptyPlaceholder);
+        return;
+    }
+
+    QString text = QString::fromUtf8(referencedObject->Label.getValue());
+    if (subName.rfind("Face", 0) == 0) {
+        text += QStringLiteral(":%1%2").arg(tr("Face"), QString::fromStdString(subName.substr(4)));
+    }
+    else if (!subName.empty()) {
+        text += QStringLiteral(":%1").arg(QString::fromStdString(subName));
+    }
+
+    lineEdit->setText(text);
+    lineEdit->setProperty("FeatureName", QByteArray(referencedObject->getNameInDocument()));
+    lineEdit->setProperty("FaceName", QByteArray(subName.c_str()));
+}
+
 void TaskSketchBasedParameters::startReferenceSelection(App::DocumentObject*, App::DocumentObject* base)
 {
-    const auto* bodyViewProvider = getViewObject<ViewProvider>()->getBodyViewProvider();
+    auto* viewObj = getViewObject<ViewProvider>();
+    if (!viewObj) {
+        return;
+    }
 
-    previouslyVisibleViewProvider = bodyViewProvider->getShownViewProvider();
+    const auto* bodyViewProvider = viewObj->getBodyViewProvider();
+    if (bodyViewProvider) {
+        previouslyVisibleViewProvider = bodyViewProvider->getShownViewProvider();
+    }
 
     if (!base) {
         return;
@@ -180,7 +220,7 @@ QVariant TaskSketchBasedParameters::setUpToFace(const QString& text)
         return {};
     }
 
-    App::DocumentObject* obj = doc->getObject(parts[0].toLatin1());
+    App::DocumentObject* obj = doc->getObject(parts[0].toUtf8());
     if (!obj) {
         return {};
     }
@@ -271,11 +311,12 @@ QString TaskSketchBasedParameters::make2DLabel(
         return QString::fromUtf8(section->Label.getValue());
     }
     else if (subValues.empty()) {
-        Base::Console().error("No valid subelement linked in %s\n", section->Label.getValue());
+        Base::Console().error("No valid subelement linked in {}\n", section->Label.getValue());
         return {};
     }
     else {
-        return QString::fromStdString((std::string(section->getNameInDocument()) + ":" + subValues[0]));
+        return QString::fromUtf8(section->Label.getValue()) + ":"
+            + QString::fromStdString(subValues[0]);
     }
 }
 

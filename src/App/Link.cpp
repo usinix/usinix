@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /****************************************************************************
  *   Copyright (c) 2017 Zheng Lei (realthunder) <realthunder.dev@gmail.com> *
  *                                                                          *
@@ -52,6 +54,18 @@ namespace sp = std::placeholders;
 
 using CharRange = boost::iterator_range<const char*>;
 
+namespace
+{
+bool isSuppressedLinkElement(const App::DocumentObject* obj)
+{
+    if (!obj || !obj->isDerivedFrom<App::LinkElement>()) {
+        return false;
+    }
+    auto ext = obj->getExtensionByType<App::SuppressibleExtension>(true);
+    return ext && ext->Suppressed.getValue();
+}
+}  // namespace
+
 ////////////////////////////////////////////////////////////////////////
 
 /*[[[cog
@@ -59,104 +73,85 @@ import LinkParams
 LinkParams.define()
 ]]]*/
 
-namespace
-{
-
-// Auto generated code. See class document of LinkParams.
-class LinkParamsP: public ParameterGrp::ObserverType
-{
+// Auto generated code (App/params_utils.py:209)
+namespace {
+class LinkParamsP: public ParameterGrp::ObserverType {
 public:
-    // Auto generated code. See class document of LinkParams.
     ParameterGrp::handle handle;
+    std::unordered_map<const char *,void(*)(LinkParamsP*),App::CStringHasher,App::CStringHasher> funcs;
 
-    // Auto generated code. See class document of LinkParams.
-    std::unordered_map<const char*, void (*)(LinkParamsP*), App::CStringHasher, App::CStringHasher>
-        funcs;
+    bool CopyOnChangeApplyToAll;
 
-    bool CopyOnChangeApplyToAll;  // Auto generated code. See class document of LinkParams.
-
-    // Auto generated code. See class document of LinkParams.
-    LinkParamsP()
-    {
-        handle = App::GetApplication().GetParameterGroupByPath(
-            "User parameter:BaseApp/Preferences/Link");
+    // Auto generated code (App/params_utils.py:247)
+    LinkParamsP() {
+        handle = App::GetApplication().GetParameterGroupByPath("User parameter:BaseApp/Preferences/Link");
         handle->Attach(this);
 
         CopyOnChangeApplyToAll = handle->GetBool("CopyOnChangeApplyToAll", true);
         funcs["CopyOnChangeApplyToAll"] = &LinkParamsP::updateCopyOnChangeApplyToAll;
     }
 
-    // Auto generated code. See class document of LinkParams.
-    ~LinkParamsP() override = default;
+    // Auto generated code (App/params_utils.py:265)
+    ~LinkParamsP() {
+    }
 
-    // Auto generated code. See class document of LinkParams.
-    void OnChange(Base::Subject<const char*>&, const char* sReason) override
-    {
-        if (!sReason) {
+    // Auto generated code (App/params_utils.py:272)
+    void OnChange(Base::Subject<const char*> &, const char* sReason) {
+        if(!sReason)
             return;
-        }
         auto it = funcs.find(sReason);
-        if (it == funcs.end()) {
+        if(it == funcs.end())
             return;
-        }
         it->second(this);
+        
     }
 
 
-    // Auto generated code. See class document of LinkParams.
-    static void updateCopyOnChangeApplyToAll(LinkParamsP* self)
-    {
+    // Auto generated code (App/params_utils.py:290)
+    static void updateCopyOnChangeApplyToAll(LinkParamsP *self) {
         self->CopyOnChangeApplyToAll = self->handle->GetBool("CopyOnChangeApplyToAll", true);
     }
 };
 
-// Auto generated code. See class document of LinkParams.
-LinkParamsP* instance()
-{
-    static LinkParamsP* inst = new LinkParamsP;
+// Auto generated code (App/params_utils.py:312)
+LinkParamsP *instance() {
+    static LinkParamsP *inst = new LinkParamsP;
     return inst;
 }
 
-}  // Anonymous namespace
+} // Anonymous namespace
 
-// Auto generated code. See class document of LinkParams.
-ParameterGrp::handle LinkParams::getHandle()
-{
+// Auto generated code (App/params_utils.py:323)
+ParameterGrp::handle LinkParams::getHandle() {
     return instance()->handle;
 }
 
-// Auto generated code. See class document of LinkParams.
-const char* LinkParams::docCopyOnChangeApplyToAll()
-{
-    return QT_TRANSLATE_NOOP(
-        "LinkParams",
-        "Stores the last user choice of whether to apply CopyOnChange setup to all links\n"
-        "that reference the same configurable object");
+// Auto generated code (App/params_utils.py:352)
+const char *LinkParams::docCopyOnChangeApplyToAll() {
+    return QT_TRANSLATE_NOOP("LinkParams",
+"Stores the last user choice of whether to apply CopyOnChange setup to all link\n"
+"that links to the same configurable object");
 }
 
-// Auto generated code. See class document of LinkParams.
-const bool& LinkParams::getCopyOnChangeApplyToAll()
-{
+// Auto generated code (App/params_utils.py:360)
+const bool & LinkParams::getCopyOnChangeApplyToAll() {
     return instance()->CopyOnChangeApplyToAll;
 }
 
-// Auto generated code. See class document of LinkParams.
-const bool& LinkParams::defaultCopyOnChangeApplyToAll()
-{
-    static const bool def = true;
+// Auto generated code (App/params_utils.py:368)
+const bool & LinkParams::defaultCopyOnChangeApplyToAll() {
+    const static bool def = true;
     return def;
 }
 
-// Auto generated code. See class document of LinkParams.
-void LinkParams::setCopyOnChangeApplyToAll(const bool& v)
-{
-    instance()->handle->SetBool("CopyOnChangeApplyToAll", v);
+// Auto generated code (App/params_utils.py:377)
+void LinkParams::setCopyOnChangeApplyToAll(const bool &v) {
+    instance()->handle->SetBool("CopyOnChangeApplyToAll",v);
     instance()->CopyOnChangeApplyToAll = v;
 }
 
-// Auto generated code. See class document of LinkParams.
-void LinkParams::removeCopyOnChangeApplyToAll()
-{
+// Auto generated code (App/params_utils.py:386)
+void LinkParams::removeCopyOnChangeApplyToAll() {
     instance()->handle->RemoveBool("CopyOnChangeApplyToAll");
 }
 //[[[end]]]
@@ -795,7 +790,7 @@ void LinkBaseExtension::setupCopyOnChange(DocumentObject* parent, bool checkSour
 bool LinkBaseExtension::setupCopyOnChange(
     DocumentObject* parent,
     DocumentObject* linked,
-    std::vector<boost::signals2::scoped_connection>* copyOnChangeConns,
+    std::vector<fastsignals::scoped_connection>* copyOnChangeConns,
     bool checkExisting)
 {
     if (!parent || !linked) {
@@ -1092,7 +1087,19 @@ int LinkBaseExtension::_getElementCountValue() const
 
 bool LinkBaseExtension::extensionHasChildElement() const
 {
-    if (!_getElementListValue().empty() || (_getElementCountValue() && _getShowElementValue())) {
+    if (isSuppressedLinkElement(getContainer())) {
+        return false;
+    }
+    const auto& elements = _getElementListValue();
+    if (!elements.empty()) {
+        for (auto obj : elements) {
+            if (obj && obj->isAttachedToDocument() && !isSuppressedLinkElement(obj)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (_getElementCountValue() && _getShowElementValue()) {
         return true;
     }
     if (getLinkClaimChildValue()) {
@@ -1415,9 +1422,12 @@ Base::Matrix4D LinkBaseExtension::getTransform(bool transform) const
 
 bool LinkBaseExtension::extensionGetSubObjects(std::vector<std::string>& ret, int reason) const
 {
+    if (isSuppressedLinkElement(getContainer())) {
+        return true;
+    }
     if (!getLinkedObjectProperty() && getElementListProperty()) {
         for (auto obj : getElementListProperty()->getValues()) {
-            if (obj && obj->isAttachedToDocument()) {
+            if (obj && obj->isAttachedToDocument() && !isSuppressedLinkElement(obj)) {
                 std::string name(obj->getNameInDocument());
                 name += '.';
                 ret.push_back(name);
@@ -1433,7 +1443,12 @@ bool LinkBaseExtension::extensionGetSubObjects(std::vector<std::string>& ret, in
             }
             else {
                 char index[30];
+                const auto& elements = _getElementListValue();
                 for (int i = 0, count = _getElementCountValue(); i < count; ++i) {
+                    if (i < static_cast<int>(elements.size())
+                        && isSuppressedLinkElement(elements[i])) {
+                        continue;
+                    }
                     snprintf(index, sizeof(index), "%d.", i);
                     ret.emplace_back(index);
                 }
@@ -1455,6 +1470,7 @@ bool LinkBaseExtension::extensionGetSubObject(DocumentObject*& ret,
 {
     ret = nullptr;
     auto obj = getContainer();
+    const bool suppressed = isSuppressedLinkElement(obj);
     if (!subname || !subname[0]) {
         ret = const_cast<DocumentObject*>(obj);
         Base::Matrix4D _mat;
@@ -1478,7 +1494,7 @@ bool LinkBaseExtension::extensionGetSubObject(DocumentObject*& ret,
             _mat = *mat;
         }
 
-        if (pyObj && !_getElementCountValue() && _getElementListValue().empty()
+        if (!suppressed && pyObj && !_getElementCountValue() && _getElementListValue().empty()
             && mySubElements.size() <= 1) {
             // Scale will be included here
             if (getScaleProperty() || getScaleVectorProperty()) {
@@ -1500,6 +1516,10 @@ bool LinkBaseExtension::extensionGetSubObject(DocumentObject*& ret,
         return true;
     }
 
+    if (suppressed) {
+        return true;
+    }
+
     if (mat) {
         *mat *= getTransform(transform);
     }
@@ -1512,6 +1532,15 @@ bool LinkBaseExtension::extensionGetSubObject(DocumentObject*& ret,
         if (!elements.empty()) {
             if (idx >= (int)elements.size() || !elements[idx]
                 || !elements[idx]->isAttachedToDocument()) {
+                return true;
+            }
+            if (isSuppressedLinkElement(elements[idx])) {
+                if (Base::Tools::isNullOrEmpty(subname)) {
+                    ret = elements[idx]->getSubObject(subname, nullptr, mat, true, depth + 1);
+                    if (!ret) {
+                        ret = elements[idx];
+                    }
+                }
                 return true;
             }
             ret = elements[idx]->getSubObject(subname, pyObj, mat, true, depth + 1);
@@ -1670,9 +1699,11 @@ DocumentObject* LinkBaseExtension::getTrueLinkedObject(bool recurse,
                                                        int depth,
                                                        bool noElement) const
 {
-    if (noElement && extensionIsDerivedFrom(LinkElement::getExtensionClassTypeId())
-        && !static_cast<const LinkElement*>(this)->canDelete()) {
-        return nullptr;
+    if (noElement) {
+        auto element = freecad_cast<const LinkElement*>(getContainer());
+        if (element && !element->canDelete()) {
+            return nullptr;
+        }
     }
 
     auto ret = getLink(depth);
@@ -2299,7 +2330,7 @@ void LinkBaseExtension::_handleChangedPropertyName(Base::XMLReader& reader,
                                                    const char* PropName)
 {
     if (strcmp(PropName, "SubElements") == 0
-        && strcmp(TypeName, PropertyStringList::getClassTypeId().getName()) == 0) {
+        && TypeName == PropertyStringList::getClassTypeId().getName()) {
         PropertyStringList prop;
         prop.setContainer(getContainer());
         prop.Restore(reader);
@@ -2733,6 +2764,7 @@ LinkElement::LinkElement()
 {
     LINK_PROPS_ADD(LINK_PARAMS_ELEMENT);
     LinkBaseExtension::initExtension(this);
+    SuppressibleExtension::initExtension(this);
 }
 
 bool LinkElement::canDelete() const
@@ -2795,6 +2827,17 @@ Base::Placement LinkElement::getPlacementOf(const std::string& sub, DocumentObje
     std::string newSub = Base::Tools::joinList(newNames, ".");
 
     return plc * subObj->getPlacementOf(newSub, targetObj);
+}
+
+void LinkElement::onChanged(const Property* prop)
+{
+    if (prop == &Suppressed && !isRestoring() && getDocument() && _LinkOwner.getValue()) {
+        if (auto owner = getDocument()->getObjectByID(_LinkOwner.getValue())) {
+            owner->touch();
+        }
+    }
+
+    inherited::onChanged(prop);
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////

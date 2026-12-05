@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 from Base.Metadata import export
 from Gui.ViewProviderGeometryObject import ViewProviderGeometryObject
 
@@ -12,5 +14,3 @@ class ViewProviderPartExt(ViewProviderGeometryObject):
     Author: David Carter (dcarter@davidcarter.ca)
     Licence: LGPL
     """
-
-    ...

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /**************************************************************************
  *                                                                         *
  *   Copyright (c) 2022 FreeCAD Project Association                        *
@@ -31,12 +33,7 @@
 #include "MetadataPy.cpp"
 
 using namespace Base;
-#ifndef XERCES_CPP_NAMESPACE_BEGIN
-#define XERCES_CPP_NAMESPACE_QUALIFIER
 using namespace XERCES_CPP_NAMESPACE;
-#else
-XERCES_CPP_NAMESPACE_USE
-#endif
 
 // Returns a string which represents the object e.g. when printed in Python
 std::string MetadataPy::representation() const
@@ -1026,10 +1023,8 @@ PyObject* MetadataPy::getFirstSupportedFreeCADVersion(PyObject* p)
     if (result != App::Meta::Version()) {
         return Py::new_reference_to(Py::String(result.str()));
     }
-    else {
-        Py_INCREF(Py_None);
-        return Py_None;
-    }
+    Py_INCREF(Py_None);
+    return Py_None;
 }
 
 PyObject* MetadataPy::getLastSupportedFreeCADVersion(PyObject* p)
@@ -1056,10 +1051,8 @@ PyObject* MetadataPy::getLastSupportedFreeCADVersion(PyObject* p)
     if (result != App::Meta::Version()) {
         return Py::new_reference_to(Py::String(result.str()));
     }
-    else {
-        Py_INCREF(Py_None);
-        return Py_None;
-    }
+    Py_INCREF(Py_None);
+    return Py_None;
 }
 
 PyObject* MetadataPy::supportsCurrentFreeCAD(PyObject* p)

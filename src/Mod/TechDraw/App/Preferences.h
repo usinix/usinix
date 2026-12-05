@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2020 WandererFan <wandererfan@gmail.com>                *
  *                                                                         *
@@ -20,8 +22,7 @@
  *                                                                         *
  ***************************************************************************/
 
-#ifndef Preferences_h_
-#define Preferences_h_
+#pragma once
 
 #include <Qt>
 #include <string>
@@ -42,6 +43,12 @@ class Color;
 namespace TechDraw
 {
 enum class ArrowType : int;
+
+enum class FaceFinderVersion {
+    v0_17 = 0,
+    v0_21 = 1,
+    v26_3 = 2
+};
 
 //getters for parameters used in multiple places.
 class TechDrawExport Preferences
@@ -148,6 +155,11 @@ public:
     static bool SnapViews();
     static double SnapLimitFactor();
 
+    static bool SnapDimensions();
+    static double SnapDimensionsTextFactor();
+    static double SnapDimensionsChainFactor();
+
+
     static Qt::KeyboardModifiers multiselectModifiers();
 
     static Qt::KeyboardModifiers balloonDragModifiers();
@@ -166,13 +178,15 @@ public:
     static bool snapDetailHighlights();
     static double detailSnapRadius();
 
-    static bool fixColorAlphaOnLoad();
-
     static bool showCenterMarks();
     static bool printCenterMarks();
+
+    static bool fixColorAlphaOnLoad();
+
+    static FaceFinderVersion faceFinderVersion();
+    static void setFaceFinderVersion(FaceFinderVersion version);
 
 };
 
 
 }//end namespace TechDraw
-#endif

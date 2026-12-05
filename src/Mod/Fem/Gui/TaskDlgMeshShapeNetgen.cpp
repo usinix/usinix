@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2013 Jürgen Riegel <FreeCAD@juergen-riegel.net>         *
  *                                                                         *
@@ -46,8 +48,7 @@ using namespace FemGui;
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
 TaskDlgMeshShapeNetgen::TaskDlgMeshShapeNetgen(FemGui::ViewProviderFemMeshShapeNetgen* obj)
-    : TaskDialog()
-    , param(nullptr)
+    : param(nullptr)
     , ViewProviderFemMeshShapeNetgen(obj)
 {
     FemMeshShapeNetgenObject = obj->getObject<Fem::FemMeshShapeNetgenObject>();
@@ -65,9 +66,9 @@ TaskDlgMeshShapeNetgen::~TaskDlgMeshShapeNetgen() = default;
 void TaskDlgMeshShapeNetgen::open()
 {
     // a transaction is already open at creation time of the mesh
-    if (!Gui::Command::hasPendingCommand()) {
+    if (!ViewProviderFemMeshShapeNetgen->getDocument()->hasPendingCommand()) {
         QString msg = tr("Edit FEM mesh");
-        Gui::Command::openCommand((const char*)msg.toUtf8());
+        FemMeshShapeNetgenObject->getDocument()->openTransaction((const char*)msg.toUtf8());
     }
 }
 
@@ -77,20 +78,22 @@ void TaskDlgMeshShapeNetgen::clicked(int button)
         if (QDialogButtonBox::Apply == button && param->touched) {
             Gui::WaitCursor wc;
             // May throw an exception which we must handle here
-            FemMeshShapeNetgenObject->execute();
+            FemMeshShapeNetgenObject->recomputeFeature();
+            FemMeshShapeNetgenObject->purgeTouched();
             param->setInfo();
             param->touched = false;
         }
     }
     catch (const Base::Exception& e) {
-        Base::Console().warning("FemMeshShapeNetgenObject::execute(): %s\n", e.what());
+        Base::Console().warning("FemMeshShapeNetgenObject::execute(): {}\n", e.what());
     }
 }
 
 bool TaskDlgMeshShapeNetgen::accept()
 {
+    App::Document* doc = FemMeshShapeNetgenObject->getDocument();
     try {
-        if (param->touched) {
+        if (param->touched || FemMeshShapeNetgenObject->isError()) {
             Gui::WaitCursor wc;
             bool ret = FemMeshShapeNetgenObject->recomputeFeature();
             if (!ret) {
@@ -100,7 +103,7 @@ bool TaskDlgMeshShapeNetgen::accept()
                     tr("Meshing failure"),
                     QString::fromStdString(FemMeshShapeNetgenObject->getStatusString())
                 );
-                return true;
+                return false;
             }
         }
 
@@ -111,15 +114,16 @@ bool TaskDlgMeshShapeNetgen::accept()
         }
 
         // FemSetNodesObject->Label.setValue(name->name);
-        App::Document* doc = FemMeshShapeNetgenObject->getDocument();
+        doc->commitTransaction();
+
         Gui::cmdAppDocument(doc, "recompute()");
         Gui::cmdGuiDocument(doc, "resetEdit()");
-        Gui::Command::commitCommand();
 
         return true;
     }
     catch (const Base::Exception& e) {
-        Base::Console().warning("TaskDlgMeshShapeNetgen::accept(): %s\n", e.what());
+        doc->abortTransaction();
+        Base::Console().warning("TaskDlgMeshShapeNetgen::accept(): {}\n", e.what());
     }
 
     return false;
@@ -127,13 +131,8 @@ bool TaskDlgMeshShapeNetgen::accept()
 
 bool TaskDlgMeshShapeNetgen::reject()
 {
-    // FemSetNodesObject->execute();
-    //     //Gui::Document* doc = Gui::Application::Instance->activeDocument();
-    //     //if(doc)
-    //     //    doc->resetEdit();
-    // param->MeshViewProvider->resetHighlightNodes();
-    Gui::Command::abortCommand();
     App::Document* doc = FemMeshShapeNetgenObject->getDocument();
+    doc->abortTransaction();
     Gui::cmdGuiDocument(doc, "resetEdit()");
     Gui::cmdAppDocument(doc, "recompute()");
 

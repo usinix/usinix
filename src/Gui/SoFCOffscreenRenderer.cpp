@@ -37,6 +37,10 @@
 
 #if defined(FC_OS_WIN32)
 # include <windows.h>
+#else
+# include <fcntl.h>
+# include <sys/stat.h>
+# include <unistd.h>
 #endif
 
 #if !defined(FC_OS_MACOSX)
@@ -217,8 +221,19 @@ void SoFCOffscreenRenderer::writeToImageFile(
 #ifdef FC_OS_WIN32
             FILE* fd = _wfopen(file.toStdWString().c_str(), L"w");
 #else
-            FILE* fd = fopen(filename, "w");
+            const int rawFd = ::open(
+                filename,
+                O_WRONLY | O_CREAT | O_TRUNC,
+                S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH
+            );
+            FILE* fd = rawFd >= 0 ? ::fdopen(rawFd, "w") : nullptr;
+            if (!fd && rawFd >= 0) {
+                ::close(rawFd);
+            }
 #endif
+            if (!fd) {
+                throw Base::FileException("Cannot open file for writing", filename);
+            }
             bool ok = writeToPostScript(fd);
             fclose(fd);
             if (!ok) {
@@ -230,8 +245,19 @@ void SoFCOffscreenRenderer::writeToImageFile(
 #ifdef FC_OS_WIN32
             FILE* fd = _wfopen(file.toStdWString().c_str(), L"w");
 #else
-            FILE* fd = fopen(filename, "w");
+            const int rawFd = ::open(
+                filename,
+                O_WRONLY | O_CREAT | O_TRUNC,
+                S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH
+            );
+            FILE* fd = rawFd >= 0 ? ::fdopen(rawFd, "w") : nullptr;
+            if (!fd && rawFd >= 0) {
+                ::close(rawFd);
+            }
 #endif
+            if (!fd) {
+                throw Base::FileException("Cannot open file for writing", filename);
+            }
             bool ok = writeToRGB(fd);
             fclose(fd);
             if (!ok) {
@@ -313,7 +339,7 @@ std::string SoFCOffscreenRenderer::createMIBA(const SbMatrix& mat) const
     com << " </View>\n";
     com << " <Source>\n";
     com << "  <Creator>Unknown</Creator>\n";
-    com << "  <CreationDate>" << QDateTime::currentDateTime().toString().toLatin1().constData()
+    com << "  <CreationDate>" << QDateTime::currentDateTime().toString().toUtf8().constData()
         << "</CreationDate>\n";
     com << "  <CreatingSystem>" << App::Application::getExecutableName() << " " << major << "."
         << minor << "</CreatingSystem>\n";

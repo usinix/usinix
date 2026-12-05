@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2021 Abdullah Tahiri <abdullah.tahiri.yo@gmail.com>     *
  *                                                                         *
@@ -34,6 +36,8 @@
 #include <Base/Exception.h>
 #include <Base/UnitsApi.h>
 
+#include <Mod/Sketcher/App/SketchObject.h>
+
 #include "EditModeCoinManagerParameters.h"
 #include "EditModeInformationOverlayCoinConverter.h"
 #include "ViewProviderSketchCoinAttorney.h"
@@ -57,6 +61,14 @@ EditModeInformationOverlayCoinConverter::EditModeInformationOverlayCoinConverter
 
 void EditModeInformationOverlayCoinConverter::convert(const Part::Geometry* geometry, int geoid)
 {
+    if (geoid >= 0) {
+        // Get the SketchObject from the ViewProvider.
+        if (auto* obj = viewProvider.getSketchObject()) {
+            if (obj->isInGroup(geoid, false)) {
+                return;
+            }
+        }
+    }
 
     if (geometry->is<Part::GeomBSplineCurve>()) {
         if (geoid < 0) {
@@ -216,7 +228,7 @@ void EditModeInformationOverlayCoinConverter::calculate(
                         e.reportException();
                         Base::Console().developerError(
                             "EditModeInformationOverlayCoinConverter",
-                            "Curvature graph for B-spline with GeoId=%d could not be calculated.\n",
+                            "Curvature graph for B-spline with GeoId={} could not be calculated.\n",
                             geoid
                         );
                         curvaturelist.emplace_back(0);
@@ -477,7 +489,6 @@ void EditModeInformationOverlayCoinConverter::addNode(const Result& result)
 
         SoSwitch* sw = new SoSwitch();
 
-        // hGrpsk->GetBool("BSplineControlPolygonVisible", true)
         sw->whichChild = isVisible<Result::calculationType>() ? SO_SWITCH_ALL : SO_SWITCH_NONE;
 
         SoSeparator* sep = new SoSeparator();

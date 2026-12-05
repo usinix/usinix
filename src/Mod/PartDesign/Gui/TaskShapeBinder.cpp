@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2015 Stefan Tröger <stefantroeger@gmx.net>              *
  *                                                                         *
@@ -197,7 +199,7 @@ void TaskShapeBinder::deleteItem()
     int row = ui->listWidgetReferences->currentRow();
     QListWidgetItem* item = ui->listWidgetReferences->takeItem(row);
     if (item) {
-        QByteArray data = item->text().toLatin1();
+        QByteArray data = item->text().toUtf8();
         delete item;
 
         // search inside the list of sub-elements
@@ -431,13 +433,14 @@ bool TaskDlgShapeBinder::accept()
                 throw Base::RuntimeError(vp->getObject()->getStatusString());
             }
             Gui::cmdGuiDocument(vp->getObject(), "resetEdit()");
-            Gui::Command::commitCommand();
+            vp->getDocument()->commitCommand();
         }
     }
     catch (const Base::Exception& e) {
+        vp->getDocument()->abortCommand();
         QMessageBox::warning(
             parameter,
-            tr("Input error"),
+            tr("Input Error"),
             QApplication::translate("Exception", e.what())
         );
         return false;
@@ -449,9 +452,10 @@ bool TaskDlgShapeBinder::accept()
 bool TaskDlgShapeBinder::reject()
 {
     if (!vp.expired()) {
-        App::Document* doc = vp->getObject()->getDocument();
         // roll back the done things (deletes 'vp')
-        Gui::Command::abortCommand();
+        // Gui::Command::abortCommand();
+        App::Document* doc = vp->getObject()->getDocument();
+        vp->getDocument()->abortCommand();
         Gui::cmdGuiDocument(doc, "resetEdit()");
         Gui::cmdAppDocument(doc, "recompute()");
     }

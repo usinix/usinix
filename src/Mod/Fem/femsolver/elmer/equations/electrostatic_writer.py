@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 # ***************************************************************************
 # *   Copyright (c) 2017 Markus Hovorka <m.hovorka@live.de>                 *
 # *   Copyright (c) 2020 Bernd Hahnebach <bernd@bimstatik.org>              *
@@ -123,7 +125,7 @@ class ESwriter:
                     )
 
     def handleElectrostaticBndConditions(self):
-        for obj in self.write.getMember("Fem::ConstraintElectrostaticPotential"):
+        for obj in self.write.getMember("Fem::ConstraintElectromagnetic"):
             if obj.References:
                 for name in obj.References[0][1]:
                     # output the FreeCAD label as comment
@@ -138,7 +140,7 @@ class ESwriter:
                         self.write.boundary(name, "Electric Flux", flux_density)
                     if obj.PotentialConstant:
                         self.write.boundary(name, "Potential Constant", True)
-                    if obj.ElectricInfinity:
+                    if obj.FarField:
                         self.write.boundary(name, "Electric Infinity BC", True)
                     if obj.ElectricForcecalculation:
                         self.write.boundary(name, "Calculate Electric Force", True)

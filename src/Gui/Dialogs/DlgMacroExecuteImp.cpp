@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2002 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -21,6 +23,7 @@
  ***************************************************************************/
 
 #include <QDesktopServices>
+#include <QDirIterator>
 #include <QInputDialog>
 #include <QLabel>
 #include <QMessageBox>
@@ -187,7 +190,16 @@ void DlgMacroExecuteImp::setupConnections()
 QStringList DlgMacroExecuteImp::filterFiles(const QString& folder)
 {
     QDir dir(folder, QLatin1String("*.FCMacro *.py"));
-    QStringList unfiltered = dir.entryList();              // all .fcmacro and .py files
+    QStringList unfiltered;  // all .fcmacro and .py files
+    QDirIterator it(
+        dir.path(),
+        QStringList() << "*.FCMacro" << "*.py",
+        QDir::Files,
+        QDirIterator::Subdirectories
+    );
+    while (it.hasNext()) {
+        unfiltered += dir.relativeFilePath(it.next());
+    }
     QString fileFilter = ui->LineEditFind->text();         // used to search by filename
     QString searchText = ui->LineEditFindInFiles->text();  // used to search in file content
 
@@ -642,7 +654,7 @@ Note: your changes will be applied when you next switch workbenches\n"));
         auto mc = dynamic_cast<MacroCommand*>(aCmd);
         if (mc && fn.compare(QLatin1String(mc->getScriptName())) == 0) {
             hasMacroCommand = true;
-            macroMenuText = QString::fromLatin1(mc->getMenuText());
+            macroMenuText = QString::fromUtf8(mc->getMenuText());
         }
     }
 
@@ -1116,7 +1128,11 @@ void DlgMacroExecuteImp::onAddonsButtonClicked()
  */
 void DlgMacroExecuteImp::onFolderButtonClicked()
 {
-    QString path = QString::fromStdString(App::Application::getUserMacroDir());
+    std::string macroDir = App::GetApplication()
+                               .GetParameterGroupByPath("User parameter:BaseApp/Preferences/Macro")
+                               ->GetASCII("MacroPath", App::Application::getUserMacroDir().c_str());
+    std::ranges::replace(macroDir, '/', PATHSEP);
+    QString path = QString::fromStdString(macroDir);
     QUrl url = QUrl::fromLocalFile(path);
     QDesktopServices::openUrl(url);
 }

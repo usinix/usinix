@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 # **************************************************************************
 #   Copyright (c) 2011 Juergen Riegel <FreeCAD@juergen-riegel.net>        *
 #                                                                         *
@@ -36,6 +38,7 @@ from PySide.QtGui import QApplication
 
 from PartDesignTests.TestMaterial import TestMaterial
 from PartDesignTests.TestActiveObject import TestActiveObject
+from PartDesignTests.TestSuppressed import TestSuppressedStrikethrough
 
 
 # timer runs this class in order to access modal dialog
@@ -107,6 +110,19 @@ class CallableCheckExemptionDialogWasClosed:
         self.test.assertIsNone(dialog, "Dialog box was not closed by accept()")
 
 
+class CallableRecordDialog:
+    def __init__(self):
+        self.dialogs = []
+
+    def __call__(self):
+        dialog = QApplication.activeModalWidget()
+        if dialog is not None:
+            self.dialogs.append(
+                dialog.text() if isinstance(dialog, QtGui.QMessageBox) else dialog.windowTitle()
+            )
+            QtCore.QTimer.singleShot(0, dialog, QtCore.SLOT("accept()"))
+
+
 App = FreeCAD
 Gui = FreeCADGui
 
@@ -169,7 +185,7 @@ class PartDesignGuiTestCases(unittest.TestCase):
         self.BodySource.addObject(self.Pad)
 
         self.Doc.recompute()
-        Gui.SendMsgToActiveView("ViewFit")
+        Gui.ActiveDocument.ActiveView.sendMessage("ViewFit")
 
         self.BodyTarget = self.Doc.addObject("PartDesign::Body", "Body")
 
@@ -237,7 +253,7 @@ class PartDesignGuiTestCases(unittest.TestCase):
         self.Pad.Offset = 0.000000
 
         self.Doc.recompute()
-        Gui.SendMsgToActiveView("ViewFit")
+        Gui.ActiveDocument.ActiveView.sendMessage("ViewFit")
 
         self.BodyTarget = self.Doc.addObject("PartDesign::Body", "Body")
 
@@ -311,18 +327,58 @@ class CreateSketch(unittest.TestCase):
         FreeCADGui.activateView("Gui::View3DInventor", True)
         FreeCADGui.activeView().setActiveObject("pdbody", App.activeDocument().Body)
         FreeCADGui.Selection.clearSelection()
-        FreeCADGui.Selection.addSelection(App.ActiveDocument.Body)
         FreeCADGui.runCommand("Std_OrthographicCamera", 1)
-        mw = FreeCADGui.getMainWindow()
         workflowcheck = CallableCheckExemptionDialog(self)
         QtCore.QTimer.singleShot(100, workflowcheck)
         FreeCADGui.runCommand("PartDesign_CompSketches", 0)
-        taskspanel = mw.findChild(QtGui.QWidget, "PartDesignGui__TaskFeaturePick")
-        self.assertTrue(taskspanel is not None)
-        if taskspanel is not None:
-            QtCore.QTimer.singleShot(0, taskspanel, QtCore.SLOT("hide()"))
+        activeDialog = FreeCADGui.Control.activeDialog()
+        self.assertIsNotNone(activeDialog)
+        if activeDialog is not None:
+            FreeCADGui.Control.closeDialog()
         App.closeDocument(App.ActiveDocument.Name)
         param.SetBool("NewSketchUseAttachmentDialog", useAttachmentSaved)
+
+
+class CreateBody(unittest.TestCase):
+    def runCreateBody(self):
+        recorder = CallableRecordDialog()
+        timer = QtCore.QTimer()
+        timer.setSingleShot(True)
+        timer.timeout.connect(recorder)
+        timer.start(500)
+        Gui.runCommand("PartDesign_Body")
+        timer.stop()
+        return recorder.dialogs
+
+    def testCreateBodyIgnoresSelectionInOtherDocument(self):
+        docA = App.newDocument("CreateBodyDocA")
+        box = docA.addObject("Part::Box", "Box")
+        docA.recompute()
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(box)
+        docB = App.newDocument("CreateBodyDocB")
+        try:
+            self.assertEqual(self.runCreateBody(), [])
+            bodies = [obj for obj in docB.Objects if obj.isDerivedFrom("PartDesign::Body")]
+            self.assertEqual(len(bodies), 1)
+            self.assertIsNone(bodies[0].BaseFeature)
+        finally:
+            App.closeDocument(docB.Name)
+            App.closeDocument(docA.Name)
+
+    def testCreateBodyUsesSelectionInActiveDocument(self):
+        doc = App.newDocument("CreateBodyDoc")
+        box = doc.addObject("Part::Box", "Box")
+        doc.recompute()
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(box)
+        try:
+            self.assertEqual(self.runCreateBody(), [])
+            bodies = [obj for obj in doc.Objects if obj.isDerivedFrom("PartDesign::Body")]
+            self.assertEqual(len(bodies), 1)
+            self.assertEqual(bodies[0].BaseFeature, box)
+        finally:
+            App.closeDocument(doc.Name)
 
 
 # class PartDesignGuiTestCases(unittest.TestCase):
