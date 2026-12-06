@@ -13773,14 +13773,21 @@ class T99PlanosNoNovoEsboco(unittest.TestCase):
                 time.sleep(0.02)
             self.assertTrue(FreeCADGui.Control.activeDialog(), "abre o painel de escolha do plano")
             self.assertTrue(all(vis(e) for e in eixos), "os eixos X, Y e Z aparecem com os planos")
+            def no_painel(w):
+                # só o Cancelar do painel de tarefas (pode haver outra caixa de botões visível na janela)
+                while w is not None:
+                    if "TaskView" in w.metaObject().className():
+                        return True
+                    w = w.parentWidget()
+                return False
             fim = time.time() + 3
             cancelar = []
-            while not cancelar and time.time() < fim:
+            while novo and not cancelar and time.time() < fim:
                 QtWidgets.QApplication.processEvents()
                 time.sleep(0.02)
                 cancelar = [b.button(QtWidgets.QDialogButtonBox.Cancel)
                             for b in FreeCADGui.getMainWindow().findChildren(QtWidgets.QDialogButtonBox)
-                            if b.isVisible() and b.button(QtWidgets.QDialogButtonBox.Cancel)]
+                            if b.isVisible() and b.button(QtWidgets.QDialogButtonBox.Cancel) and no_painel(b)]
             if cancelar:
                 cancelar[0].click()                       # como o usuário: Cancelar devolve a visibilidade
             else:
