@@ -3,7 +3,7 @@
 # - Só manualmente (Actions → "Publicar versão" → Run workflow, no ramo main). Desde 08/11/2026 enviar uma
 #   tag "v*" não publica mais nada (uma tag empurrada por engano publicou a 1.2.7 num commit antigo), e
 #   rodar o fluxo a partir de uma tag também não publica: só do main, com a versão preenchida.
-#   Versão com hífen (beta, rc) sai marcada como pré-lançamento.
+#   Versão com hífen (beta, rc) sai marcada como pré-lançamento; só ela pode sair de outro ramo (ex.: base-26.3).
 #     * com "versao" preenchida (ex.: 0.1.2-beta): compila, empacota, cria a tag v<versao> no commit
 #       e publica. É o caminho recomendado: guarda o cache de compilação para as próximas versões.
 #     * sem "versao": só compila e empacota; os arquivos ficam como artefatos por 3 dias.
@@ -124,7 +124,8 @@ jobs:
             fi
             # 24/11/2026: a 1.29.4 mudou C++ (barra de status) com BASE_MINIMA antiga; o atualizador aplicou só o
             # complemento e o C++ novo não chegou. C++ mudado desde a última versão publicada => BASE_MINIMA = esta.
-            anterior=$(gh api "repos/${REPO}/releases?per_page=1" --jq '.[0].tag_name' 2>/dev/null || true)
+            # 06/12/2026: ignora pré-lançamentos (ex.: teste do ramo base-26.3, outro código): compara com a última final
+            anterior=$(gh api "repos/${REPO}/releases?per_page=30" --jq '[.[] | select(.prerelease | not)][0].tag_name' 2>/dev/null || true)
             if [[ "$anterior" =~ ^v[0-9] ]]; then
               cpp=$(gh api "repos/${REPO}/compare/${anterior}...${SHA}" --paginate --jq '.files[].filename' 2>/dev/null \
                     | grep -E '\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$' || true)
@@ -381,7 +382,8 @@ jobs:
     if: >-
       !cancelled() && needs.pacotes.result == 'success' &&
       (needs.assinar.result == 'success' || needs.assinar.result == 'skipped') &&
-      github.ref == 'refs/heads/main' && github.event.inputs.versao != ''
+      github.event.inputs.versao != '' &&
+      (github.ref == 'refs/heads/main' || contains(github.event.inputs.versao, '-'))
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -19,6 +19,13 @@ FORA = {"__pycache__", ".pytest_cache"}
 
 
 def base_freecad():
+    """Versão da base FreeCAD, igual à de UsinixComplemento.base_freecad() no programa ("1.1.4", "26.3.0")."""
+    # FreeCAD 26+: a versão fica em version.json (o CMakeLists.txt só lê o arquivo); até a 1.1, no CMakeLists.txt
+    vj = os.path.join(RAIZ, "version.json")
+    if os.path.exists(vj):
+        with open(vj, encoding="utf-8") as f:
+            d = json.load(f)
+        return "%s.%s.%s" % (d["version_major"], d["version_minor"], d["version_patch"])
     txt = open(os.path.join(RAIZ, "CMakeLists.txt"), encoding="utf-8").read()
     partes = [re.search(r'set\(PACKAGE_VERSION_%s "(\d+)"\)' % k, txt).group(1) for k in ("MAJOR", "MINOR", "PATCH")]
     return ".".join(partes)
