@@ -10937,6 +10937,25 @@ class T75RoteirosDoEsboco(unittest.TestCase):
         self.assertEqual(len(sk.Geometry), 2)
         self.assertFalse(sk.getConstruction(1), "a linha normal saiu como construção (modo preso)")
 
+    def test_linha_de_construcao_vale_para_circulo_e_linha_normal_desliga(self):
+        # 1.32.4: a Linha de construção mudava os ícones de círculo, retângulo e arco para construção, mas
+        # ao escolher um deles o modo voltava ao normal. Agora o modo fica ligado; a "Linha" normal desliga.
+        sk = self.doc.addObject("Sketcher::SketchObject", "Esboco")
+        import Part
+        sk.addGeometry(Part.LineSegment(FreeCAD.Vector(0, 0, 0), FreeCAD.Vector(100, 0, 0)))
+        self._editar(sk)
+        self._linha((10.0, 20.0), (90.0, 30.0), "Sketcher_CreateConstructionLine")
+        self._linha((30.0, 60.0), (45.0, 60.0), "Sketcher_CreateCircle")     # centro e um ponto do raio
+        self.assertEqual(len(sk.Geometry), 3, [g.TypeId for g in sk.Geometry])
+        self.assertTrue(sk.getConstruction(1), "a linha de construção saiu normal")
+        self.assertEqual(sk.Geometry[2].TypeId, "Part::GeomCircle")
+        self.assertTrue(sk.getConstruction(2), "o círculo depois da linha de construção saiu normal")
+        self._linha((10.0, 80.0), (90.0, 90.0))                                # Linha normal desliga o modo
+        self._linha((70.0, 60.0), (80.0, 60.0), "Sketcher_CreateCircle")
+        self.assertEqual(len(sk.Geometry), 5, [g.TypeId for g in sk.Geometry])
+        self.assertFalse(sk.getConstruction(3), "a Linha normal saiu como construção")
+        self.assertFalse(sk.getConstruction(4), "o círculo depois da Linha normal saiu como construção")
+
     def test_alternar_construcao_nao_passa_para_o_proximo_esboco(self):
         import Part
         sk1 = self.doc.addObject("Sketcher::SketchObject", "Primeiro")
