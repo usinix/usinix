@@ -15,6 +15,22 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.32.4 — 06/12/2026
+
+### Esboço
+
+- **Linha de construção vale para as outras ferramentas:** depois de escolher Linha de construção, círculo,
+  retângulo, arco e as demais também desenham em construção, como os ícones já mostravam (antes voltavam ao
+  normal ao serem escolhidas). Para voltar à geometria normal, escolha Linha; sair do esboço também desliga.
+- **Sem queda ao fechar o documento durante o giro da câmera:** fechar o arquivo enquanto a vista ainda
+  deslizava até o plano do novo esboço podia derrubar o Usinix.
+
+### Preparação para o FreeCAD 26.3
+
+- **Posicionamento no menu do botão direito:** esboços e recursos presos a um plano voltam a mostrar a
+  opção Posicionamento, que o FreeCAD 26.3 só oferece quando o posicionamento é editável.
+- **Ponto da origem do primeiro corpo:** também recebe o nome "Ponto de origem", como os dos demais corpos.
+
 ## 1.32.3 — 04/12/2026
 
 ### Simulação
