@@ -467,6 +467,10 @@ def animar_camera(view, ori=None, centro=None, altura=None, duracao_ms=420, cent
     h0 = cam.height.getValue() if orto else None
     h1 = altura if (orto and altura is not None) else h0
     est = {"t0": None, "c1": c1, "extra": 0}   # o relógio começa no 1º quadro (o FreeCAD pode estar ocupado)
+    try:
+        dono = FreeCADGui.ActiveDocument.Document.Name
+    except Exception:
+        dono = None
     tm = QtCore.QTimer(QtWidgets.QApplication.instance())
     tm.setInterval(15)
     _ESTADO["deslize"] = tm
@@ -482,6 +486,10 @@ def animar_camera(view, ori=None, centro=None, altura=None, duracao_ms=420, cent
 
     def passo():
         try:
+            if dono is not None and dono not in FreeCAD.listDocuments():
+                # documento fechado no meio do movimento: a vista já foi destruída (mexer nela derrubava)
+                parar_animacao()
+                return
             if est["t0"] is None:
                 est["t0"] = time.time()
             t = min(1.0, (time.time() - est["t0"]) * 1000.0 / max(1, duracao_ms))

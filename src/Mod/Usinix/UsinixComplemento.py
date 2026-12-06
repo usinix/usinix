@@ -43,7 +43,8 @@ TENTATIVAS_MAX = 2
 # 1.30.0: C++ novo (Novo corpo pergunta antes de usar a seleção como base; Posicionamento de peça presa edita o
 # deslocamento da fixação)
 # 1.30.1: C++ novo (Novo corpo ignora, sem aviso, a seleção que já pertence a um corpo)
-BASE_MINIMA = "1.30.1"
+# 1.32.4: C++ novo (Linha de construção deixa o modo construção ligado para círculo, retângulo, arco...)
+BASE_MINIMA = "1.32.4"
 
 _estado = {"aqui": None, "usuario": False, "delegou": None, "motivo": ""}
 

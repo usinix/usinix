@@ -10684,11 +10684,13 @@ class T74MaisSolidosEmCartoes(unittest.TestCase):
             FreeCADGui.Control.closeDialog()
 
     def _circulos(self):
-        c1 = self.doc.addObject("Part::Circle", "Base")
-        c1.Radius = 10
-        c2 = self.doc.addObject("Part::Circle", "Topo")
-        c2.Radius = 5
-        c2.Placement.Base = FreeCAD.Vector(0, 0, 30)
+        # perfis como fios fechados: no FreeCAD 26.3 a transição só lista formas com um fio fechado
+        # (o Part::Circle, que é só uma aresta, deixou de aparecer na lista)
+        import Part
+        c1 = self.doc.addObject("Part::Feature", "Base")
+        c1.Shape = Part.Wire(Part.makeCircle(10))
+        c2 = self.doc.addObject("Part::Feature", "Topo")
+        c2.Shape = Part.Wire(Part.makeCircle(5, FreeCAD.Vector(0, 0, 30)))
         self.doc.recompute()
         return c1, c2
 
@@ -10934,6 +10936,25 @@ class T75RoteirosDoEsboco(unittest.TestCase):
         self.doc.recompute()
         self.assertEqual(len(sk.Geometry), 2)
         self.assertFalse(sk.getConstruction(1), "a linha normal saiu como construção (modo preso)")
+
+    def test_linha_de_construcao_vale_para_circulo_e_linha_normal_desliga(self):
+        # 1.32.4: a Linha de construção mudava os ícones de círculo, retângulo e arco para construção, mas
+        # ao escolher um deles o modo voltava ao normal. Agora o modo fica ligado; a "Linha" normal desliga.
+        sk = self.doc.addObject("Sketcher::SketchObject", "Esboco")
+        import Part
+        sk.addGeometry(Part.LineSegment(FreeCAD.Vector(0, 0, 0), FreeCAD.Vector(100, 0, 0)))
+        self._editar(sk)
+        self._linha((10.0, 20.0), (90.0, 30.0), "Sketcher_CreateConstructionLine")
+        self._linha((30.0, 60.0), (45.0, 60.0), "Sketcher_CreateCircle")     # centro e um ponto do raio
+        self.assertEqual(len(sk.Geometry), 3, [g.TypeId for g in sk.Geometry])
+        self.assertTrue(sk.getConstruction(1), "a linha de construção saiu normal")
+        self.assertEqual(sk.Geometry[2].TypeId, "Part::GeomCircle")
+        self.assertTrue(sk.getConstruction(2), "o círculo depois da linha de construção saiu normal")
+        self._linha((10.0, 80.0), (90.0, 90.0))                                # Linha normal desliga o modo
+        self._linha((70.0, 60.0), (80.0, 60.0), "Sketcher_CreateCircle")
+        self.assertEqual(len(sk.Geometry), 5, [g.TypeId for g in sk.Geometry])
+        self.assertFalse(sk.getConstruction(3), "a Linha normal saiu como construção")
+        self.assertFalse(sk.getConstruction(4), "o círculo depois da Linha normal saiu como construção")
 
     def test_alternar_construcao_nao_passa_para_o_proximo_esboco(self):
         import Part
@@ -13740,19 +13761,43 @@ class T99PlanosNoNovoEsboco(unittest.TestCase):
             FreeCADGui.ActiveDocument.ActiveView.setActiveObject("pdbody", corpo)
             eixos = [f for f in corpo.Origin.OriginFeatures if f.Role.endswith("_Axis")]
             self.assertEqual(len(eixos), 3)
+            # FreeCAD 26.3: os eixos ficam com Visibility verdadeira e quem aparece/some é a origem
+            novo = int(FreeCAD.Version()[0]) >= 26
+
+            def vis(e):
+                return bool(e.ViewObject.Visibility) and (not novo or bool(corpo.Origin.ViewObject.Visibility))
             FreeCADGui.runCommand("PartDesign_NewSketch", 0)
             fim = time.time() + 3
-            while not all(e.ViewObject.Visibility for e in eixos) and time.time() < fim:
+            while not all(vis(e) for e in eixos) and time.time() < fim:
                 QtWidgets.QApplication.processEvents()
                 time.sleep(0.02)
             self.assertTrue(FreeCADGui.Control.activeDialog(), "abre o painel de escolha do plano")
-            self.assertTrue(all(e.ViewObject.Visibility for e in eixos), "os eixos X, Y e Z aparecem com os planos")
-            FreeCADGui.Control.closeDialog()
-            fim = time.time() + 2
-            while any(e.ViewObject.Visibility for e in eixos) and time.time() < fim:
+            self.assertTrue(all(vis(e) for e in eixos), "os eixos X, Y e Z aparecem com os planos")
+            def no_painel(w):
+                # só o Cancelar do painel de tarefas (pode haver outra caixa de botões visível na janela)
+                while w is not None:
+                    if "TaskView" in w.metaObject().className():
+                        return True
+                    w = w.parentWidget()
+                return False
+            fim = time.time() + 3
+            cancelar = []
+            while novo and not cancelar and time.time() < fim:
                 QtWidgets.QApplication.processEvents()
                 time.sleep(0.02)
-            self.assertFalse(any(e.ViewObject.Visibility for e in eixos), "ao fechar, os eixos voltam a sumir")
+                cancelar = [b.button(QtWidgets.QDialogButtonBox.Cancel)
+                            for b in FreeCADGui.getMainWindow().findChildren(QtWidgets.QDialogButtonBox)
+                            if b.isVisible() and b.button(QtWidgets.QDialogButtonBox.Cancel) and no_painel(b)]
+            if cancelar:
+                cancelar[0].click()                       # como o usuário: Cancelar devolve a visibilidade
+            else:
+                FreeCADGui.Control.closeDialog()
+            fim = time.time() + 2
+            while any(vis(e) for e in eixos) and time.time() < fim:
+                QtWidgets.QApplication.processEvents()
+                time.sleep(0.02)
+            self.assertFalse(any(vis(e) for e in eixos), "ao fechar, os eixos voltam a sumir: %s %s %s" % (
+                [e.ViewObject.Visibility for e in eixos], corpo.Origin.ViewObject.Visibility, len(cancelar)))
         finally:
             try:
                 FreeCADGui.Control.closeDialog()
@@ -16104,14 +16149,17 @@ class T117AbrirNoLinuxETema(unittest.TestCase):
 
     def test_apprun_usa_fontconfig_do_sistema(self):
         raiz = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
-        apprun = os.path.join(raiz, "package", "rattler-build", "linux", "AppDir", "AppRun")
-        if not os.path.isfile(apprun):
+        # base 1.1: package/rattler-build; base 26.3: package/bundle
+        candidatos = [os.path.join(raiz, "package", d, "linux", "AppDir", "AppRun") for d in ("bundle", "rattler-build")]
+        apprun = next((c for c in candidatos if os.path.isfile(c)), None)
+        if apprun is None:
             self.skipTest("fonte do pacote não disponível")
         texto = open(apprun, encoding="utf-8").read()
         self.assertIn("LD_PRELOAD=", texto)
         self.assertIn("libfontconfig.so.1", texto)
         self.assertIn("USINIX_FONTCONFIG_EMBUTIDO", texto)
-        self.assertLess(texto.index("LD_PRELOAD="), texto.index('MAIN="$HERE/usr/bin/usinix"'))
+        self.assertRegex(texto, r'MAIN="\$\{?HERE\}?/usr/bin/usinix"')
+        self.assertLess(texto.index("LD_PRELOAD="), texto.index("/usr/bin/usinix\""))
 
 
 class T118TrabalhosNaBarra(unittest.TestCase):
@@ -20673,7 +20721,8 @@ class T157AchadosT15aT18(unittest.TestCase):
             self.assertEqual(trechos, [30.0, 80.0, 120.0], rot)
             self.assertEqual(len([k for k, v in rot if k.startswith("Ø 40")]), 1, rot)  # sem repetir no círculo
             frente = [v for v in g.Views if v.Type == "Front"][0]
-            comp = [d for d in cotas if d.Label == "Comprimento total"][0]
+            # (no FreeCAD 26.3 apagar a folha deixa as cotas da volta anterior: o rótulo ganha número)
+            comp = [d for d in cotas if d.Label.startswith("Comprimento total")][0]
             self.assertEqual(comp.Type, "DistanceX")                                   # eixo na horizontal
             self.assertIs(comp.References2D[0][0], frente)
             self.doc.removeObject(p.Name)

@@ -204,11 +204,23 @@ CmdSketcherCreateLine::CmdSketcherCreateLine()
     eType = ForEdit;
 }
 
-CONSTRUCTION_UPDATE_ACTION(CmdSketcherCreateLine, "Sketcher_CreateLine")
+// Usinix: "Linha" é sempre a linha normal (é ela que desliga o modo construção), então o ícone não muda
+void CmdSketcherCreateLine::updateAction(int mode)
+{
+    Q_UNUSED(mode);
+}
 
 void CmdSketcherCreateLine::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
+    // Usinix: a "Linha" normal desliga o modo construção ligado pela "Linha de construção"
+    if (geometryCreationMode != GeometryCreationMode::Normal) {
+        geometryCreationMode = GeometryCreationMode::Normal;
+        Gui::Application::Instance->commandManager().updateCommands(
+            "ToggleConstruction",
+            static_cast<int>(geometryCreationMode)
+        );
+    }
     ActivateHandler(getActiveGuiDocument(), std::make_unique<DrawSketchHandlerLine>());
 }
 
@@ -218,46 +230,22 @@ bool CmdSketcherCreateLine::isActive()
 }
 
 // Construction line (Usinix) ==========================================
-// A line drawn directly as construction geometry: the creation mode switches to construction while
-// the tool is active and goes back to what it was when the tool ends.
+// Liga o modo construção e desenha uma linha. O modo fica ligado depois da ferramenta: círculo, retângulo,
+// arco etc. também saem como construção (os ícones mostram isso). A "Linha" normal desliga; sair do esboço
+// também (ViewProviderSketch::setEdit).
 
 class DrawSketchHandlerConstructionLine: public DrawSketchHandlerLine
 {
 public:
-    // Clicar de novo na ferramenta cria a nova antes de destruir a anterior: o modo original é guardado
-    // só pela primeira (contador), senão a segunda guardaria "construção" e o esboço ficaria preso nela.
     DrawSketchHandlerConstructionLine()
     {
-        if (active()++ == 0) {
-            savedMode() = geometryCreationMode;
+        if (geometryCreationMode != GeometryCreationMode::Construction) {
+            geometryCreationMode = GeometryCreationMode::Construction;
+            Gui::Application::Instance->commandManager().updateCommands(
+                "ToggleConstruction",
+                static_cast<int>(geometryCreationMode)
+            );
         }
-        setMode(GeometryCreationMode::Construction);
-    }
-    ~DrawSketchHandlerConstructionLine() override
-    {
-        if (--active() == 0) {
-            setMode(savedMode());
-        }
-    }
-
-private:
-    static void setMode(GeometryCreationMode mode)
-    {
-        geometryCreationMode = mode;
-        Gui::Application::Instance->commandManager().updateCommands(
-            "ToggleConstruction",
-            static_cast<int>(mode)
-        );
-    }
-    static int& active()
-    {
-        static int n = 0;
-        return n;
-    }
-    static GeometryCreationMode& savedMode()
-    {
-        static GeometryCreationMode m = GeometryCreationMode::Normal;
-        return m;
     }
 };
 

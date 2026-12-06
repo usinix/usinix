@@ -325,6 +325,10 @@ def enxugar(menu):
     resto = [a for a in acoes if a not in ficam and not a.isSeparator() and a.isVisible()
              and (_programando() or a.objectName() not in SO_PROGRAMACAO)
              and (a.isEnabled() or a.objectName() not in ("Std_Cut", "Std_Paste"))]
+    if not any(a.objectName() == "Std_Placement" for a in acoes):
+        a = _posicionamento()
+        if a is not None:
+            resto.append(a)
     for a in acoes:
         menu.removeAction(a)
     grupos = [topo, usinix, renomear + fechar + dia]
@@ -351,6 +355,19 @@ def enxugar(menu):
             menu.addSeparator()
         menu.addMenu(mais)
     return menu
+
+
+def _posicionamento():
+    """FreeCAD 26.3 só põe "Posicionamento" no menu quando o Placement é editável: esboço e recurso presos a um
+    plano ficavam sem ele (o Usinix abre o deslocamento da fixação). Devolve a ação, se cabe na seleção."""
+    try:
+        sel = FreeCADGui.Selection.getSelection()
+        if len(sel) != 1 or "Placement" not in sel[0].PropertiesList:
+            return None
+        acoes = FreeCADGui.Command.get("Std_Placement").getAction()
+        return acoes[0] if acoes else None
+    except Exception:
+        return None
 
 
 def _grupo_de(a, acoes):

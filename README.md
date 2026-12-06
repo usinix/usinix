@@ -35,7 +35,10 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.32.3** (04/12/2026): correção na Simulação ao fechar o documento e preparação dos
+**Versão atual: 1.32.4** (06/12/2026): Linha de construção deixa círculo, retângulo e arco em
+construção; sem queda ao fechar o documento durante o giro da câmera do novo esboço.
+
+Na 1.32.3: correção na Simulação ao fechar o documento e preparação dos
 painéis para o FreeCAD 26.3.
 
 Na 1.32.2: o menu Linha do esboço sem a opção de construção repetida.
