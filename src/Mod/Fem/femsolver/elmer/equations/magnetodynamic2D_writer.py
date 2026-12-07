@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 # ***************************************************************************
 # *   Copyright (c) 2023 Uwe Stöhr <uwestoehr@lyx.org>                      *
 # *                                                                         *
@@ -27,6 +29,8 @@ __url__ = "https://www.freecad.org"
 
 ## \addtogroup FEM
 #  @{
+
+import math
 
 from FreeCAD import Console
 from FreeCAD import Units
@@ -65,7 +69,8 @@ class MgDyn2Dwriter:
         s["Exec Solver"] = "Always"
         s["Procedure"] = sifio.FileAttr("MagnetoDynamics/MagnetoDynamicsCalcFields")
         if equation.IsHarmonic:
-            s["Angular Frequency"] = equation.AngularFrequency.getValueAs("Hz")
+            frequency = equation.Frequency.getValueAs("Hz")
+            s["Angular Frequency"] = frequency * 2 * math.pi
         s["Potential Variable"] = "Potential"
         if equation.CalculateCurrentDensity is True:
             s["Calculate Current Density"] = True
@@ -199,8 +204,12 @@ class MgDyn2Dwriter:
                     )
             self.write.handled(obj)
 
+        for name in bodies:
+            if equation.CalculateJouleHeating:
+                self.write.bodyForce(name, "Joule Heat", True)
+
     def handleMagnetodynamic2DBndConditions(self, equation):
-        for obj in self.write.getMember("Fem::ConstraintElectrostaticPotential"):
+        for obj in self.write.getMember("Fem::ConstraintElectromagnetic"):
             if obj.References:
                 for name in obj.References[0][1]:
                     # output the FreeCAD label as comment
@@ -215,18 +224,34 @@ class MgDyn2Dwriter:
                                 potential = obj.AV_im_3.getValueAs("Wb/m")
                                 self.write.boundary(name, "Potential im", potential)
 
-                    if obj.ElectricInfinity:
+                    elif obj.BoundaryCondition == "Neumann":
+                        if obj.EnableMagnetic_1:
+                            b_1 = obj.Magnetic_re_1.getValueAs("Wb/m^2")
+                            self.write.boundary(name, "Magnetic Flux Density 1", b_1)
+                            if equation.IsHarmonic:
+                                b_1 = obj.Magnetic_im_1.getValueAs("Wb/m^2")
+                                self.write.boundary(name, "Magnetic Flux Density 1 im", b_1)
+
+                        if obj.EnableMagnetic_2:
+                            b_2 = obj.Magnetic_re_2.getValueAs("Wb/m^2")
+                            self.write.boundary(name, "Magnetic Flux Density 2", b_2)
+                            if equation.IsHarmonic:
+                                b_2 = obj.Magnetic_im_2.getValueAs("Wb/m^2")
+                                self.write.boundary(name, "Magnetic Flux Density 2 im", b_2)
+
+                    if obj.FarField:
                         self.write.boundary(name, "Infinity BC", True)
+
                 self.write.handled(obj)
 
     def handleMagnetodynamic2DEquation(self, bodies, equation):
         for b in bodies:
-            if equation.IsHarmonic and (equation.AngularFrequency == 0):
+            if equation.IsHarmonic and (equation.Frequency == 0):
                 raise general_writer.WriteError("The angular frequency must not be zero.\n\n")
             self.write.equation(b, "Name", equation.Name)
             if equation.IsHarmonic:
-                frequency = equation.AngularFrequency.getValueAs("Hz")
-                self.write.equation(b, "Angular Frequency", frequency)
+                frequency = equation.Frequency.getValueAs("Hz")
+                self.write.equation(b, "Angular Frequency", frequency * 2 * math.pi)
 
 
 ##  @}

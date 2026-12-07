@@ -174,7 +174,7 @@
       <location filename="../../InitGui.py" line="137"/>
       <location filename="../../InitGui.py" line="150"/>
       <source>If OpenSCAD execution fails to load the temporary file, use FreeCAD's OpenSCAD Workbench Preferences to change the transfer mechanism.</source>
-      <translation>若OpenSCAD引擎加载临时文件失败，请前往FreeCAD首选项 → OpenSCAD工作台 → 更改通信方式。‌。</translation>
+      <translation>若OpenSCAD引擎加载临时文件失败，请前往FreeCAD偏好设置 → OpenSCAD工作台 → 更改通信方式。‌</translation>
     </message>
     <message>
       <location filename="../../InitGui.py" line="145"/>
@@ -223,11 +223,6 @@
       <location filename="../../OpenSCADCommands.py" line="372"/>
       <source>Add OpenSCAD Element</source>
       <translation>添加OpenSCAD元素</translation>
-    </message>
-    <message>
-      <location filename="../../OpenSCADCommands.py" line="141"/>
-      <source>Converts edges to faces</source>
-      <translation>将边转换为面</translation>
     </message>
     <message>
       <location filename="../../OpenSCADCommands.py" line="303"/>
@@ -432,6 +427,11 @@
     <message>
       <location filename="../../OpenSCADCommands.py" line="138"/>
       <source>Convert Edges to Faces</source>
+      <translation>将边转换为面</translation>
+    </message>
+    <message>
+      <location filename="../../OpenSCADCommands.py" line="141"/>
+      <source>Converts edges to faces</source>
       <translation>将边转换为面</translation>
     </message>
   </context>

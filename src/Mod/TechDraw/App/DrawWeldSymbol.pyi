@@ -1,5 +1,8 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 from Base.Metadata import export
 from TechDraw.DrawView import DrawView
+
 
 @export(
     Include="Mod/TechDraw/App/DrawWeldSymbol.h",
@@ -9,7 +12,7 @@ from TechDraw.DrawView import DrawView
 class DrawWeldSymbol(DrawView):
     """
     Feature for adding welding tiles to leader lines
-    
+
     Author: WandererFan (wandererfan@gmail.com)
     License: LGPL-2.1-or-later
     """

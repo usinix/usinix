@@ -30,6 +30,8 @@
     </message>
     <message>
       <location filename="../../DlgPrefsMeasureAppearanceImp.ui" line="76"/>
+      <location filename="../../DlgPrefsMeasureAppearanceImp.ui" line="176"/>
+      <location filename="../../DlgPrefsMeasureAppearanceImp.ui" line="208"/>
       <source> px</source>
       <translation> px</translation>
     </message>
@@ -38,21 +40,15 @@
       <source>Background color</source>
       <translation>Color de fondo</translation>
     </message>
-  </context>
-  <context>
-    <name>App::Property</name>
     <message>
-      <location filename="../../../MeasureCOM.py" line="62"/>
-      <source>Element to measure</source>
-      <translation>Elemento a medir</translation>
+      <location filename="../../DlgPrefsMeasureAppearanceImp.ui" line="166"/>
+      <source>Arrow Radius</source>
+      <translation>Radio de flecha</translation>
     </message>
-  </context>
-  <context>
-    <name>App::PropertyVector</name>
     <message>
-      <location filename="../../../MeasureCOM.py" line="69"/>
-      <source>The result location</source>
-      <translation>La ubicación del resultado</translation>
+      <location filename="../../DlgPrefsMeasureAppearanceImp.ui" line="198"/>
+      <source>Arrow Height</source>
+      <translation>Altura de flecha</translation>
     </message>
   </context>
   <context>
@@ -64,103 +60,108 @@
     </message>
     <message>
       <location filename="../../QuickMeasure.cpp" line="223"/>
-      <location filename="../../QuickMeasure.cpp" line="260"/>
+      <location filename="../../QuickMeasure.cpp" line="269"/>
       <source>Nominal distance: %1</source>
       <translation>Distancia nominal: %1</translation>
     </message>
     <message>
       <location filename="../../QuickMeasure.cpp" line="226"/>
+      <source>Nominal distance: %1, Axis distance: %2</source>
+      <translation>Distancia nominal: %1, Distancia del eje: %2</translation>
+    </message>
+    <message>
+      <location filename="../../QuickMeasure.cpp" line="233"/>
       <source>Area: %1</source>
       <translation>Área: %1</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="230"/>
+      <location filename="../../QuickMeasure.cpp" line="239"/>
       <source>Area: %1, Radius: %2</source>
       <translation>Área: %1, Radio: %2</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="234"/>
+      <location filename="../../QuickMeasure.cpp" line="243"/>
       <source>Area: %1, Diameter: %2</source>
       <translation>Área: %1, Diámetro: %2</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="243"/>
+      <location filename="../../QuickMeasure.cpp" line="252"/>
       <source>Total area: %1, Axis distance: %2</source>
       <translation>Área total: %1, Distancia del eje: %2</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="248"/>
+      <location filename="../../QuickMeasure.cpp" line="257"/>
       <source>Total area: %1, Axis distance: %2, Axis angle: %3</source>
       <translation>Área total: %1, distancia del eje: %2, ángulo del eje: %3</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="257"/>
+      <location filename="../../QuickMeasure.cpp" line="266"/>
       <source>Total length: %1</source>
       <translation>Longitud total: %1</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="263"/>
+      <location filename="../../QuickMeasure.cpp" line="272"/>
       <source>Angle: %1, Total length: %2</source>
       <translation>Ángulo: %1, longitud total: %2</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="267"/>
+      <location filename="../../QuickMeasure.cpp" line="276"/>
       <source>Length: %1</source>
       <translation>Longitud: %1</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="270"/>
+      <location filename="../../QuickMeasure.cpp" line="279"/>
       <source>Radius: %1</source>
       <translation>Radio: %1</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="273"/>
+      <location filename="../../QuickMeasure.cpp" line="282"/>
       <source>Diameter: %1</source>
       <translation>Diámetro: %1</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="276"/>
+      <location filename="../../QuickMeasure.cpp" line="285"/>
       <source>Distance: %1</source>
       <translation>Distancia: %1</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="279"/>
+      <location filename="../../QuickMeasure.cpp" line="288"/>
       <source>Minimum distance: %1</source>
       <translation>Distancia mínima: %1</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="283"/>
+      <location filename="../../QuickMeasure.cpp" line="292"/>
       <source>Minimum distance: %1, Axis distance: %2</source>
       <translation>Distancia mínima: %1, Distancia del eje: %2</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="289"/>
+      <location filename="../../QuickMeasure.cpp" line="298"/>
       <source>Minimum distance: %1, Center distance: %2</source>
       <translation>Distancia mínima: %1, Distancia central: %2</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="296"/>
-      <location filename="../../QuickMeasure.cpp" line="313"/>
+      <location filename="../../QuickMeasure.cpp" line="305"/>
+      <location filename="../../QuickMeasure.cpp" line="322"/>
       <source>Total length: %1, Center distance: %2</source>
       <translation>Longitud total: %1, Distancia central: %2</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="303"/>
+      <location filename="../../QuickMeasure.cpp" line="312"/>
       <source>Total length: %1, Center distance: %2, Axis angle: %3</source>
       <translation>Longitud total: %1, Distancia central: %2, Ángulo del eje: %3</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="318"/>
+      <location filename="../../QuickMeasure.cpp" line="327"/>
       <source>Center surface distance: %1</source>
       <translation>Distancia de superficie central: %1</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="323"/>
+      <location filename="../../QuickMeasure.cpp" line="332"/>
       <source>Center axis distance: %1</source>
       <translation>Distancia central del eje: %1</translation>
     </message>
     <message>
-      <location filename="../../QuickMeasure.cpp" line="326"/>
+      <location filename="../../QuickMeasure.cpp" line="335"/>
       <source>Center axis distance: %1, Axis angle: %2</source>
       <translation>Distancia central del eje: %1, Ángulo del eje: %2</translation>
     </message>
@@ -168,7 +169,7 @@
   <context>
     <name>QObject</name>
     <message>
-      <location filename="../../AppMeasureGui.cpp" line="109"/>
+      <location filename="../../AppMeasureGui.cpp" line="117"/>
       <source>Measure</source>
       <translation>Medida</translation>
     </message>
@@ -183,74 +184,99 @@
     <message>
       <location filename="../../Command.cpp" line="52"/>
       <location filename="../../Command.cpp" line="54"/>
-      <source>Measure a feature</source>
-      <translation>Medir una característica</translation>
+      <source>Measures a feature</source>
+      <translation>Mide una función</translation>
     </message>
   </context>
   <context>
     <name>MeasureGui::TaskMeasure</name>
     <message>
-      <location filename="../../TaskMeasure.cpp" line="67"/>
+      <location filename="../../TaskMeasure.cpp" line="138"/>
       <source>Measurement</source>
       <translation>Medición</translation>
     </message>
     <message>
-      <location filename="../../TaskMeasure.cpp" line="88"/>
-      <source>Show Delta:</source>
-      <translation>Mostrar Delta:</translation>
-    </message>
-    <message>
-      <location filename="../../TaskMeasure.cpp" line="94"/>
+      <location filename="../../TaskMeasure.cpp" line="149"/>
       <source>Auto Save</source>
       <translation>Auto-Guardar</translation>
     </message>
     <message>
-      <location filename="../../TaskMeasure.cpp" line="98"/>
+      <location filename="../../TaskMeasure.cpp" line="153"/>
       <source>Auto saving of the last measurement when starting a new measurement. Use the Shift key to temporarily invert the behaviour.</source>
       <translation>Guardado automático de la última medición al iniciar una nueva medición. Utilice la tecla Mayús para invertir temporalmente el comportamiento.</translation>
     </message>
     <message>
-      <location filename="../../TaskMeasure.cpp" line="103"/>
+      <location filename="../../TaskMeasure.cpp" line="158"/>
       <source>Additive Selection</source>
       <translation>Selección aditiva</translation>
     </message>
     <message>
-      <location filename="../../TaskMeasure.cpp" line="109"/>
+      <location filename="../../TaskMeasure.cpp" line="162"/>
       <source>If checked, new selection will be added to the measurement. If unchecked, the Ctrl key must be pressed to add a selection to the current measurement otherwise a new measurement will be started</source>
       <translation>Si está marcado, se añadirá una nueva selección a la medida. Si no está marcado, la tecla Ctrl debe ser presionada para agregar una selección a la medición actual de lo contrario se iniciará una nueva medición</translation>
     </message>
     <message>
-      <location filename="../../TaskMeasure.cpp" line="122"/>
+      <location filename="../../TaskMeasure.cpp" line="175"/>
       <source>Settings</source>
       <translation>Configuración</translation>
     </message>
     <message>
-      <location filename="../../TaskMeasure.cpp" line="134"/>
+      <location filename="../../TaskMeasure.cpp" line="187"/>
       <source>Auto</source>
       <translation>Automático</translation>
     </message>
     <message>
-      <location filename="../../TaskMeasure.cpp" line="160"/>
-      <source>Mode:</source>
-      <translation>Modo:</translation>
+      <location filename="../../TaskMeasure.cpp" line="222"/>
+      <source>Mode</source>
+      <translation>Modo</translation>
     </message>
     <message>
-      <location filename="../../TaskMeasure.cpp" line="162"/>
-      <source>Result:</source>
-      <translation>Resultado:</translation>
+      <location filename="../../TaskMeasure.cpp" line="228"/>
+      <source>Result</source>
+      <translation>Resultado</translation>
     </message>
     <message>
-      <location filename="../../TaskMeasure.cpp" line="197"/>
+      <location filename="../../TaskMeasure.cpp" line="530"/>
+      <source>%1 auto-save</source>
+      <translation>%1 guardado automático</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMeasure.cpp" line="534"/>
+      <source>%1 start new measurement</source>
+      <translation>%1 inicia una nueva medición</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMeasure.cpp" line="534"/>
+      <source>%1 add to measurement</source>
+      <translation>%1 añadir a la medición</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMeasure.cpp" line="740"/>
+      <source>%1 new measurement, %2 toggle auto-save</source>
+      <translation>%1 nueva medición, %2 alternar guardado automático</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMeasure.cpp" line="745"/>
+      <source>%1 add to measurement, %2 toggle auto-save</source>
+      <translation>%1 añadir a la medición, %2 alternar guardado automático</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMeasure.cpp" line="820"/>
+      <source>Show Delta</source>
+      <translation>Mostrar Delta</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMeasure.cpp" line="263"/>
       <source>Saves the measurement in the active document</source>
       <translation>Guarda la medición en el documento activo</translation>
     </message>
     <message>
-      <location filename="../../TaskMeasure.cpp" line="203"/>
+      <location filename="../../TaskMeasure.cpp" line="269"/>
       <source>Close</source>
       <translation>Cerrar</translation>
     </message>
     <message>
-      <location filename="../../TaskMeasure.cpp" line="204"/>
+      <location filename="../../TaskMeasure.cpp" line="270"/>
       <source>Close the measurement task.</source>
       <translation>Cerrar la tarea de medición.</translation>
     </message>
@@ -258,52 +284,275 @@
   <context>
     <name>QPlatformTheme</name>
     <message>
-      <location filename="../../TaskMeasure.cpp" line="196"/>
+      <location filename="../../TaskMeasure.cpp" line="262"/>
       <source>Save</source>
       <translation>Guardar</translation>
     </message>
   </context>
   <context>
-    <name>TaskMeasure</name>
+    <name>TaskMassProperties</name>
     <message>
-      <location filename="../../../InitGui.py" line="46"/>
-      <source>Center of mass</source>
-      <translation>Centro de masa</translation>
+      <location filename="../../TaskMassProperties.ui" line="38"/>
+      <source>Objects to measure</source>
+      <translation>Objetos a medir</translation>
     </message>
     <message>
-      <location filename="../../../App/AppMeasure.cpp" line="115"/>
+      <location filename="../../TaskMassProperties.ui" line="58"/>
+      <source>Reference</source>
+      <translation>Referencia</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="83"/>
+      <source>Center of gravity</source>
+      <translation>Centro de gravedad</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="110"/>
+      <source>Custom</source>
+      <translation>Personalizado</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="124"/>
+      <source>Select…</source>
+      <translation>Seleccionar...</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="137"/>
+      <source>mm, kg, kg*mm^2</source>
+      <translation>mm, kg, kg*mm^2</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="142"/>
+      <source>m, kg, kg*m^2</source>
+      <translation>m, kg, kg*m^2</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="147"/>
+      <source>in, lb, lb*in^2</source>
+      <translation>in, lb, lb*in^2</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="152"/>
+      <source>ft, lb, lb*ft^2</source>
+      <translation>ft, lb, lb*ft^2</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="172"/>
+      <source>Volume</source>
+      <translation>Volumen</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="186"/>
+      <source>Mass</source>
+      <translation>Masa</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="200"/>
+      <source>Density</source>
+      <translation>Densidad</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="214"/>
+      <source>Surface area</source>
+      <translation>Área superficial</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="254"/>
+      <location filename="../../TaskMassProperties.ui" line="387"/>
+      <source>X</source>
+      <translation>X</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="281"/>
+      <location filename="../../TaskMassProperties.ui" line="414"/>
+      <source>Y</source>
+      <translation>Y</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="308"/>
+      <location filename="../../TaskMassProperties.ui" line="441"/>
+      <source>Z</source>
+      <translation>Z</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="339"/>
+      <location filename="../../TaskMassProperties.ui" line="472"/>
+      <source>Create Datum Point</source>
+      <translation>Crear punto de referencia</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="503"/>
+      <source>Inertia Matrix</source>
+      <translation>Matriz de inercia</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="531"/>
+      <source>Jox</source>
+      <translation>Jox</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="545"/>
+      <source>Jxy</source>
+      <translation>Jxy</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="559"/>
+      <source>Jzx</source>
+      <translation>Jzx</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="573"/>
+      <source>Joy</source>
+      <translation>Joy</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="587"/>
+      <source>Jzy</source>
+      <translation>Jzy</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="601"/>
+      <source>Joz</source>
+      <translation>Joz</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="625"/>
+      <source>Principal Moments of Inertia</source>
+      <translation>Principales momentos de inercia</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="650"/>
+      <source>J1</source>
+      <translation>J1</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="677"/>
+      <source>J2</source>
+      <translation>J2</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="704"/>
+      <source>J3</source>
+      <translation>J3</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="749"/>
+      <source>Create Principal Axes LCS</source>
+      <translation>Crear ejes principales LCS</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.ui" line="790"/>
+      <source>Inertia around axis</source>
+      <translation>Inercia alrededor del eje</translation>
+    </message>
+  </context>
+  <context>
+    <name>TaskMeasure</name>
+    <message>
+      <location filename="../../../App/AppMeasure.cpp" line="121"/>
       <source>Distance</source>
       <translation>Distancia</translation>
     </message>
     <message>
-      <location filename="../../../App/AppMeasure.cpp" line="123"/>
+      <location filename="../../../App/AppMeasure.cpp" line="129"/>
       <source>Distance Free</source>
       <translation>Distancia libre</translation>
     </message>
     <message>
-      <location filename="../../../App/AppMeasure.cpp" line="131"/>
+      <location filename="../../../App/AppMeasure.cpp" line="137"/>
       <source>Angle</source>
       <translation>Ángulo</translation>
     </message>
     <message>
-      <location filename="../../../App/AppMeasure.cpp" line="139"/>
+      <location filename="../../../App/AppMeasure.cpp" line="145"/>
       <source>Length</source>
       <translation>Longitud</translation>
     </message>
     <message>
-      <location filename="../../../App/AppMeasure.cpp" line="147"/>
+      <location filename="../../../App/AppMeasure.cpp" line="153"/>
       <source>Position</source>
       <translation>Posición</translation>
     </message>
     <message>
-      <location filename="../../../App/AppMeasure.cpp" line="155"/>
+      <location filename="../../../App/AppMeasure.cpp" line="161"/>
       <source>Area</source>
       <translation>Área</translation>
     </message>
     <message>
-      <location filename="../../../App/AppMeasure.cpp" line="163"/>
+      <location filename="../../../App/AppMeasure.cpp" line="169"/>
+      <source>Diameter</source>
+      <translation>Diámetro</translation>
+    </message>
+    <message>
+      <location filename="../../../App/AppMeasure.cpp" line="177"/>
       <source>Radius</source>
       <translation>Radio</translation>
+    </message>
+    <message>
+      <location filename="../../../App/AppMeasure.cpp" line="185"/>
+      <source>Geometric Center</source>
+      <translation>Centro geométrico</translation>
+    </message>
+  </context>
+  <context>
+    <name>MassPropertiesGui::TaskMassProperties</name>
+    <message>
+      <location filename="../../TaskMassProperties.cpp" line="355"/>
+      <source>Parameters</source>
+      <translation>Parámetros</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.cpp" line="358"/>
+      <source>Physical Properties</source>
+      <translation>Propiedades físicas</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.cpp" line="361"/>
+      <source>Center of Gravity</source>
+      <translation>Centro de gravedad</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.cpp" line="362"/>
+      <source>Center of Volume</source>
+      <translation>Centro del volumen</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.cpp" line="363"/>
+      <source>Inertia</source>
+      <translation>Inercia</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.cpp" line="444"/>
+      <source>Close</source>
+      <translation>Cerrar</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.cpp" line="447"/>
+      <source>Save</source>
+      <translation>Guardar</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.cpp" line="451"/>
+      <source>Reset</source>
+      <translation>Reiniciar</translation>
+    </message>
+    <message>
+      <location filename="../../TaskMassProperties.cpp" line="1236"/>
+      <source> (Average)</source>
+      <translation> (Promedio)</translation>
+    </message>
+  </context>
+  <context>
+    <name>StdCmdMassProperties</name>
+    <message>
+      <location filename="../../Command.cpp" line="97"/>
+      <source>Mass Properties</source>
+      <translation>Propiedades de masa</translation>
+    </message>
+    <message>
+      <location filename="../../Command.cpp" line="98"/>
+      <source>Calculates mass properties of selected objects</source>
+      <translation>Calcula las propiedades de masa de los objetos seleccionados</translation>
     </message>
   </context>
 </TS>

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2012-2013 Luke Parry <l.parry@warwick.ac.uk>            *
  *                                                                         *
@@ -20,12 +22,12 @@
  *                                                                         *
  ***************************************************************************/
 
-#ifndef DRAWINGGUI_QGRAPHICSITEMVIEW_H
-#define DRAWINGGUI_QGRAPHICSITEMVIEW_H
+#pragma once
 
 #include <Mod/TechDraw/TechDrawGlobal.h>
+#include <Mod/TechDraw/App/DrawView.h>
 
-#include <boost/signals2.hpp>
+#include <fastsignals/signal.h>
 
 #include <QColor>
 #include <QFont>
@@ -34,8 +36,10 @@
 #include <QPen>
 #include <QPointF>
 
+#include <Base/BaseClass.h>
 #include <Base/Parameter.h>
 #include <Base/Vector3D.h>
+#include <Gui/ViewProvider.h>
 
 #include "QGIUserTypes.h"
 #include "QGCustomBorder.h"
@@ -102,6 +106,11 @@ public:
     const std::string getViewNameAsString() const;
     void setViewFeature(TechDraw::DrawView *obj);
     TechDraw::DrawView * getViewObject() const;
+    template<typename T>
+    T* getViewObject() const
+    {
+        return freecad_cast<T*>(getViewObject());
+    }
     MDIViewPage* getMDIViewPage() const;
 
     double getScale();
@@ -125,14 +134,15 @@ public:
     void makeMark(Base::Vector3d pos, QColor color = Qt::red);
     void makeMark(QPointF pos, QColor color = Qt::red);
 
-
+    std::string getScaleString(std::string originalString);
+    std::string getRefString(std::string originalString);
     /** Methods to ensure that Y-Coordinates are orientated correctly.
      * @{ */
-    void setPosition(qreal xPos, qreal yPos);
     qreal getY() { return y() * -1; }
     bool isInnerView() const { return m_innerView; }
     void isInnerView(bool state) { m_innerView = state; }
     QGIViewClip* getClipGroup();
+    virtual void updatePositionFromFeatureXY();
 
     bool isSnapping() const { return snapping; }
     void snapPosition(QPointF& position);
@@ -151,10 +161,17 @@ public:
     QColor getSettingColor() { return m_colSetting; }
     void   setSettingColor(QColor color) { m_colSetting = color; }
 
+    QRectF getFrameRect() const { return m_frameRect; }
+
     virtual void setStack(int z);
     virtual void setStackFromVP();
 
     static Gui::ViewProvider* getViewProvider(App::DocumentObject* obj);
+    template<typename T>
+    static T* getViewProvider(App::DocumentObject* obj)
+    {
+        return freecad_cast<T*>(getViewProvider(obj));
+    }
     static ViewProviderPage* getViewProviderPage(TechDraw::DrawView* dView);
 
     static int calculateFontPixelSize(double sizeInMillimetres);
@@ -177,13 +194,12 @@ public:
     void mousePressEvent(QGraphicsSceneMouseEvent *event) override;
     void mouseMoveEvent(QGraphicsSceneMouseEvent *event) override;
     void mouseReleaseEvent(QGraphicsSceneMouseEvent *event) override;
+    void mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event) override;
 
     template <typename T>
     std::vector<T> getObjects(std::vector<int> indexes);
 
     bool pseudoEventFilter(QGraphicsItem *watched, QEvent *event) { return sceneEventFilter(watched, event); }
-
-    static bool hasSelectedChildren(QGIView* parent);
 
     bool isExporting() const;
 
@@ -205,6 +221,7 @@ protected:
     virtual void updateFrameVisibility();
     bool shouldShowFromViewProvider() const;
     bool shouldShowFrame() const;
+    bool isViewSelected() const;
 
     Base::Reference<ParameterGrp> getParmGroupCol();
 
@@ -218,6 +235,8 @@ private:
     bool m_innerView;                                                  //View is inside another View
     bool m_multiselectActivated;
     bool snapping;
+
+    QRectF m_frameRect;
 
     QPen m_pen;
     QBrush m_brush;
@@ -234,7 +253,7 @@ private:
     QPen m_decorPen;
     double m_lockWidth;
     double m_lockHeight;
-    int m_zOrder;
+    int m_zOrder{0};
     bool m_isHovered{false};
     bool m_snapped{false};
 
@@ -245,9 +264,8 @@ private:
                        QPointF& outCaptionPos,
                        QPointF& outLabelPos,
                        QPointF& outLockPos) const;
+
+    bool m_inhibitSnapOnPosChange{false};
 };
 
 } // namespace
-
-#endif // DRAWINGGUI_QGRAPHICSITEMVIEW_H
-

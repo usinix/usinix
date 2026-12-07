@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2002 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -35,6 +37,7 @@
 #include <Base/Console.h>
 #include <Base/Exception.h>
 #include <Base/Interpreter.h>
+#include <Base/Parameter.h>
 #include <Base/ProgramVersion.h>
 #include <Base/Reader.h>
 #include <Base/Writer.h>
@@ -47,6 +50,7 @@
 #include "Application.h"
 #include "Document.h"
 #include "DocumentObject.h"
+#include "Expression.h"
 #include "MaterialPy.h"
 #include "ObjectIdentifier.h"
 
@@ -440,7 +444,7 @@ void PropertyEnumeration::Restore(Base::XMLReader& reader)
         // If the enum is empty at this stage do not print a warning
         if (_enum.hasEnums()) {
             Base::Console().developerWarning(std::string("PropertyEnumeration"),
-                                             "Enumeration index %d is out of range, ignore it\n",
+                                             "Enumeration index {} is out of range, ignore it\n",
                                              val);
         }
         val = getValue();
@@ -470,7 +474,7 @@ void PropertyEnumeration::setPyObject(PyObject* value)
         }
         return;
     }
-    else if (PyUnicode_Check(value)) {
+    if (PyUnicode_Check(value)) {
         std::string str = PyUnicode_AsUTF8(value);
         if (_enum.contains(str.c_str())) {
             aboutToSetValue();
@@ -483,7 +487,7 @@ void PropertyEnumeration::setPyObject(PyObject* value)
         }
         return;
     }
-    else if (PySequence_Check(value)) {
+    if (PySequence_Check(value)) {
 
         try {
             std::vector<std::string> values;
@@ -584,13 +588,11 @@ const boost::any PropertyEnumeration::getPathValue(const ObjectIdentifier& path)
         getPyPathValue(path, res);
         return pyObjectToAny(res, false);
     }
-    else if (p == ".String") {
+    if (p == ".String") {
         auto v = getValueAsString();
         return std::string(v ? v : "");
     }
-    else {
-        return getValue();
-    }
+    return getValue();
 }
 
 bool PropertyEnumeration::getPyPathValue(const ObjectIdentifier& path, Py::Object& r) const
@@ -768,6 +770,54 @@ void PropertyIntegerConstraint::setPyObject(PyObject* value)
     }
 }
 
+void PropertyIntegerConstraint::Save(Base::Writer& writer) const
+{
+    writer.Stream() << writer.ind()
+                    << "<Integer value=\"" << _lValue << "\"";
+    if (_ConstStruct && _ConstStruct->isDeletable()) {
+        long minimum = _ConstStruct->LowerBound;
+        long maximum = _ConstStruct->UpperBound;
+        long stepsize = _ConstStruct->StepSize;
+        writer.Stream() << " min=\"" << minimum << "\""
+                        << " max=\"" << maximum << "\""
+                        << " step=\"" << stepsize << "\"";
+    }
+    writer.Stream() << "/>\n";
+}
+
+void PropertyIntegerConstraint::Restore(Base::XMLReader& reader)
+{
+    // read my Element
+    reader.readElement("Integer");
+    // get the value of my Attribute
+    setValue(reader.getAttribute<long>("value"));
+
+    bool createConstraint = false;
+    long minimum = std::numeric_limits<int>::lowest();
+    long maximum = std::numeric_limits<int>::max();
+    long stepsize = 1.0;
+    if (reader.hasAttribute("min")) {
+        minimum = reader.getAttribute<long>("min");
+        createConstraint = true;
+    }
+    if (reader.hasAttribute("max")) {
+        maximum = reader.getAttribute<long>("max");
+        createConstraint = true;
+    }
+    if (reader.hasAttribute("step")) {
+        stepsize = reader.getAttribute<long>("step");
+    }
+
+    if (createConstraint) {
+        Constraints* c = new Constraints();
+        c->setDeletable(true);
+        c->LowerBound = minimum;
+        c->UpperBound = maximum;
+        c->StepSize = stepsize;
+        setConstraints(c);
+    }
+}
+
 //**************************************************************************
 //**************************************************************************
 // PropertyPercent
@@ -874,6 +924,95 @@ unsigned int PropertyIntegerList::getMemSize() const
 
 
 //**************************************************************************
+//**************************************************************************
+// PropertyIntPairList
+//++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+TYPESYSTEM_SOURCE(App::PropertyIntPairList, App::PropertyLists)
+
+PyObject* PropertyIntPairList::getPyObject()
+{
+    Py::List result(getSize());
+    for (int i = 0; i < getSize(); ++i) {
+        Py::Tuple pair(2);
+        pair.setItem(0, Py::Long(_lValueList[i].first));
+        pair.setItem(1, Py::Long(_lValueList[i].second));
+        result.setItem(i, pair);
+    }
+    return Py::new_reference_to(result);
+}
+
+void PropertyIntPairList::setPyObject(PyObject* value)
+{
+    // The outer sequence always represents the list, even when it has two entries.
+    PropertyLists::setPyObject(value);
+}
+
+PropertyIntPairList::IntPair PropertyIntPairList::getPyValue(PyObject* item) const
+{
+    if ((!PyTuple_Check(item) && !PyList_Check(item)) || PySequence_Size(item) != 2) {
+        throw Base::TypeError("Expected a pair of integers");
+    }
+    Py::Sequence pair(item);
+    if (!PyLong_Check(pair[0].ptr()) || !PyLong_Check(pair[1].ptr())) {
+        throw Base::TypeError("Pair components must be integers");
+    }
+    int firstOverflow = 0;
+    int secondOverflow = 0;
+    const long first = PyLong_AsLongAndOverflow(pair[0].ptr(), &firstOverflow);
+    const long second = PyLong_AsLongAndOverflow(pair[1].ptr(), &secondOverflow);
+    if (firstOverflow || secondOverflow) {
+        throw Py::OverflowError("Pair component is outside the range of a C++ long");
+    }
+    return {first, second};
+}
+
+void PropertyIntPairList::Save(Base::Writer& writer) const
+{
+    writer.Stream() << writer.ind() << "<IntPairList count=\"" << getSize() << "\">" << endl;
+    writer.incInd();
+    for (const auto& [first, second] : _lValueList) {
+        writer.Stream() << writer.ind() << "<Pair first=\"" << first << "\" second=\"" << second
+                        << "\"/>" << endl;
+    }
+    writer.decInd();
+    writer.Stream() << writer.ind() << "</IntPairList>" << endl;
+}
+
+void PropertyIntPairList::Restore(Base::XMLReader& reader)
+{
+    reader.readElement("IntPairList");
+    const int count = reader.getAttribute<int>("count");
+    if (count < 0) {
+        throw Base::ValueError("Integer pair list size must not be negative");
+    }
+    std::vector<IntPair> values;
+    values.reserve(count);
+    for (int i = 0; i < count; ++i) {
+        reader.readElement("Pair");
+        values.emplace_back(reader.getAttribute<long>("first"), reader.getAttribute<long>("second"));
+    }
+    reader.readEndElement("IntPairList");
+    setValues(values);
+}
+
+Property* PropertyIntPairList::Copy() const
+{
+    auto* copy = new PropertyIntPairList();
+    copy->_lValueList = _lValueList;
+    return copy;
+}
+
+void PropertyIntPairList::Paste(const Property& from)
+{
+    setValues(dynamic_cast<const PropertyIntPairList&>(from)._lValueList);
+}
+
+unsigned int PropertyIntPairList::getMemSize() const
+{
+    return static_cast<unsigned int>(_lValueList.size() * sizeof(IntPair));
+}
+
 //**************************************************************************
 // PropertyIntegerSet
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1270,6 +1409,54 @@ void PropertyFloatConstraint::setPyObject(PyObject* value)
     }
 }
 
+void PropertyFloatConstraint::Save(Base::Writer& writer) const
+{
+    writer.Stream() << writer.ind()
+                    << "<Float value=\"" << _dValue << "\"";
+    if (_ConstStruct && _ConstStruct->isDeletable()) {
+        double minimum = _ConstStruct->LowerBound;
+        double maximum = _ConstStruct->UpperBound;
+        double stepsize = _ConstStruct->StepSize;
+        writer.Stream() << " min=\"" << minimum << "\""
+                        << " max=\"" << maximum << "\""
+                        << " step=\"" << stepsize << "\"";
+    }
+    writer.Stream() << "/>\n";
+}
+
+void PropertyFloatConstraint::Restore(Base::XMLReader& reader)
+{
+    // read my Element
+    reader.readElement("Float");
+    // get the value of my Attribute
+    setValue(reader.getAttribute<double>("value"));
+
+    bool createConstraint = false;
+    double minimum = std::numeric_limits<double>::lowest();
+    double maximum = std::numeric_limits<double>::max();
+    double stepsize = 1.0;
+    if (reader.hasAttribute("min")) {
+        minimum = reader.getAttribute<double>("min");
+        createConstraint = true;
+    }
+    if (reader.hasAttribute("max")) {
+        maximum = reader.getAttribute<double>("max");
+        createConstraint = true;
+    }
+    if (reader.hasAttribute("step")) {
+        stepsize = reader.getAttribute<double>("step");
+    }
+
+    if (createConstraint) {
+        Constraints* c = new Constraints();
+        c->setDeletable(true);
+        c->LowerBound = minimum;
+        c->UpperBound = maximum;
+        c->StepSize = stepsize;
+        setConstraints(c);
+    }
+}
+
 //**************************************************************************
 // PropertyPrecision
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1321,14 +1508,12 @@ double PropertyFloatList::getPyValue(PyObject* item) const
     if (PyFloat_Check(item)) {
         return PyFloat_AsDouble(item);
     }
-    else if (PyLong_Check(item)) {
+    if (PyLong_Check(item)) {
         return static_cast<double>(PyLong_AsLong(item));
     }
-    else {
-        std::string error = std::string("type in list must be float, not ");
-        error += item->ob_type->tp_name;
-        throw Base::TypeError(error);
-    }
+    std::string error = std::string("type in list must be float, not ");
+    error += item->ob_type->tp_name;
+    throw Base::TypeError(error);
 }
 
 void PropertyFloatList::Save(Base::Writer& writer) const
@@ -1448,11 +1633,11 @@ void PropertyString::setValue(const char* newValue)
             // OnProposedLabelChange has changed the new value to what the current value is
             return;
         }
-        if (!propChanges.empty() && !GetApplication().getActiveTransaction()) {
+        if (!propChanges.empty() && obj->getDocument()->getBookedTransactionID() == 0) {
             commit = true;
             std::ostringstream str;
             str << "Change " << obj->getNameInDocument() << ".Label";
-            GetApplication().setActiveTransaction(str.str().c_str());
+            obj->getDocument()->openTransaction(str.str().c_str());
         }
     }
 
@@ -1465,7 +1650,7 @@ void PropertyString::setValue(const char* newValue)
     }
 
     if (commit) {
-        GetApplication().closeActiveTransaction();
+        obj->getDocument()->commitTransaction();
     }
 }
 
@@ -1509,7 +1694,7 @@ void PropertyString::Save(Base::Writer& writer) const
     auto verifyXMLString = [this](std::string& input) {
         const std::string output = this->validateXMLString(input);
         if (output != input) {
-            Base::Console().warning("XML output: Validate invalid string:\n'%s'\n'%s'\n",
+            Base::Console().warning("XML output: Validate invalid string:\n'{}'\n'{}'\n",
                                     input, output);
         }
         return output;
@@ -1519,7 +1704,15 @@ void PropertyString::Save(Base::Writer& writer) const
     writer.Stream() << writer.ind() << "<String ";
     bool exported = false;
     if (obj && obj->isAttachedToDocument() && obj->isExporting() && &obj->Label == this) {
-        if (obj->allowDuplicateLabel()) {
+        static ParameterGrp::handle documentPrefs;
+        if (!documentPrefs) {
+            documentPrefs =
+                GetApplication().GetParameterGroupByPath("User parameter:BaseApp/Preferences/Document");
+        }
+
+        const bool preserveDuplicateLabels =
+            obj->allowDuplicateLabel() || documentPrefs->GetBool("DuplicateLabels");
+        if (preserveDuplicateLabels) {
             writer.Stream() << "restore=\"1\" ";
         }
         else if (_cValue == obj->getNameInDocument()) {
@@ -1583,30 +1776,11 @@ unsigned int PropertyString::getMemSize() const
 void PropertyString::setPathValue(const ObjectIdentifier& path, const boost::any& value)
 {
     verifyPath(path);
-    if (value.type() == typeid(bool)) {
-        setValue(boost::any_cast<bool>(value) ? "True" : "False");
-    }
-    else if (value.type() == typeid(int)) {
-        setValue(std::to_string(boost::any_cast<int>(value)));
-    }
-    else if (value.type() == typeid(long)) {
-        setValue(std::to_string(boost::any_cast<long>(value)));
-    }
-    else if (value.type() == typeid(double)) {
-        setValue(std::to_string(App::any_cast<double>(value)));
-    }
-    else if (value.type() == typeid(float)) {
-        setValue(std::to_string(App::any_cast<float>(value)));
-    }
-    else if (value.type() == typeid(Quantity)) {
-        setValue(boost::any_cast<Quantity>(value).getUserString().c_str());
-    }
-    else if (value.type() == typeid(std::string)) {
+    if (value.type() == typeid(std::string)) {
         setValue(boost::any_cast<const std::string &>(value));
     }
     else {
-        Base::PyGILStateLocker lock;
-        setValue(pyObjectFromAny(value).as_string());
+        setValue(anyToString(value));
     }
 }
 
@@ -1861,6 +2035,69 @@ int PropertyMap::getSize() const
     return static_cast<int>(_lValueList.size());
 }
 
+const std::map<std::string, std::string>& PropertyMap::getValue() const
+{
+    return _lValueList;
+}
+
+void PropertyMap::setValue()
+{
+    aboutToSetValue();
+
+    auto docObj = freecad_cast<DocumentObject*>(getContainer());
+    if (docObj) {
+        // Remove all expressions bound to keys in the map
+        for (const auto &kv : _lValueList) {
+            docObj->clearExpression(getItemPath(kv.first));
+        }
+    }
+
+    _lValueList.clear();
+    hasSetValue();
+}
+
+void PropertyMap::setValue(const std::map<std::string, std::string>& map)
+{
+    aboutToSetValue();
+
+    auto docObj = freecad_cast<DocumentObject*>(getContainer());
+    if (docObj) {
+        // Remove expressions bound to keys no longer present in the new map
+        for (const auto &kv : _lValueList) {
+            if (map.find(kv.first) == map.end()) {
+                docObj->clearExpression(getItemPath(kv.first));
+            }
+        }
+    }
+
+    _lValueList = map;
+    hasSetValue();
+}
+
+void PropertyMap::setValue(std::map<std::string, std::string>&& map)
+{
+    aboutToSetValue();
+
+    auto docObj = freecad_cast<DocumentObject*>(getContainer());
+    if (docObj) {
+        // Remove expressions bound to keys no longer present in the new map
+        for (const auto &kv : _lValueList) {
+            if (map.find(kv.first) == map.end()) {
+                docObj->clearExpression(getItemPath(kv.first));
+            }
+        }
+    }
+
+    _lValueList = std::move(map);
+    hasSetValue();
+}
+
+std::string PropertyMap::getValue(const std::string& key) const
+{
+    auto it = _lValueList.find(key);
+    return it == _lValueList.end() ? std::string() : it->second;
+}
+
 void PropertyMap::setValue(const std::string& key, const std::string& value)
 {
     aboutToSetValue();
@@ -1868,21 +2105,79 @@ void PropertyMap::setValue(const std::string& key, const std::string& value)
     hasSetValue();
 }
 
-void PropertyMap::setValues(const std::map<std::string, std::string>& map)
+bool PropertyMap::deleteValue(const std::string& key)
 {
+    if (_lValueList.find(key) == _lValueList.end()) {
+        return false;
+    }
+
     aboutToSetValue();
-    _lValueList = map;
+
+    auto docObj = freecad_cast<DocumentObject*>(getContainer());
+    if (docObj) {
+        // Remove expressions bound to the deleted key
+        docObj->clearExpression(getItemPath(key));
+    }
+
+    _lValueList.erase(key);
     hasSetValue();
+    return true;
 }
 
-const std::string& PropertyMap::operator[](const std::string& key) const
+void PropertyMap::setValue(const char* key, const char* value)
 {
-    static std::string empty;
-    auto it = _lValueList.find(key);
-    if (it != _lValueList.end()) {
-        return it->second;
+    if (!key) {
+        return;
     }
-    return empty;
+
+    if (value) {
+        setValue(std::string(key), std::string(value));
+    }
+    else {
+        deleteValue(key);
+    }
+}
+
+const boost::any PropertyMap::getPathValue(const ObjectIdentifier& path) const
+{
+    if (path.numSubComponents() > 1) {
+        const App::ObjectIdentifier::Component& comp = path.getPropertyComponent(1);
+        if (comp.isMap()) {
+            auto it = _lValueList.find(comp.getName());
+            if (it == _lValueList.end()) {
+                return std::string();
+            }
+
+            return it->second;
+        }
+    }
+
+    return Property::getPathValue(path);
+}
+
+void PropertyMap::setPathValue(const ObjectIdentifier& path, const boost::any& value)
+{
+    if (path.numSubComponents() > 1) {
+        const App::ObjectIdentifier::Component& comp = path.getPropertyComponent(1);
+        if (comp.isMap()) {
+            if (value.type() == typeid(std::string)) {
+                setValue(comp.getName(), boost::any_cast<const std::string &>(value));
+            }
+            else {
+                setValue(comp.getName(), anyToString(value));
+            }
+            return;
+        }
+    }
+
+    Property::setPathValue(path, value);
+}
+
+ObjectIdentifier PropertyMap::getItemPath(const std::string& key) const
+{
+    App::ObjectIdentifier result(*this);
+    result.addComponent(ObjectIdentifier::Component::MapComponent(ObjectIdentifier::String(key, true)));
+    return result;
 }
 
 PyObject* PropertyMap::getPyObject()
@@ -2176,14 +2471,12 @@ bool PropertyBoolList::getPyValue(PyObject* item) const
     if (PyBool_Check(item)) {
         return Base::asBoolean(item);
     }
-    else if (PyLong_Check(item)) {
+    if (PyLong_Check(item)) {
         return (PyLong_AsLong(item) ? true : false);
     }
-    else {
-        std::string error = std::string("type in list must be bool or int, not ");
-        error += item->ob_type->tp_name;
-        throw Base::TypeError(error);
-    }
+    std::string error = std::string("type in list must be bool or int, not ");
+    error += item->ob_type->tp_name;
+    throw Base::TypeError(error);
 }
 
 void PropertyBoolList::Save(Base::Writer& writer) const
@@ -3256,11 +3549,9 @@ Material PropertyMaterialList::getPyValue(PyObject* value) const
     if (PyObject_TypeCheck(value, &(MaterialPy::Type))) {
         return *static_cast<MaterialPy*>(value)->getMaterialPtr();
     }
-    else {
-        std::string error = std::string("type must be 'Material', not ");
-        error += value->ob_type->tp_name;
-        throw Base::TypeError(error);
-    }
+    std::string error = std::string("type must be 'Material', not ");
+    error += value->ob_type->tp_name;
+    throw Base::TypeError(error);
 }
 
 void PropertyMaterialList::Save(Base::Writer& writer) const
@@ -3530,3 +3821,4 @@ void PropertyPersistentObject::setValue(const char* type)
     }
     hasSetValue();
 }
+

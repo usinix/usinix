@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2007 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -20,10 +22,9 @@
  *                                                                         *
  ***************************************************************************/
 
-#ifndef DrawView_h_
-#define DrawView_h_
+#pragma once
 
-#include <boost/signals2.hpp>
+#include <fastsignals/signal.h>
 #include <QCoreApplication>
 #include <QRectF>
 
@@ -62,12 +63,15 @@ public:
     App::PropertyEnumeration ScaleType;
     App::PropertyAngle Rotation;
     App::PropertyString Caption;
+    App::PropertyVector CaptionLocation;
+    App::PropertyEnumeration CaptionSnap;
 
     /** @name methods override Feature */
     //@{
     App::DocumentObjectExecReturn* recompute() override;
     /// recalculate the Feature
     App::DocumentObjectExecReturn *execute() override;
+    bool canRecomputeOnWorker() const override { return false; }
     void onDocumentRestored() override;
     short mustExecute() const override;
     //@}
@@ -101,8 +105,8 @@ public:
     virtual Base::Vector3d getPosition() const { return Base::Vector3d(X.getValue(), Y.getValue(), 0.0); }
     virtual bool keepUpdated(void);
 
-    boost::signals2::signal<void (const DrawView*)> signalGuiPaint;
-    boost::signals2::signal<void (const DrawView*, std::string, std::string)> signalProgressMessage;
+    fastsignals::signal<void (const DrawView*)> signalGuiPaint;
+    fastsignals::signal<void (const DrawView*, std::string, std::string)> signalProgressMessage;
     void requestPaint(void);
     void showProgressMessage(std::string featureName, std::string text);
 
@@ -144,6 +148,7 @@ protected:
 
 private:
     static const char* ScaleTypeEnums[];
+    static const char* CaptionSnapEnums[];
     static App::PropertyFloatConstraint::Constraints scaleRange;
 
     bool m_overrideKeepUpdated;
@@ -152,5 +157,3 @@ private:
 using DrawViewPython = App::FeaturePythonT<DrawView>;
 
 } //namespace TechDraw
-
-#endif

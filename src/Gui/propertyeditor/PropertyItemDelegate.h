@@ -22,8 +22,7 @@
  ***************************************************************************/
 
 
-#ifndef PROPERTYITEMDELEGATE_H
-#define PROPERTYITEMDELEGATE_H
+#pragma once
 
 #include <QItemDelegate>
 #include <QPointer>
@@ -55,6 +54,9 @@ public:
         const QModelIndex& index
     ) override;
 
+Q_SIGNALS:
+    void editorCreated(QWidget* editor, const QModelIndex& index);
+
 protected:
     bool eventFilter(QObject*, QEvent*) override;
 
@@ -70,5 +72,3 @@ private:
 
 }  // namespace PropertyEditor
 }  // namespace Gui
-
-#endif  // PROPERTYITEMDELEGATE_H

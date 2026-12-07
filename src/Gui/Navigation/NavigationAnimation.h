@@ -21,8 +21,7 @@
  *                                                                          *
  ***************************************************************************/
 
-#ifndef GUI_NAVIGATIONANIMATION_H
-#define GUI_NAVIGATIONANIMATION_H
+#pragma once
 
 #include "Navigation/NavigationStyle.h"
 #include <Inventor/SbRotation.h>
@@ -40,6 +39,8 @@ public:
     using QVariantAnimation::state;
 
 Q_SIGNALS:
+    // QVariantAnimation::finished is intentionally hidden by protected inheritance.
+    void completed();
     void interrupted();
 
 protected:
@@ -69,8 +70,7 @@ public:
     );
 
 private:
-    float angularVelocity;   // [rad/ms]
-    SbVec3f linearVelocity;  // [/ms]
+    float targetAngle = 0.0F;  // [rad]
 
     SbRotation targetOrientation;
     SbVec3f targetTranslation;
@@ -101,5 +101,3 @@ private:
 };
 
 }  // namespace Gui
-
-#endif  // GUI_NAVIGATIONANIMATION_H

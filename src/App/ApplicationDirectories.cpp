@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************************************
  *                                                                                                 *
  *   Copyright (c) 2002 Jürgen Riegel <juergen.riegel@web.de>                                      *
@@ -19,7 +20,7 @@
  *                                                                                                 *
  **************************************************************************************************/
 
-#include <fmt/format.h>
+#include <format>
 #include <utility>
 #include <QDir>
 #include <QProcessEnvironment>
@@ -153,7 +154,9 @@ fs::path ApplicationDirectories::findPath(const fs::path& stdHome, const fs::pat
         try {
             fs::create_directories(appData);
         } catch (const fs::filesystem_error& e) {
-            throw Base::FileSystemError("Could not create directories. Failed with: " + e.code().message());
+            THROWM(Base::FileSystemError,
+                   "Could not create directories in " + appData.string() + ". "
+                   "Failed with: " + e.code().message());
         }
     }
 
@@ -182,6 +185,24 @@ void ApplicationDirectories::appendVersionIfPossible(const fs::path& basePath,
         }
     } else if (fs::exists(pathToCheck)) {
         std::string version = mostRecentAvailableConfigVersion(pathToCheck);
+        // Usinix: a configuração da versão anterior (preferências, Usinix Pro, macros) é copiada para a pasta
+        // da versão atual sem perguntar, como a opção recomendada da janela do FreeCAD ("Bem-vindo ao Usinix
+        // 26.3", que citava a versão do FreeCAD e não a do Usinix). A anterior fica intacta. Quem recusou a
+        // migração numa versão anterior do FreeCAD (arquivo ".do_not_migrate") continua sem cópia.
+        auto [major, minor] = _currentVersion;
+        auto current = versionStringForPath(major, minor);
+        if (!_usingCustomDirectories && !version.empty() && version != current
+            && !fs::exists(pathToCheck / (current + ".do_not_migrate"))) {
+            auto result = migrateConfig(pathToCheck / version, pathToCheck / current);
+            if (result.failedPaths.empty()) {
+                version = current;
+            }
+            else {
+                // cópia incompleta: segue na anterior (a janela do FreeCAD oferece de novo)
+                std::error_code ec;
+                fs::remove_all(pathToCheck / current, ec);
+            }
+        }
         if (!version.empty()) {
             subdirs.emplace_back(std::move(version));
         }
@@ -499,7 +520,7 @@ std::string ApplicationDirectories::versionStringForPath(int major, int minor)
 {
     // NOTE: This is intended to be stable over time, so if the format changes, a condition should be added to check for
     // older versions and return this format for them, even if the new format differs.
-    return fmt::format("v{}-{}", major, minor);
+    return std::format("v{}-{}", major, minor);
 }
 
 bool ApplicationDirectories::isVersionedPath(const fs::path &startingPath) const {
@@ -587,8 +608,8 @@ ApplicationDirectories::MigrationResult ApplicationDirectories::migrateConfig(
         if (file.is_symlink(errorCode)) {
             auto target = fs::read_symlink(sourcePath, errorCode);
             if (errorCode || !fs::exists(target, errorCode)) {
-                Base::Console().warning("Migration: skipping broken symlink '%s'\n",
-                                        pathString.c_str());
+                Base::Console().warning("Migration: skipping broken symlink '{}'\n",
+                                        pathString);
                 result.failedPaths.push_back(sourcePath);
                 continue;
             }
@@ -600,16 +621,16 @@ ApplicationDirectories::MigrationResult ApplicationDirectories::migrateConfig(
                      fs::copy_options::recursive | fs::copy_options::copy_symlinks);
         }
         catch (const fs::filesystem_error& error) {
-            Base::Console().warning("Migration: failed to copy '%s': %s\n",
-                                    pathString.c_str(),
+            Base::Console().warning("Migration: failed to copy '{}': {}\n",
+                                    pathString,
                                     error.what());
             result.failedPaths.push_back(sourcePath);
         }
     }
     if (errorCode) {
-        Base::Console().warning("Migration: error iterating '%s': %s\n",
-                                Base::FileInfo::pathToString(oldPath).c_str(),
-                                errorCode.message().c_str());
+        Base::Console().warning("Migration: error iterating '{}': {}\n",
+                                Base::FileInfo::pathToString(oldPath),
+                                errorCode.message());
     }
     return result;
 }
@@ -632,7 +653,7 @@ ApplicationDirectories::MigrationResult ApplicationDirectories::migrateAllPaths(
         else {
             newPath = path / versionStringForPath(major, minor);
         }
-        Base::Console().message("Migrating config from %s to %s\n",
+        Base::Console().message("Migrating config from {} to {}\n",
                                 Base::FileInfo::pathToString(path),
                                 Base::FileInfo::pathToString(newPath));
         if (fs::exists(newPath)) {
@@ -646,7 +667,7 @@ ApplicationDirectories::MigrationResult ApplicationDirectories::migrateAllPaths(
                                      result.failedPaths.end());
     }
     if (!allResult.failedPaths.empty()) {
-        Base::Console().warning("Migration completed with %d skipped file(s). "
+        Base::Console().warning("Migration completed with {} skipped file(s). "
                                 "See warnings above for details.\n",
                                 static_cast<int>(allResult.failedPaths.size()));
     }

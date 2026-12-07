@@ -1,5 +1,7 @@
-from Base.Metadata import export, constmethod
-from typing import Final, overload
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+from Base.Metadata import export
+from typing import overload
 from Part.Geom2d import Curve2d
 
 @export(
@@ -12,7 +14,7 @@ from Part.Geom2d import Curve2d
 )
 class Line2dSegment(Curve2d):
     """
-        Describes a line segment in 2D space.
+    Describes a line segment in 2D space.
 
     To create a line there are several ways:
     Part.Geom2d.Line2dSegment()
@@ -37,8 +39,7 @@ class Line2dSegment(Curve2d):
     def __init__(self, Line: "Line2dSegment") -> None: ...
     @overload
     def __init__(self, Point1: object, Point2: object) -> None: ...
-    def setParameterRange(self) -> None:
+    def setParameterRange(self, first: float, last: float, /) -> None:
         """
         Set the parameter range of the underlying line segment geometry.
         """
-        ...

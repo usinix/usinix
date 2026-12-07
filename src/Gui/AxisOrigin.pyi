@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 from Base.Metadata import export, constmethod
 from Base.BaseClass import BaseClass
 from typing import Any, Final, Tuple, Dict
@@ -17,21 +19,16 @@ class AxisOrigin(BaseClass):
     """
 
     @constmethod
-    def getElementPicked(self, pickedPoint: Any) -> str:
+    def getElementPicked(self, pickedPoint: Any, /) -> str | None:
         """
-        getElementPicked(pickedPoint) -> str
-
         Returns the picked element name.
 
         pickedPoint : coin.SoPickedPoint
         """
-        ...
 
     @constmethod
-    def getDetailPath(self, subname: str, path: Any) -> Any:
+    def getDetailPath(self, subname: str, path: Any, /) -> Any:
         """
-        getDetailPath(subname, path) -> coin.SoDetail or None
-
         Returns Coin detail of a subelement.
         Note: Not fully implemented. Currently only returns None.
 
@@ -40,7 +37,6 @@ class AxisOrigin(BaseClass):
         path: coin.SoPath
             Output Coin path leading to the returned element detail.
         """
-        ...
     AxisLength: float = 0.0
     """Get/set the axis length."""
 

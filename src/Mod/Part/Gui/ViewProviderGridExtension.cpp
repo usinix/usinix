@@ -22,6 +22,7 @@
  *                                                                         *
  ***************************************************************************/
 
+#include <cmath>
 #include <limits>
 
 #include <Inventor/nodes/SoCamera.h>
@@ -30,9 +31,9 @@
 #include <Inventor/nodes/SoLineSet.h>
 #include <Inventor/nodes/SoMaterial.h>
 #include <Inventor/nodes/SoPickStyle.h>
+#include <Inventor/nodes/SoTransparencyType.h>
 #include <Inventor/nodes/SoVertexProperty.h>
 #include <Inventor/nodes/SoSeparator.h>
-#include <Inventor/nodes/SoBaseColor.h>
 #include <Inventor/SbVec3f.h>
 
 #include <QApplication>
@@ -78,7 +79,7 @@ public:
 
     void drawGrid(bool cameraUpdate = false);
 
-    void setEnabled(bool enable);
+    void setEnabled(Gui::View3DInventor* view_);
     bool getEnabled();
 
     SoSeparator* getGridRoot();
@@ -97,6 +98,7 @@ public:
     int GridDivLineWidth = 2;
     unsigned int GridLineColor;
     unsigned int GridDivLineColor;
+    float GridTransparency = 0.6f;
 
 private:
     void computeGridSize(const Gui::View3DInventorViewer* viewer);
@@ -106,7 +108,7 @@ private:
         bool divLines,
         bool subDivLines,
         int pattern,
-        SoBaseColor* color,
+        SoMaterial* material,
         int lineWidth = 1
     );
 
@@ -128,7 +130,7 @@ private:
 private:
     ViewProviderGridExtension* vp;
 
-    bool enabled = false;
+    Gui::View3DInventor* view {nullptr};
     double computedGridValue = 10;
 
     bool isTooManySegmentsNotified = false;
@@ -181,7 +183,7 @@ void GridExtensionP::getClosestGridPoint(double& x, double& y) const
     closestdim(x, computedGridValue);
     closestdim(y, computedGridValue);
 
-    // Base::Console().log("gridvalue=%f, (x,y)=(%f,%f)", computedGridValue, x, y);
+    // Base::Console().log("gridvalue={}, (x,y)=({},{})", computedGridValue, x, y);
 }
 
 bool GridExtensionP::checkCameraZoomChange(const Gui::View3DInventorViewer* viewer)
@@ -199,7 +201,7 @@ bool GridExtensionP::checkCameraTranslationChange(const Gui::View3DInventorViewe
 {
     // Then we check if user moved by more than 10% of camera dimension (must be after updating
     // camera dimension).
-    SbVec3f newCamCenterPointOnFocalPlane = viewer->getCenterPointOnFocalPlane();
+    SbVec3f newCamCenterPointOnFocalPlane = viewer->getFocalPoint();
 
     if ((camCenterPointOnFocalPlane - newCamCenterPointOnFocalPlane).length()
         > 0.1 * camMaxDimension) {
@@ -252,10 +254,6 @@ void GridExtensionP::computeGridSize(const Gui::View3DInventorViewer* viewer)
 
 void GridExtensionP::createGrid(bool cameraUpdate)
 {
-    auto view = dynamic_cast<Gui::View3DInventor*>(
-        Gui::Application::Instance->editDocument()->getActiveView()
-    );
-
     if (!view) {
         return;
     }
@@ -276,13 +274,14 @@ void GridExtensionP::createGrid(bool cameraUpdate)
 
     computeGridSize(viewer);
 
-    auto getColor = [](auto unpackedcolor) {
-        SoBaseColor* lineColor = new SoBaseColor;
-        float transparency;
+    auto getMaterial = [this](auto unpackedcolor) {
+        SoMaterial* mat = new SoMaterial;
+        float unused;
         SbColor lineCol(0.7f, 0.7f, 0.7f);
-        lineCol.setPackedValue(unpackedcolor, transparency);
-        lineColor->rgb.setValue(lineCol);
-        return lineColor;
+        lineCol.setPackedValue(unpackedcolor, unused);
+        mat->diffuseColor.setValue(lineCol);
+        mat->transparency.setValue(GridTransparency);
+        return mat;
     };
 
     // First we create the subdivision lines
@@ -291,7 +290,7 @@ void GridExtensionP::createGrid(bool cameraUpdate)
         true,
         (GridNumberSubdivision == 1),
         GridLinePattern,
-        getColor(GridLineColor),
+        getMaterial(GridLineColor),
         GridLineWidth
     );
 
@@ -302,7 +301,7 @@ void GridExtensionP::createGrid(bool cameraUpdate)
             false,
             true,
             GridDivLinePattern,
-            getColor(GridDivLineColor),
+            getMaterial(GridDivLineColor),
             GridDivLineWidth
         );
     }
@@ -313,7 +312,7 @@ void GridExtensionP::createGridPart(
     bool subDivLines,
     bool divLines,
     int pattern,
-    SoBaseColor* color,
+    SoMaterial* material,
     int lineWidth
 )
 {
@@ -325,7 +324,10 @@ void GridExtensionP::createGridPart(
     GridRoot->addChild(parent);
     SoVertexProperty* vts;
 
-    parent->addChild(color);
+    SoTransparencyType* transparencyType = new SoTransparencyType;
+    transparencyType->value = SoTransparencyType::DELAYED_BLEND;
+    parent->addChild(transparencyType);
+    parent->addChild(material);
 
     SoDrawStyle* DefaultStyle = new SoDrawStyle;
     DefaultStyle->lineWidth = lineWidth;
@@ -341,10 +343,11 @@ void GridExtensionP::createGridPart(
     grid->vertexProperty = vts;
 
     float gridDimension = 1.5 * camMaxDimension;
-    int vlines = static_cast<int>(gridDimension / computedGridValue);  // total number of vertical lines
-    int nlines = 2 * vlines;                                           // total number of lines
+    // Use a double here: casting an infinite or oversized division result to int is undefined.
+    double requestedLines = 2.0 * gridDimension / computedGridValue;
+    constexpr double maxNumberOfLines = 2000.0;
 
-    if (nlines > 2000) {
+    if (!std::isfinite(requestedLines) || requestedLines > maxNumberOfLines) {
         if (!isTooManySegmentsNotified) {
             Base::Console().warning(
                 "The grid is too dense, so it is being disabled. Consider zooming in or changing "
@@ -359,6 +362,9 @@ void GridExtensionP::createGridPart(
     else {
         isTooManySegmentsNotified = false;
     }
+
+    int vlines = static_cast<int>(gridDimension / computedGridValue);  // total number of vertical lines
+    int nlines = 2 * vlines;                                           // total number of lines
 
     // set the grid indices
     grid->numVertices.setNum(nlines);
@@ -386,8 +392,10 @@ void GridExtensionP::createGridPart(
     int i_offset_x = static_cast<int>(minX / computedGridValue);
     for (int i = 0; i < vlines; i++) {
         int iStep = (i + i_offset_x);
-        if (((iStep % numberSubdiv == 0) && divLines)
-            || ((iStep % numberSubdiv != 0) && subDivLines)) {
+        bool atOrigin = iStep == 0;
+        if (!atOrigin
+            && (((iStep % numberSubdiv == 0) && divLines)
+                || ((iStep % numberSubdiv != 0) && subDivLines))) {
             vertex_coords[2 * i].setValue(iStep * computedGridValue, minY, gridZ);
             vertex_coords[2 * i + 1].setValue(iStep * computedGridValue, maxY, gridZ);
         }
@@ -404,8 +412,10 @@ void GridExtensionP::createGridPart(
     int i_offset_y = static_cast<int>(minY / computedGridValue) - vlines;
     for (int i = vlines; i < nlines; i++) {
         int iStep = (i + i_offset_y);
-        if (((iStep % numberSubdiv == 0) && divLines)
-            || ((iStep % numberSubdiv != 0) && subDivLines)) {
+        bool atOrigin = iStep == 0;
+        if (!atOrigin
+            && (((iStep % numberSubdiv == 0) && divLines)
+                || ((iStep % numberSubdiv != 0) && subDivLines))) {
             vertex_coords[2 * i].setValue(minX, iStep * computedGridValue, gridZ);
             vertex_coords[2 * i + 1].setValue(maxX, iStep * computedGridValue, gridZ);
         }
@@ -443,17 +453,6 @@ Base::Vector3d GridExtensionP::getPointInSketchCoordinates(const SbVec3f& point)
 
 int GridExtensionP::getViewOrientationFactor() const
 {
-    auto* app = Gui::Application::Instance;
-    if (!app) {
-        return 1;
-    }
-
-    auto* editDoc = app->editDocument();
-    if (!editDoc) {
-        return 1;
-    }
-
-    auto* view = dynamic_cast<Gui::View3DInventor*>(editDoc->getActiveView());
     if (!view) {
         return 1;
     }
@@ -472,16 +471,16 @@ int GridExtensionP::getViewOrientationFactor() const
     return cameraPosition.z < 0 ? -1 : 1;
 }
 
-void GridExtensionP::setEnabled(bool enable)
+void GridExtensionP::setEnabled(Gui::View3DInventor* view_)
 {
-    enabled = enable;
+    view = view_;
 
     drawGrid();
 }
 
 bool GridExtensionP::getEnabled()
 {
-    return enabled;
+    return view != nullptr;
 }
 
 void GridExtensionP::createEditModeInventorNodes()
@@ -499,7 +498,7 @@ SoSeparator* GridExtensionP::getGridRoot()
 
 void GridExtensionP::drawGrid(bool cameraUpdate)
 {
-    if (vp->ShowGrid.getValue() && enabled) {
+    if (vp->ShowGrid.getValue() && getEnabled()) {
         createGrid(cameraUpdate);
     }
     else {
@@ -541,9 +540,9 @@ ViewProviderGridExtension::ViewProviderGridExtension()
 
 ViewProviderGridExtension::~ViewProviderGridExtension() = default;
 
-void ViewProviderGridExtension::setGridEnabled(bool enable)
+void ViewProviderGridExtension::setGridEnabled(Gui::View3DInventor* view)
 {
-    pImpl->setEnabled(enable);
+    pImpl->setEnabled(view);
 }
 
 void ViewProviderGridExtension::drawGrid(bool cameraUpdate)
@@ -634,6 +633,12 @@ void ViewProviderGridExtension::setGridLineColor(const Base::Color& color)
 void ViewProviderGridExtension::setGridDivLineColor(const Base::Color& color)
 {
     pImpl->GridDivLineColor = color.getPackedValue();
+    drawGrid(false);
+}
+
+void ViewProviderGridExtension::setGridTransparency(float transparency)
+{
+    pImpl->GridTransparency = transparency;
     drawGrid(false);
 }
 

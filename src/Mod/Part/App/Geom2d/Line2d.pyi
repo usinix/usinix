@@ -1,6 +1,7 @@
-from Base.Metadata import export, constmethod
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+from Base.Metadata import export
 from Part.Geom2d.Curve2d import Curve2d
-from typing import overload
 
 @export(
     PythonName="Part.Geom2d.Line2d",

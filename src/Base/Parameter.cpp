@@ -25,6 +25,7 @@
 
 
 #include <algorithm>
+#include <format>
 #include <iostream>
 #include <memory>
 #include <xercesc/dom/DOM.hpp>
@@ -37,12 +38,9 @@
 #include <xercesc/sax/ErrorHandler.hpp>
 #include <xercesc/sax/SAXParseException.hpp>
 #include <sstream>
+#include <chrono>
 #include <string>
 #include <utility>
-
-#include <QFileInfo>
-#include <QLockFile>
-#include <QDir>
 
 #include <FCConfig.h>
 
@@ -51,22 +49,18 @@
 #endif
 
 #include <boost/algorithm/string.hpp>
-#include <fmt/printf.h>
 
 #include "Parameter.h"
-#include "Parameter.inl"
+#include "ParameterSchema.h"
 #include "Console.h"
 #include "Exception.h"
+#include "FileInfo.h"
+#include "FileLock.h"
 #include "Tools.h"
 
 FC_LOG_LEVEL_INIT("Parameter", true, true)
 
-#ifndef XERCES_CPP_NAMESPACE_BEGIN
-# define XERCES_CPP_NAMESPACE_QUALIFIER
 using namespace XERCES_CPP_NAMESPACE;
-#else
-XERCES_CPP_NAMESPACE_USE
-#endif
 using namespace Base;
 
 
@@ -122,7 +116,7 @@ public:
     //@{
 
     /** @ interface from DOMWriterFilter */
-    FilterAction acceptNode(const XERCES_CPP_NAMESPACE_QUALIFIER DOMNode* node) const override;
+    FilterAction acceptNode(const DOMNode* node) const override;
     //@{
 
     ShowType getWhatToShow() const override
@@ -176,11 +170,7 @@ inline bool DOMTreeErrorReporter::getSawErrors() const
 
 /** Default construction
  */
-ParameterGrp::ParameterGrp(
-    XERCES_CPP_NAMESPACE_QUALIFIER DOMElement* GroupNode,
-    const char* sName,
-    ParameterGrp* Parent
-)
+ParameterGrp::ParameterGrp(DOMElement* GroupNode, const char* sName, ParameterGrp* Parent)
     : _pGroupNode(GroupNode)
     , _Parent(Parent)
 {
@@ -360,17 +350,13 @@ void ParameterGrp::revert(const Base::Reference<ParameterGrp>& Grp)
     }
 }
 
-XERCES_CPP_NAMESPACE_QUALIFIER DOMElement* ParameterGrp::CreateElement(
-    XERCES_CPP_NAMESPACE_QUALIFIER DOMElement* Start,
-    const char* Type,
-    const char* Name
-)
+DOMElement* ParameterGrp::CreateElement(DOMElement* Start, const char* Type, const char* Name)
 {
     if (XMLString::compareString(Start->getNodeName(), XStrLiteral("FCParamGroup").unicodeForm()) != 0
         && XMLString::compareString(Start->getNodeName(), XStrLiteral("FCParameters").unicodeForm())
             != 0) {
         Base::Console().warning(
-            "CreateElement: %s cannot have the element %s of type %s\n",
+            "CreateElement: {} cannot have the element {} of type {}\n",
             StrX(Start->getNodeName()).c_str(),
             Name,
             Type
@@ -383,7 +369,7 @@ XERCES_CPP_NAMESPACE_QUALIFIER DOMElement* ParameterGrp::CreateElement(
         _Parent->_GetGroup(_cName.c_str());
     }
 
-    XERCES_CPP_NAMESPACE_QUALIFIER DOMDocument* pDocument = Start->getOwnerDocument();
+    DOMDocument* pDocument = Start->getOwnerDocument();
 
     auto pcElem = pDocument->createElement(XStr(Type).unicodeForm());
     pcElem->setAttribute(XStrLiteral("Name").unicodeForm(), XStr(Name).unicodeForm());
@@ -627,11 +613,13 @@ const char* ParameterGrp::GetAttribute(
 
     const char* T = TypeName(Type);
     if (!T) {
+        Value = Default;
         return Default;
     }
 
     DOMElement* pcElem = FindElement(_pGroupNode, T, Name);
     if (!pcElem) {
+        Value = Default;
         return Default;
     }
 
@@ -674,6 +662,9 @@ std::vector<std::pair<std::string, std::string>> ParameterGrp::GetAttributeMap(
         if (!sFilter || Name.find(sFilter) != std::string::npos) {
             if (Type == ParamType::FCGroup) {
                 res.emplace_back(Name, std::string());
+            }
+            else if (Type == ParamType::FCText) {
+                res.emplace_back(Name, GetASCII(Name.c_str()));
             }
             else {
                 res.emplace_back(
@@ -826,7 +817,7 @@ long ParameterGrp::GetInt(const char* Name, long lPreset) const
 
 void ParameterGrp::SetInt(const char* Name, long lValue)
 {
-    std::string buf = fmt::sprintf("%li", lValue);
+    std::string buf = std::to_string(lValue);
     _SetAttribute(ParamType::FCInt, Name, buf.c_str());
 }
 
@@ -899,7 +890,7 @@ unsigned long ParameterGrp::GetUnsigned(const char* Name, unsigned long lPreset)
 
 void ParameterGrp::SetUnsigned(const char* Name, unsigned long lValue)
 {
-    std::string buf = fmt::sprintf("%lu", lValue);
+    std::string buf = std::to_string(lValue);
     _SetAttribute(ParamType::FCUInt, Name, buf.c_str());
 }
 
@@ -978,8 +969,9 @@ double ParameterGrp::GetFloat(const char* Name, double dPreset) const
 
 void ParameterGrp::SetFloat(const char* Name, double dValue)
 {
-    // use %.12f instead of %f to handle values < 1.0e-6
-    std::string buf = fmt::sprintf("%.12f", dValue);
+    // use 12 digits after the decimal point instead of the default 6
+    // to handle values < 1.0e-6
+    std::string buf = std::format("{:.12f}", dValue);
     _SetAttribute(ParamType::FCFloat, Name, buf.c_str());
 }
 
@@ -1058,7 +1050,7 @@ void ParameterGrp::SetASCII(const char* Name, const char* sValue)
         // and set the value
         DOMNode* pcElem2 = pcElem->getFirstChild();
         if (!pcElem2) {
-            XERCES_CPP_NAMESPACE_QUALIFIER DOMDocument* pDocument = _pGroupNode->getOwnerDocument();
+            DOMDocument* pDocument = _pGroupNode->getOwnerDocument();
             DOMText* pText = pDocument->createTextNode(XUTF8Str(sValue).unicodeForm());
             pcElem->appendChild(pText);
             if (isNew || sValue[0] != 0) {
@@ -1453,17 +1445,13 @@ bool ParameterGrp::ShouldRemove() const
     });
 }
 
-XERCES_CPP_NAMESPACE_QUALIFIER DOMElement* ParameterGrp::FindElement(
-    XERCES_CPP_NAMESPACE_QUALIFIER DOMElement* Start,
-    const char* Type,
-    const char* Name
-) const
+DOMElement* ParameterGrp::FindElement(DOMElement* Start, const char* Type, const char* Name) const
 {
     if (XMLString::compareString(Start->getNodeName(), XStrLiteral("FCParamGroup").unicodeForm()) != 0
         && XMLString::compareString(Start->getNodeName(), XStrLiteral("FCParameters").unicodeForm())
             != 0) {
         Base::Console().warning(
-            "FindElement: %s cannot have the element %s of type %s\n",
+            "FindElement: {} cannot have the element {} of type {}\n",
             StrX(Start->getNodeName()).c_str(),
             Name,
             Type
@@ -1496,10 +1484,7 @@ XERCES_CPP_NAMESPACE_QUALIFIER DOMElement* ParameterGrp::FindElement(
     return nullptr;
 }
 
-XERCES_CPP_NAMESPACE_QUALIFIER DOMElement* ParameterGrp::FindNextElement(
-    XERCES_CPP_NAMESPACE_QUALIFIER DOMNode* Prev,
-    const char* Type
-) const
+DOMElement* ParameterGrp::FindNextElement(DOMNode* Prev, const char* Type) const
 {
     DOMNode* clChild = Prev;
     if (!clChild) {
@@ -1518,11 +1503,7 @@ XERCES_CPP_NAMESPACE_QUALIFIER DOMElement* ParameterGrp::FindNextElement(
     return nullptr;
 }
 
-XERCES_CPP_NAMESPACE_QUALIFIER DOMElement* ParameterGrp::FindOrCreateElement(
-    XERCES_CPP_NAMESPACE_QUALIFIER DOMElement* Start,
-    const char* Type,
-    const char* Name
-)
+DOMElement* ParameterGrp::FindOrCreateElement(DOMElement* Start, const char* Type, const char* Name)
 {
     // first try to find it
     DOMElement* pcElem = FindElement(Start, Type, Name);
@@ -1533,10 +1514,7 @@ XERCES_CPP_NAMESPACE_QUALIFIER DOMElement* ParameterGrp::FindOrCreateElement(
     return CreateElement(Start, Type, Name);
 }
 
-XERCES_CPP_NAMESPACE_QUALIFIER DOMNode* ParameterGrp::FindAttribute(
-    XERCES_CPP_NAMESPACE_QUALIFIER DOMNode* Node,
-    const char* Name
-) const
+DOMNode* ParameterGrp::FindAttribute(DOMNode* Node, const char* Name) const
 {
     DOMNamedNodeMap* attr = Node->getAttributes();
     if (attr) {
@@ -1822,16 +1800,24 @@ bool ParameterManager::IgnoreSave() const
 
 namespace
 {
-QString getLockFile(const Base::FileInfo& file)
+/// Get the path we should use for a lockfile, given the original file that we want to work on.
+/// Does *not* actually create the file, just the name.
+std::string getLockFile(const Base::FileInfo& file)
 {
-    QFileInfo fi(QDir::tempPath(), QString::fromStdString(file.fileName() + ".lock"));
-    return fi.absoluteFilePath();
+    // The lock lives beside its file: a shared temp dir would let one user's lock block every other
+    // user on the machine, and a bare basename would conflate same-named files in different places.
+    // See Issue #32605.
+    return file.filePath() + ".lock";
 }
 
-int getTimeout()
+constexpr std::chrono::milliseconds lockTimeout {5000};
+
+/// Try to get a lock: if we fail because the lock exists, then fail, return false. If we get the
+/// lock, or we can't get a lock because the filesystem is read only, has no lock support, etc. then
+/// continue for now, and the file operation itself will report any actual problem later.
+bool lockOrProceedUnlocked(Base::FileLock& lock)
 {
-    const int timeout = 5000;
-    return timeout;
+    return lock.tryLock(lockTimeout) || lock.lastFailure() != FileLock::Failure::Contended;
 }
 }  // namespace
 
@@ -1854,12 +1840,12 @@ int ParameterManager::LoadDocument(const char* sFileName)
 {
     try {
         Base::FileInfo file(sFileName);
-        QLockFile lock(getLockFile(file));
-        if (!lock.tryLock(getTimeout())) {
+        Base::FileLock lock(getLockFile(file));
+        if (!lockOrProceedUnlocked(lock)) {
             // Continue with empty config
             CreateDocument();
             SetIgnoreSave(true);
-            std::cerr << "Failed to access file for reading: " << sFileName << std::endl;
+            std::cerr << "File is locked for reading: " << sFileName << "\n";
             return 1;
         }
 #if defined(FC_OS_WIN32)
@@ -1881,7 +1867,7 @@ int ParameterManager::LoadDocument(const char* sFileName)
     }
 }
 
-class NoOpEntityResolver: public XERCES_CPP_NAMESPACE_QUALIFIER EntityResolver
+class NoOpEntityResolver: public EntityResolver
 {
 public:
     InputSource* resolveEntity(const XMLCh* const publicId, const XMLCh* const systemId) override
@@ -1892,7 +1878,7 @@ public:
     }
 };
 
-int ParameterManager::LoadDocument(const XERCES_CPP_NAMESPACE_QUALIFIER InputSource& inputSource)
+int ParameterManager::LoadDocument(const XERCES_CPP_NAMESPACE::InputSource& inputSource)
 {
     //
     //  Create our parser, then attach an error handler to the parser.
@@ -1961,9 +1947,9 @@ void ParameterManager::SaveDocument(const char* sFileName) const
 {
     try {
         Base::FileInfo file(sFileName);
-        QLockFile lock(getLockFile(file));
-        if (!lock.tryLock(getTimeout())) {
-            std::cerr << "Failed to access file for writing: " << sFileName << std::endl;
+        Base::FileLock lock(getLockFile(file));
+        if (!lockOrProceedUnlocked(lock)) {
+            std::cerr << "File is locked for writing: " << sFileName << "\n";
             return;
         }
         //
@@ -2078,10 +2064,10 @@ void ParameterManager::CreateDocument()
     rootElem->appendChild(_pGroupNode);
 }
 
-void ParameterManager::CheckDocument() const
+bool ParameterManager::CheckDocument() const
 {
     if (!_pDocument) {
-        return;
+        return false;
     }
 
     try {
@@ -2101,7 +2087,7 @@ void ParameterManager::CheckDocument() const
 
         // Either load the XSD file from disk or use the built-in string
         // const char* xsdFile = "...";
-        std::string xsdStr(xmlSchemeString);  // NOLINT
+        std::string xsdStr(ParameterSchema);  // NOLINT
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
         MemBufInputSource xsdFile(
             reinterpret_cast<const XMLByte*>(xsdStr.c_str()),
@@ -2116,7 +2102,7 @@ void ParameterManager::CheckDocument() const
         Grammar* grammar = parser.loadGrammar(xsdFile, Grammar::SchemaGrammarType, true);
         if (!grammar) {
             Base::Console().error("Grammar file cannot be loaded.\n");
-            return;
+            return false;
         }
 
         parser.setExternalNoNamespaceSchemaLocation("Parameter.xsd");
@@ -2134,15 +2120,21 @@ void ParameterManager::CheckDocument() const
 
         if (parser.getErrorCount() > 0) {
             Base::Console().error(
-                "Unexpected XML structure detected: %zu errors\n",
+                "Unexpected XML structure detected: {} errors\n",
                 parser.getErrorCount()
             );
+            return false;
         }
     }
     catch (XMLException& e) {
-        std::cerr << "An error occurred while checking document. Msg is:" << std::endl
-                  << StrX(e.getMessage()) << std::endl;
+        Base::Console().error(
+            "An error occurred while checking document:{}\n",
+            StrX(e.getMessage()).c_str()
+        );
+        return false;
     }
+
+    return true;
 }
 
 

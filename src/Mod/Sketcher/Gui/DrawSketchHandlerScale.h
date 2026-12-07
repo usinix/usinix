@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2022 Boyer Pierre-Louis <pierrelouis.boyer@gmail.com>   *
  *                                                                         *
@@ -21,8 +23,7 @@
  ***************************************************************************/
 
 
-#ifndef SKETCHERGUI_DrawSketchHandlerScale_H
-#define SKETCHERGUI_DrawSketchHandlerScale_H
+#pragma once
 
 #include <QApplication>
 
@@ -38,7 +39,6 @@
 #include "DrawSketchControllableHandler.h"
 #include "SketcherTransformationExpressionHelper.h"
 
-#include "GeometryCreationMode.h"
 #include "Utils.h"
 
 #include <memory>
@@ -47,8 +47,6 @@ using namespace Sketcher;
 
 namespace SketcherGui
 {
-
-extern GeometryCreationMode geometryCreationMode;  // defined in CommandCreateGeo.cpp
 
 class DrawSketchHandlerScale;
 
@@ -59,7 +57,8 @@ using DSHScaleController = DrawSketchDefaultWidgetController<
     /*OnViewParametersT =*/OnViewParameters<3>,
     /*WidgetParametersT =*/WidgetParameters<0>,
     /*WidgetCheckboxesT =*/WidgetCheckboxes<1>,
-    /*WidgetComboboxesT =*/WidgetComboboxes<0>>;
+    /*WidgetComboboxesT =*/WidgetComboboxes<0>,
+    /*WidgetLineEditsT =*/WidgetLineEdits<0>>;
 
 using DSHScaleControllerBase = DSHScaleController::ControllerBase;
 
@@ -126,7 +125,7 @@ public:
         }
 
         try {
-            Gui::Command::openCommand(QT_TRANSLATE_NOOP("Command", "Scale geometries"));
+            openCommand(QT_TRANSLATE_NOOP("Command", "Scale geometries"));
 
             createShape(false);
 
@@ -138,11 +137,12 @@ public:
             commandAddShapeGeometryAndConstraints();
 
             if (deleteOriginal) {
+                reassignConstraintNames(initialConstraintCount);
                 reassignFacadeIds();
             }
 
             scaleLabels(initialConstraintCount);
-            Gui::Command::commitCommand();
+            commitCommand();
         }
         catch (const Base::Exception& e) {
             e.reportException();
@@ -153,7 +153,7 @@ public:
             );
 
             if (abortOnFail) {
-                Gui::Command::abortCommand();
+                abortCommand();
             }
             THROWM(
                 Base::RuntimeError,
@@ -274,6 +274,28 @@ private:
         }
     }
 
+    void reassignConstraintNames(int startIndex) const
+    {
+        int i = 0;
+        for (const auto& constraint : ShapeConstraints) {
+            if (!constraint->Name.empty()) {
+                std::string escaped = Base::Tools::escapedUnicodeFromUtf8(constraint->Name.c_str());
+                try {
+                    Gui::cmdAppObjectArgs(
+                        sketchgui->getObject(),
+                        "renameConstraint(%d, u'%s')",
+                        startIndex + i,
+                        escaped
+                    );
+                }
+                catch (const Base::Exception& e) {
+                    Base::Console().error("{}\n", e.what());
+                }
+            }
+            ++i;
+        }
+    }
+
 private:
     struct LabelToScale
     {
@@ -305,7 +327,7 @@ private:
                 Gui::cmdAppObjectArgs(sketchgui->getObject(), "deleteAllGeometry(True)");
             }
             catch (const Base::Exception& e) {
-                Base::Console().error("%s\n", e.what());
+                Base::Console().error("{}\n", e.what());
             }
         }
         else {
@@ -322,7 +344,7 @@ private:
                 );
             }
             catch (const Base::Exception& e) {
-                Base::Console().error("%s\n", e.what());
+                Base::Console().error("{}\n", e.what());
             }
         }
     }
@@ -343,7 +365,7 @@ private:
             Gui::cmdAppObjectArgs(sketchgui->getObject(), "setGeometryIds([%s])", stream.str().c_str());
         }
         catch (const Base::Exception& e) {
-            Base::Console().error("%s\n", e.what());
+            Base::Console().error("{}\n", e.what());
         }
     }
     void scaleLabels(int constraintIndexOffset)
@@ -527,42 +549,54 @@ private:
                     newConstr->Second = secondIndex;
                     newConstr->Third = thirdIndex;
                 }
-                else if ((cstr->Type == Coincident || cstr->Type == Tangent
-                          || cstr->Type == Symmetric || cstr->Type == Perpendicular
-                          || cstr->Type == Parallel || cstr->Type == Equal || cstr->Type == Angle
-                          || cstr->Type == PointOnObject || cstr->Type == InternalAlignment)
-                         && firstIndex != GeoEnum::GeoUndef && secondIndex != GeoEnum::GeoUndef
-                         && thirdIndex == GeoEnum::GeoUndef) {
+                else if (
+                    (cstr->Type == Coincident || cstr->Type == Tangent || cstr->Type == Symmetric
+                     || cstr->Type == Perpendicular || cstr->Type == Parallel || cstr->Type == Equal
+                     || cstr->Type == Angle || cstr->Type == PointOnObject
+                     || cstr->Type == InternalAlignment)
+                    && firstIndex != GeoEnum::GeoUndef && secondIndex != GeoEnum::GeoUndef
+                    && thirdIndex == GeoEnum::GeoUndef
+                ) {
                     newConstr->First = firstIndex;
                     newConstr->Second = secondIndex;
                 }
-                else if (cstr->Type == Angle && firstIndex != GeoEnum::GeoUndef
-                         && secondIndex == GeoEnum::GeoUndef && thirdIndex == GeoEnum::GeoUndef) {
+                else if (
+                    cstr->Type == Angle && firstIndex != GeoEnum::GeoUndef
+                    && secondIndex == GeoEnum::GeoUndef && thirdIndex == GeoEnum::GeoUndef
+                ) {
                     newConstr->First = firstIndex;
                 }
-                else if ((cstr->Type == Radius || cstr->Type == Diameter)
-                         && firstIndex != GeoEnum::GeoUndef) {
+                else if (
+                    (cstr->Type == Radius || cstr->Type == Diameter) && firstIndex != GeoEnum::GeoUndef
+                ) {
                     newConstr->First = firstIndex;
                     newConstr->setValue(newConstr->getValue() * scaleFactor);
                 }
-                else if ((cstr->Type == Distance || cstr->Type == DistanceX || cstr->Type == DistanceY)
-                         && firstIndex != GeoEnum::GeoUndef && secondIndex != GeoEnum::GeoUndef) {
+                else if (
+                    (cstr->Type == Distance || cstr->Type == DistanceX || cstr->Type == DistanceY)
+                    && firstIndex != GeoEnum::GeoUndef && secondIndex != GeoEnum::GeoUndef
+                ) {
                     newConstr->First = firstIndex;
                     newConstr->Second = secondIndex;
                     newConstr->setValue(newConstr->getValue() * scaleFactor);
                 }
-                else if ((cstr->Type == Distance || cstr->Type == DistanceX || cstr->Type == DistanceY)
-                         && firstIndex != GeoEnum::GeoUndef && cstr->Second == GeoEnum::GeoUndef) {
+                else if (
+                    (cstr->Type == Distance || cstr->Type == DistanceX || cstr->Type == DistanceY)
+                    && firstIndex != GeoEnum::GeoUndef && cstr->Second == GeoEnum::GeoUndef
+                ) {
                     newConstr->First = firstIndex;
                     newConstr->setValue(newConstr->getValue() * scaleFactor);
                 }
-                else if ((cstr->Type == Block || cstr->Type == Weight)
-                         && firstIndex != GeoEnum::GeoUndef) {
+                else if (
+                    (cstr->Type == Block || cstr->Type == Weight) && firstIndex != GeoEnum::GeoUndef
+                ) {
                     newConstr->First = firstIndex;
                 }
-                else if ((cstr->Type == Vertical || cstr->Type == Horizontal)
-                         && (firstIndex != GeoEnum::GeoUndef
-                             && (cstr->Second == GeoEnum::GeoUndef || secondIndex != GeoUndef))) {
+                else if (
+                    (cstr->Type == Vertical || cstr->Type == Horizontal)
+                    && (firstIndex != GeoEnum::GeoUndef
+                        && (cstr->Second == GeoEnum::GeoUndef || secondIndex != GeoUndef))
+                ) {
                     newConstr->First = firstIndex;
                     newConstr->Second = secondIndex;
                 }
@@ -770,6 +804,3 @@ void DSHScaleController::computeNextDrawSketchHandlerMode()
 
 
 }  // namespace SketcherGui
-
-
-#endif  // SKETCHERGUI_DrawSketchHandlerScale_H

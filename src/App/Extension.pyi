@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 from typing import Final, Any
 from Base.PyObjectBase import PyObjectBase
 

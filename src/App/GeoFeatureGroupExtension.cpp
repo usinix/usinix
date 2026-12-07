@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2014 Jürgen Riegel <juergen.riegel@web.de>              *
  *   Copyright (c) 2015 Alexander Golubev (Fat-Zer) <fatzer2@gmail.com>    *
@@ -22,6 +24,7 @@
  ***************************************************************************/
 
 #include <App/Document.h>
+#include <App/DocumentObjectGroup.h>
 #include <Base/Tools.h>
 
 #include "GeoFeatureGroupExtension.h"
@@ -213,13 +216,13 @@ GeoFeatureGroupExtension::removeObjects(std::vector<App::DocumentObject*> object
 
 void GeoFeatureGroupExtension::extensionOnChanged(const Property* p)
 {
+    auto owner = getExtendedObject();
 
     // objects are only allowed in a single GeoFeatureGroup
     if (p == &Group && !Group.testStatus(Property::User3)) {
 
-        if ((!getExtendedObject()->isRestoring()
-             || getExtendedObject()->getDocument()->testStatus(Document::Importing))
-            && !getExtendedObject()->getDocument()->isPerformingTransaction()) {
+        if ((!owner->isRestoring() || owner->getDocument()->testStatus(Document::Importing))
+            && !owner->getDocument()->isPerformingTransaction()) {
 
             bool error = false;
             auto corrected = Group.getValues();
@@ -230,7 +233,7 @@ void GeoFeatureGroupExtension::extensionOnChanged(const Property* p)
                 // an error. We need a custom check
                 auto list = obj->getInList();
                 for (auto in : list) {
-                    if (in == getExtendedObject()) {
+                    if (in == owner) {
                         continue;
                     }
                     auto parent = in->getExtensionByType<GeoFeatureGroupExtension>(true);
@@ -249,6 +252,16 @@ void GeoFeatureGroupExtension::extensionOnChanged(const Property* p)
                 throw Base::RuntimeError("Object can only be in a single GeoFeatureGroup");
             }
         }
+
+        Base::ObjectStatusLocker<Property::Status, Property> connGuard(
+            Property::User3, &Group);
+        App::GroupExtension::extensionOnChanged(p);
+        return;
+    }
+
+    if (p == &owner->Visibility) {
+        // Skip visibility handling in parent class GroupExtension
+        return;
     }
 
     App::GroupExtension::extensionOnChanged(p);
@@ -492,6 +505,10 @@ bool GeoFeatureGroupExtension::isLinkValid(App::Property* prop)
     // no cross CS link for local links.
     auto result = getScopedObjectsFromLink(prop, LinkScope::Local);
     auto group = getGroupOfObject(obj);
+    if (!group && obj->isDerivedFrom<App::DocumentObjectGroup>()) {
+        return true; // this prop comes from Std_Group, scopes also are meaningless
+    }
+
     for (auto link : result) {
         if (getGroupOfObject(link) != group) {
             return false;

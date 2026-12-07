@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /******************************************************************************
  *   Copyright (c) 2012 Jan Rheinländer <jrheinlaender@users.sourceforge.net> *
  *                                                                            *
@@ -96,7 +98,7 @@ void TaskMirroredParameters::setupParameterUI(QWidget* widget)
             vpOrigin->setTemporaryVisibility(Gui::DatumElement::Planes);
         }
         catch (const Base::Exception& ex) {
-            Base::Console().error("%s\n", ex.what());
+            Base::Console().error("{}\n", ex.what());
         }
     }
 
@@ -235,7 +237,7 @@ TaskMirroredParameters::~TaskMirroredParameters()
         }
     }
     catch (const Base::Exception& ex) {
-        Base::Console().error("%s\n", ex.what());
+        Base::Console().error("{}\n", ex.what());
     }
 }
 

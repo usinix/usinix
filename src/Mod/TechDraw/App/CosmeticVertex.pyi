@@ -1,7 +1,10 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 from typing import Any, Final
 
 from Base.PyObjectBase import PyObjectBase
 from Base.Metadata import constmethod, export
+
 
 @export(
     Include="Mod/TechDraw/App/Cosmetic.h",
@@ -12,7 +15,7 @@ from Base.Metadata import constmethod, export
 class CosmeticVertex(PyObjectBase):
     """
     CosmeticVertex specifies an extra (cosmetic) vertex in Views
-    
+
     Author: WandererFan (wandererfan@gmail.com)
     License: LGPL-2.1-or-later
     """
@@ -20,12 +23,11 @@ class CosmeticVertex(PyObjectBase):
     @constmethod
     def clone(self) -> Any:
         """Create a clone of this CosmeticVertex"""
-        ...
 
     @constmethod
     def copy(self) -> Any:
         """Create a copy of this CosmeticVertex"""
-        ...
+
     Tag: Final[str]
     """Gives the tag of the CosmeticVertex as string."""
 
@@ -35,7 +37,7 @@ class CosmeticVertex(PyObjectBase):
     Show: bool
     """Show/hide the vertex."""
 
-    Color: Any # type: tuple[float, float, float, float]]
+    Color: Any  # type: tuple[float, float, float, float]]
     """set/return the vertex's colour using a tuple (rgba)."""
 
     Size: Any

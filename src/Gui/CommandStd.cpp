@@ -22,6 +22,8 @@
  *                                                                          *
  ***************************************************************************/
 
+#include <boost/smart_ptr/scoped_ptr.hpp>
+
 #include <QApplication>
 #include <QMessageBox>
 #include <QRegularExpression>
@@ -51,6 +53,8 @@
 #include "WhatsThis.h"
 #include "Workbench.h"
 #include "WorkbenchManager.h"
+#include "App/GeoFeature.h"
+#include "App/Annotation.h"
 
 
 using Base::Console;
@@ -92,7 +96,7 @@ void StdCmdWorkbench::activated(int i)
         doCommand(Gui, "Gui.activateWorkbench(\"%s\")", switch_to.c_str());
     }
     catch (const Base::PyException& e) {
-        QString msg(QLatin1String(e.what()));
+        QString msg(QString::fromUtf8(e.what()));
         // ignore '<type 'exceptions.*Error'>' prefixes
         QRegularExpression rx;
         rx.setPattern(QLatin1String(R"(^\s*<type 'exceptions.\w*'>:\s*)"));
@@ -105,7 +109,7 @@ void StdCmdWorkbench::activated(int i)
     catch (...) {
         QMessageBox::critical(
             getMainWindow(),
-            QObject::tr("Cannot load workbench"),
+            QObject::tr("Cannot Load Workbench"),
             QObject::tr("A general error occurred while loading the workbench")
         );
     }
@@ -169,6 +173,7 @@ Action* StdCmdRecentFiles::createAction()
     auto pcAction = new RecentFilesAction(this, getMainWindow());
     pcAction->setObjectName(QLatin1String("recentFiles"));
     pcAction->setDropDownMenu(true);
+    pcAction->setRememberLast(false);
     applyCommandData(this->className(), pcAction);
     return pcAction;
 }
@@ -212,6 +217,7 @@ Action* StdCmdRecentMacros::createAction()
     auto pcAction = new RecentMacrosAction(this, getMainWindow());
     pcAction->setObjectName(QLatin1String("recentMacros"));
     pcAction->setDropDownMenu(true);
+    pcAction->setRememberLast(false);
     applyCommandData(this->className(), pcAction);
     return pcAction;
 }
@@ -303,6 +309,47 @@ void StdCmdAboutQt::activated(int iMsg)
     qApp->aboutQt();
 }
 
+//===========================================================================
+// Std_HelpGroup
+//===========================================================================
+class StdCmdHelpGroup: public Gui::GroupCommand
+{
+public:
+    StdCmdHelpGroup()
+        : GroupCommand("Std_HelpGroup")
+    {
+        sGroup = "File";
+        sMenuText = QT_TR_NOOP("Help");
+        sToolTipText = QT_TR_NOOP("Opens the documentation corresponding to the selection");
+        sWhatsThis = "Std_HelpGroup";
+        sStatusTip = sToolTipText;
+        sPixmap = "help-browser";
+
+        setCheckable(false);
+        setRememberLast(false);
+
+        addCommand("Std_WhatsThis");
+        addCommand("Std_OnlineHelp");
+        addCommand();  // separator
+        addCommand("Std_FreeCADUserHub");
+        addCommand("Std_FreeCADForum");
+        addCommand("Std_ReportBug");
+        addCommand();  // separator
+        addCommand("Std_RestartInSafeMode");
+        addCommand();  // separator
+        addCommand("Std_DevHandbook");
+        addCommand("Std_PythonHelp");
+        addCommand();  // separator
+        addCommand("Std_FreeCADWebsite");
+        addCommand("Std_FreeCADDonation");
+        addCommand("Std_About");
+    }
+
+    const char* className() const override
+    {
+        return "StdCmdHelpGroup";
+    }
+};
 //===========================================================================
 // Std_WhatsThis
 //===========================================================================
@@ -457,7 +504,7 @@ StdCmdDlgCustomize::StdCmdDlgCustomize()
     : Command("Std_DlgCustomize")
 {
     sGroup = "Tools";
-    sMenuText = QT_TR_NOOP("Cu&stomize…");
+    sMenuText = QT_TR_NOOP("Cu&stomize");
     sToolTipText = QT_TR_NOOP("Opens a dialog to edit toolbars, shortcuts, and macros");
     sWhatsThis = "Std_DlgCustomize";
     sStatusTip = sToolTipText;
@@ -591,7 +638,7 @@ StdCmdFreeCADDonation::StdCmdFreeCADDonation()
 {
     sGroup = "Help";
     sMenuText = QT_TR_NOOP("Donate to FreeCA&D");
-    sToolTipText = QT_TR_NOOP("Support the FreeCAD development");
+    sToolTipText = QT_TR_NOOP("Opens the FreeCAD donation page");
     sWhatsThis = "Std_FreeCADDonation";
     sStatusTip = sToolTipText;
     sPixmap = "internet-web-browser";
@@ -604,7 +651,7 @@ void StdCmdFreeCADDonation::activated(int iMsg)
     ParameterGrp::handle hURLGrp = App::GetApplication().GetParameterGroupByPath(
         "User parameter:BaseApp/Preferences/Websites"
     );
-    std::string url = hURLGrp->GetASCII("DonatePage", "https://www.freecad.org/sponsor");
+    std::string url = hURLGrp->GetASCII("DonatePage", "https://www.freecad.org/donate");
     hURLGrp->SetASCII("DonatePage", url.c_str());
     OpenURLInBrowser(url.c_str());
 }
@@ -623,7 +670,7 @@ StdCmdDevHandbook::StdCmdDevHandbook()
     sGroup = "Help";
     sMenuText = QT_TR_NOOP("Developers Handbook");
 
-    sToolTipText = QT_TR_NOOP("Handbook about FreeCAD development");
+    sToolTipText = QT_TR_NOOP("Opens the FreeCAD developers handbook");
 
     sWhatsThis = "Std_DevHandbook";
     sStatusTip = sToolTipText;
@@ -638,7 +685,7 @@ void StdCmdDevHandbook::activated(int iMsg)
     ParameterGrp::handle hURLGrp = App::GetApplication().GetParameterGroupByPath(
         "User parameter:BaseApp/Preferences/Websites"
     );
-    std::string url = hURLGrp->GetASCII("DevHandbook", "https://freecad.github.io/DevelopersHandbook/");
+    std::string url = hURLGrp->GetASCII("DevHandbook", "https://www.freecad.org/dev");
 
     hURLGrp->SetASCII("DevHandbook", url.c_str());
     OpenURLInBrowser(url.c_str());
@@ -697,8 +744,7 @@ void StdCmdFreeCADUserHub::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
     std::string defaulturl
-        = QCoreApplication::translate(this->className(), "https://wiki.freecad.org/User_hub")
-              .toStdString();
+        = QCoreApplication::translate(this->className(), "https://freecad.org/docs/").toStdString();
     ParameterGrp::handle hURLGrp = App::GetApplication().GetParameterGroupByPath(
         "User parameter:BaseApp/Preferences/Websites"
     );
@@ -718,7 +764,7 @@ StdCmdFreeCADForum::StdCmdFreeCADForum()
 {
     sGroup = "Help";
     sMenuText = QT_TR_NOOP("FreeCAD &Forum");
-    sToolTipText = QT_TR_NOOP("The FreeCAD forum, where you can find help from other users");
+    sToolTipText = QT_TR_NOOP("Opens the FreeCAD forum to find help from other users");
     sWhatsThis = "Std_FreeCADForum";
     sStatusTip = sToolTipText;
     sPixmap = "internet-web-browser";
@@ -965,6 +1011,81 @@ void StdCmdReloadStyleSheet::activated(int)
     Application::Instance->reloadStyleSheet();
 }
 
+// ==================================================================
+// Std_AnnotationLabel
+// ==================================================================
+DEF_STD_CMD_A(StdCmdAnnotationLabel)
+
+StdCmdAnnotationLabel::StdCmdAnnotationLabel()
+    : Command("Std_AnnotationLabel")
+{
+    // Put it under Tools menu
+    sGroup = QT_TR_NOOP("Tools");
+    sMenuText = QT_TR_NOOP("Annotation Label");
+    sToolTipText = QT_TR_NOOP("Creates a new annotation label at the picked location in the 3D view");
+    sWhatsThis = "Std_AnnotationLabel";
+    sStatusTip = sToolTipText;
+    sPixmap = "Tree_Annotation";
+    eType = AlterDoc;
+}
+
+bool StdCmdAnnotationLabel::isActive()
+{
+    return (
+        App::GetApplication().getActiveDocument() != nullptr
+        && !Gui::Selection().getSelectionEx().empty()
+    );
+}
+
+void StdCmdAnnotationLabel::activated(int)
+{
+    auto* doc = App::GetApplication().getActiveDocument();
+    if (!doc) {
+        return;
+    }
+
+    auto selEx = Gui::Selection().getSelectionEx();
+    if (selEx.empty()) {
+        return;
+    }
+
+    // Use first selected item in active 3D view
+    const auto& sel = selEx.front();
+
+    const auto* support = sel.getObject();
+    const auto* supportObj = freecad_cast<App::DocumentObject*>(support);
+
+    // Compute base position. Fallback: object placement position, else origin
+    Base::Vector3d basePos;
+    const auto& picked = sel.getPickedPoints();
+    if (!picked.empty()) {
+        basePos = picked.front();
+    }
+    else if (auto* gf = freecad_cast<App::GeoFeature*>(supportObj); supportObj && gf) {
+        const auto& gp = gf->globalPlacement();
+        basePos = gp.getPosition();
+    }
+
+    // Create the label object
+    openCommand(QT_TRANSLATE_NOOP("Command", "Create Annotation Label"));
+    auto* obj = doc->addObject("App::AnnotationLabel", "Label");
+    if (!obj) {
+        abortCommand();
+        return;
+    }
+
+    // Set basic properties
+    auto* label = freecad_cast<App::AnnotationLabel*>(obj);
+    label->LabelText.setValue(std::vector<std::string> {"Annotation"});
+
+    // BasePosition at anchor, TextPosition slightly offset for visibility
+    label->BasePosition.setValue(basePos);
+    const auto textPos = basePos + Base::Vector3d(10, 10, 10);
+    label->TextPosition.setValue(textPos);
+
+    commitCommand();
+}
+
 namespace Gui
 {
 
@@ -997,8 +1118,10 @@ void CreateStdCommands()
     rcCmdMgr.addCommand(new StdCmdUserEditMode());
     rcCmdMgr.addCommand(new StdCmdReloadStyleSheet());
     rcCmdMgr.addCommand(new StdCmdDevHandbook());
+    rcCmdMgr.addCommand(new StdCmdHelpGroup());
     // rcCmdMgr.addCommand(new StdCmdDownloadOnlineHelp());
     // rcCmdMgr.addCommand(new StdCmdDescription());
+    rcCmdMgr.addCommand(new StdCmdAnnotationLabel());
 }
 
 }  // namespace Gui

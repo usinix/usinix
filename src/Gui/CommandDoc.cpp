@@ -21,6 +21,9 @@
  ***************************************************************************/
 
 #include <Inventor/nodes/SoCamera.h>
+#include <algorithm>
+#include <set>
+
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
@@ -39,6 +42,8 @@
 #include <App/DocumentObject.h>
 #include <App/Expression.h>
 #include <App/GeoFeature.h>
+#include <App/GroupExtension.h>
+#include <App/Link.h>
 #include <App/PropertyStandard.h>
 #include <Base/Exception.h>
 #include <Base/FileInfo.h>
@@ -64,6 +69,7 @@
 #include "Placement.h"
 #include "Tools.h"
 #include "Transform.h"
+#include "Tree.h"
 #include "View3DInventor.h"
 #include "View3DInventorViewer.h"
 #include "ViewProvider.h"
@@ -73,6 +79,58 @@ FC_LOG_LEVEL_INIT("Command", false)
 
 using namespace Gui;
 
+DEF_STD_CMD_C(StdCmdOpenGroup)
+
+StdCmdOpenGroup::StdCmdOpenGroup()
+    : Command("Std_OpenGroup")
+{
+    sGroup = "File";
+    sMenuText = QT_TR_NOOP("&Open…");
+    sToolTipText = QT_TR_NOOP("Opens a document or imports files");
+    sWhatsThis = "Std_OpenGroup";
+    sStatusTip = sToolTipText;
+    sPixmap = "document-open";
+    eType = NoTransaction;
+}
+
+/**
+ * Opens the recent file at position \a iMsg in the menu.
+ * If the file does not exist or cannot be loaded this item is removed
+ * from the list.
+ */
+void StdCmdOpenGroup::activated(int iMsg)
+{
+    auto act = qobject_cast<RecentFilesAction*>(_pcAction);
+    if (act) {
+        if (iMsg == 0) {
+            CommandManager& rcCmdMgr = Application::Instance->commandManager();
+            rcCmdMgr.runCommandByName("Std_Open");
+        }
+        else if (iMsg == 1) {
+            return;  // should not happen it's the separator.
+        }
+        else {
+            act->activateFile(iMsg - 2);
+        }
+        _pcAction->setProperty("defaultAction", QVariant(0));
+        _pcAction->setToolTip(QString::fromLatin1(sToolTipText));
+        _pcAction->setStatusTip(QString::fromLatin1(sToolTipText));
+        _pcAction->setIcon(Gui::BitmapFactory().iconFromTheme(sPixmap));
+    }
+}
+
+/**
+ * Creates the QAction object containing the recent files.
+ */
+Action* StdCmdOpenGroup::createAction()
+{
+    auto pcAction = new RecentFilesAction(this, getMainWindow(), true);
+    pcAction->setObjectName(QLatin1String("openGroup"));
+    pcAction->setDropDownMenu(true);
+    pcAction->setIcon(Gui::BitmapFactory().iconFromTheme(sPixmap));
+    applyCommandData(this->className(), pcAction);
+    return pcAction;
+}
 
 //===========================================================================
 // Std_Open
@@ -99,61 +157,87 @@ void StdCmdOpen::activated(int iMsg)
     Q_UNUSED(iMsg);
 
     // fill the list of registered endings
-    QString formatList;
-    const char* supported = QT_TR_NOOP("Supported formats");
-    const char* allFiles = QT_TR_NOOP("All files (*.*)");
-    formatList = QObject::tr(supported);
-    formatList += QLatin1String(" (");
+    FileDialog::FilterList formatList;
 
-    std::vector<std::string> filetypes = App::GetApplication().getImportTypes();
-    // Make sure FCStd is the very first fileformat
-    auto it = std::ranges::find(filetypes, "FCStd");
-    if (it != filetypes.end()) {
-        filetypes.erase(it);
-        filetypes.insert(filetypes.begin(), "FCStd");
+    FileDialog::Filter allSupportedFormats {QObject::tr("Supported formats"), {}};
+    // Cram all formats FreeCAD can import under one label
+    const auto filetypes = App::GetApplication().getImportTypes();
+    for (const auto& type : filetypes) {
+        allSupportedFormats.patterns.append(QStringLiteral("*.") + QString::fromStdString(type));
     }
-    for (it = filetypes.begin(); it != filetypes.end(); ++it) {
-        formatList += QLatin1String(" *.");
-        formatList += QLatin1String(it->c_str());
-    }
+    allSupportedFormats.patterns.append("*.FCBak");
+    formatList.append(allSupportedFormats);
 
-    formatList += QLatin1String(");;");
-
-    std::map<std::string, std::string> FilterList = App::GetApplication().getImportFilters();
-    std::map<std::string, std::string>::iterator jt;
-    // Make sure the format name for FCStd is the very first in the list
-    for (jt = FilterList.begin(); jt != FilterList.end(); ++jt) {
-        if (jt->first.find("*.FCStd") != std::string::npos) {
-            formatList += QLatin1String(jt->first.c_str());
-            formatList += QLatin1String(";;");
-            FilterList.erase(jt);
+    const auto importFilters = App::GetApplication().getImportFilters();
+    // Make sure FCStd is the second entry in the format list
+    auto fcstdIt = importFilters.cend();
+    for (auto it = importFilters.cbegin(); it != importFilters.cend(); ++it) {
+        if (const auto fc = it->first.find("*.FCStd"); fc != std::string::npos) {
+            fcstdIt = it;
+            QString fcstdFilter = QString::fromStdString(it->first);
+            if (!fcstdFilter.contains(QStringLiteral("*.FCBak"), Qt::CaseInsensitive)) {
+                fcstdFilter.replace(")", QStringLiteral(" *.FCBak)"));
+            }
+            formatList.append(FileDialog::Filter::fromFilterString(fcstdFilter));
             break;
         }
     }
-    for (jt = FilterList.begin(); jt != FilterList.end(); ++jt) {
-        formatList += QLatin1String(jt->first.c_str());
-        formatList += QLatin1String(";;");
+    for (auto it = importFilters.cbegin(); it != importFilters.cend(); ++it) {
+        if (it != fcstdIt) {
+            formatList.append(FileDialog::Filter::fromFilterString(QString::fromStdString(it->first)));
+        }
     }
-    formatList += QObject::tr(allFiles);
 
-    QString selectedFilter;
+    formatList.append(FileDialog::Filter::AllFiles());
+
+    qsizetype selectedFilterIndex = -1;
     QStringList fileList = FileDialog::getOpenFileNames(
         getMainWindow(),
-        QObject::tr("Open document"),
+        QObject::tr("Open Document"),
         QString(),
         formatList,
-        &selectedFilter
+        &selectedFilterIndex
+    );
+    if (fileList.isEmpty()) {
+        return;
+    }
+
+    // Open backup files as native documents (same data format as FCStd).
+    for (const QString& file : fileList) {
+        if (!file.endsWith(QStringLiteral(".FCBak"), Qt::CaseInsensitive)) {
+            continue;
+        }
+
+        getGuiApplication()->setStatus(Gui::Application::UserInitiatedOpenDocument, true);
+        getGuiApplication()->open(file.toUtf8(), "FreeCAD");
+        getGuiApplication()->setStatus(Gui::Application::UserInitiatedOpenDocument, false);
+
+        App::Document* doc = App::GetApplication().getActiveDocument();
+        getGuiApplication()->checkPartialRestore(doc);
+        getGuiApplication()->checkRestoreError(doc);
+    }
+
+    fileList.erase(
+        std::remove_if(
+            fileList.begin(),
+            fileList.end(),
+            [](const QString& file) {
+                return file.endsWith(QStringLiteral(".FCBak"), Qt::CaseInsensitive);
+            }
+        ),
+        fileList.end()
     );
     if (fileList.isEmpty()) {
         return;
     }
 
     // load the files with the associated modules
-    SelectModule::Dict dict = SelectModule::importHandler(fileList, selectedFilter);
+    SelectModule::Dict dict
+        = SelectModule::importHandler(fileList, formatList[selectedFilterIndex].toFilterString());
     if (dict.isEmpty()) {
         QMessageBox::critical(
             getMainWindow(),
-            qApp->translate("StdCmdOpen", "Cannot open file"),
+            qApp->translate("StdCmdOpen", "Cannot Open File"),
             qApp->translate("StdCmdOpen", "Loading the file %1 is not supported").arg(fileList.front())
         );
     }
@@ -199,51 +283,52 @@ void StdCmdImport::activated(int iMsg)
     Q_UNUSED(iMsg);
 
     // fill the list of registered endings
-    QString formatList;
-    const char* supported = QT_TR_NOOP("Supported formats");
-    const char* allFiles = QT_TR_NOOP("All files (*.*)");
-    formatList = QObject::tr(supported);
-    formatList += QLatin1String(" (");
+    FileDialog::FilterList formatList;
 
-    std::vector<std::string> filetypes = App::GetApplication().getImportTypes();
-    std::vector<std::string>::const_iterator it;
-    for (it = filetypes.begin(); it != filetypes.end(); ++it) {
-        if (*it != "FCStd") {
-            // ignore the project file format
-            formatList += QLatin1String(" *.");
-            formatList += QLatin1String(it->c_str());
+    FileDialog::Filter allSupportedFormats {QObject::tr("Supported formats"), {}};
+    const auto filetypes = App::GetApplication().getImportTypes();
+    for (const auto& type : filetypes) {
+        if (type != "FCStd") {
+            allSupportedFormats.patterns.append(QStringLiteral("*.") + QString::fromStdString(type));
+        }
+    }
+    formatList.append(allSupportedFormats);
+
+    const auto importFilters = App::GetApplication().getImportFilters();
+    for (auto it = importFilters.cbegin(); it != importFilters.cend(); ++it) {
+        if (it->first.find("*.FCStd") == std::string::npos) {
+            formatList.append(FileDialog::Filter::fromFilterString(QString::fromStdString(it->first)));
         }
     }
 
-    formatList += QLatin1String(");;");
-
-    std::map<std::string, std::string> FilterList = App::GetApplication().getImportFilters();
-    std::map<std::string, std::string>::const_iterator jt;
-    for (jt = FilterList.begin(); jt != FilterList.end(); ++jt) {
-        // ignore the project file format
-        if (jt->first.find("(*.FCStd)") == std::string::npos) {
-            formatList += QLatin1String(jt->first.c_str());
-            formatList += QLatin1String(";;");
-        }
-    }
-    formatList += QObject::tr(allFiles);
+    formatList.append(FileDialog::Filter::AllFiles());
 
     Base::Reference<ParameterGrp> hPath = App::GetApplication()
                                               .GetUserParameter()
                                               .GetGroup("BaseApp")
                                               ->GetGroup("Preferences")
                                               ->GetGroup("General");
-    QString selectedFilter = QString::fromStdString(hPath->GetASCII("FileImportFilter"));
+    const auto lastImportFilterName = QString::fromStdString(hPath->GetASCII("FileImportFilter"));
+    qsizetype selectedFilterIndex = -1;
+    for (qsizetype i = 0; i < formatList.size(); ++i) {
+        if (formatList[i].name == lastImportFilterName) {
+            selectedFilterIndex = i;
+            break;
+        }
+    }
+
     QStringList fileList = FileDialog::getOpenFileNames(
         getMainWindow(),
-        QObject::tr("Import file"),
+        QObject::tr("Import File"),
         QString(),
         formatList,
-        &selectedFilter
+        &selectedFilterIndex
     );
     if (!fileList.isEmpty()) {
-        hPath->SetASCII("FileImportFilter", selectedFilter.toLatin1().constData());
-        SelectModule::Dict dict = SelectModule::importHandler(fileList, selectedFilter);
+        const auto& selectedFilter = formatList[selectedFilterIndex];
+        hPath->SetASCII("FileImportFilter", selectedFilter.name.toUtf8());
+        SelectModule::Dict dict
+            = SelectModule::importHandler(fileList, selectedFilter.toFilterString());
 
         bool emptyDoc = (getActiveGuiDocument()->getDocument()->countObjects() == 0);
         // load the files with the associated modules
@@ -434,7 +519,7 @@ void StdCmdExport::activated(int iMsg)
     if (selection.empty()) {
         QMessageBox::warning(
             Gui::getMainWindow(),
-            QCoreApplication::translate("StdCmdExport", "No selection"),
+            QCoreApplication::translate("StdCmdExport", "No Selection"),
             QCoreApplication::translate(
                 "StdCmdExport",
                 "Select objects to export before using the Export command."
@@ -449,27 +534,30 @@ void StdCmdExport::activated(int iMsg)
     bool filenameWasGenerated = false;
 
     // fill the list of registered suffixes
-    QStringList filterList;
+    FileDialog::FilterList filterList;
     std::map<std::string, std::string> filterMap = App::GetApplication().getExportFilters();
     for (const auto& filter : filterMap) {
         // ignore the project file format
-        if (filter.first.find("(*.FCStd)") == std::string::npos) {
-            filterList << QString::fromStdString(filter.first);
+        if (filter.first.find("*.FCStd") == std::string::npos) {
+            filterList.append(
+                FileDialog::Filter::fromFilterString(QString::fromStdString(filter.first))
+            );
         }
     }
-    QString formatList = filterList.join(QLatin1String(";;"));
     Base::Reference<ParameterGrp> hPath = App::GetApplication()
                                               .GetUserParameter()
                                               .GetGroup("BaseApp")
                                               ->GetGroup("Preferences")
                                               ->GetGroup("General");
-    QString selectedFilter;
-
-    if (!exportInfo.filter.empty()) {
-        selectedFilter = QString::fromStdString(exportInfo.filter);
-    }
-    else {
-        selectedFilter = QString::fromStdString(hPath->GetASCII("FileExportFilter"));
+    const auto lastExportFilterName = QString::fromStdString(
+        !exportInfo.filterName.empty() ? exportInfo.filterName : hPath->GetASCII("FileExportFilter")
+    );
+    qsizetype selectedFilterIndex = -1;
+    for (qsizetype i = 0; i < filterList.size(); ++i) {
+        if (filterList[i].name == lastExportFilterName) {
+            selectedFilterIndex = i;
+            break;
+        }
     }
 
     // Create a default filename for the export
@@ -518,15 +606,17 @@ void StdCmdExport::activated(int iMsg)
     // Launch the file selection modal dialog
     QString filename = FileDialog::getSaveFileName(
         getMainWindow(),
-        QObject::tr("Export file"),
+        QObject::tr("Export File"),
         defaultFilename,
-        formatList,
-        &selectedFilter
+        filterList,
+        &selectedFilterIndex
     );
     if (!filename.isEmpty()) {
-        hPath->SetASCII("FileExportFilter", selectedFilter.toLatin1().constData());
+        const auto& selectedFilter = filterList[selectedFilterIndex];
+        hPath->SetASCII("FileExportFilter", selectedFilter.name.toUtf8());
 
-        SelectModule::Dict dict = SelectModule::exportHandler(filename, selectedFilter);
+        SelectModule::Dict dict
+            = SelectModule::exportHandler(filename, selectedFilter.toFilterString());
         // export the files with the associated modules
         for (SelectModule::Dict::iterator it = dict.begin(); it != dict.end(); ++it) {
             getGuiApplication()->exportTo(it.key().toUtf8(), doc->getName(), it.value().toLatin1());
@@ -545,7 +635,7 @@ void StdCmdExport::activated(int iMsg)
 
         exportInfo.filename = filename.toStdString();
         exportInfo.object = toExport;
-        exportInfo.filter = selectedFilter.toStdString();
+        exportInfo.filterName = selectedFilter.name.toStdString();
         exportInfo.generatedName = filenameWasGenerated;
 
         doc->setExportInfo(exportInfo);
@@ -584,9 +674,9 @@ void StdCmdMergeProjects::activated(int iMsg)
     QString exe = qApp->applicationName();
     QString project = FileDialog::getOpenFileName(
         Gui::getMainWindow(),
-        QString::fromUtf8(QT_TR_NOOP("Merge document")),
+        QObject::tr("Merge Document"),
         FileDialog::getWorkingDirectory(),
-        QString::fromUtf8(QT_TR_NOOP("%1 document (*.FCStd)")).arg(exe)
+        FileDialog::FilterList {{QObject::tr("%1 document").arg(exe), {"*.FCStd"}}}
     );
     if (!project.isEmpty()) {
         FileDialog::setWorkingDirectory(project);
@@ -596,8 +686,8 @@ void StdCmdMergeProjects::activated(int iMsg)
         if (proj == info) {
             QMessageBox::critical(
                 Gui::getMainWindow(),
-                QString::fromUtf8(QT_TR_NOOP("Merge document")),
-                QString::fromUtf8(QT_TR_NOOP("Cannot merge document with itself."))
+                QObject::tr("Merge Document"),
+                QObject::tr("Cannot merge document with itself.")
             );
             return;
         }
@@ -661,7 +751,7 @@ StdCmdExportDependencyGraph::StdCmdExportDependencyGraph()
     : Command("Std_ExportDependencyGraph")
 {
     sGroup = "Tools";
-    sMenuText = QT_TR_NOOP("Export Dependency &Graph");
+    sMenuText = QT_TR_NOOP("Export Dependency &Graph…");
     sToolTipText = QT_TR_NOOP("Exports the dependency graph as a Graphviz (.gv) file");
     sStatusTip = sToolTipText;
     sWhatsThis = "Std_ExportDependencyGraph";
@@ -673,12 +763,11 @@ void StdCmdExportDependencyGraph::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
     App::Document* doc = App::GetApplication().getActiveDocument();
-    QString format = QStringLiteral("%1 (*.gv)").arg(Gui::GraphvizView::tr("Graphviz format"));
     QString fn = Gui::FileDialog::getSaveFileName(
         Gui::getMainWindow(),
-        Gui::GraphvizView::tr("Export graph"),
+        Gui::GraphvizView::tr("Export Graph"),
         QString(),
-        format
+        FileDialog::FilterList {{QStringLiteral("Graphviz"), {"*.gv"}}}
     );
     if (!fn.isEmpty()) {
         QFile file(fn);
@@ -713,6 +802,7 @@ StdCmdNew::StdCmdNew()
     sStatusTip = sToolTipText;
     sPixmap = "document-new";
     sAccel = keySequenceToAccel(QKeySequence::New);
+    eType = NoTransaction;
 }
 
 void StdCmdNew::activated(int iMsg)
@@ -752,7 +842,19 @@ StdCmdSave::StdCmdSave()
 void StdCmdSave::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
-    doCommand(Command::Gui, "Gui.SendMsgToActiveView(\"Save\")");
+
+    if (App::Document* doc = App::GetApplication().getActiveDocument()) {
+        Base::FileInfo filename(doc->FileName.getValue());
+        if (filename.hasExtension("fcbak")) {
+            Gui::Command::doCommand(Gui::Command::Gui, "Gui.runCommand('Std_SaveAs')");
+            return;
+        }
+    }
+
+    if (!getMainWindow()->activeWindow()) {
+        return;
+    }
+    doCommand(Command::Gui, "Gui.getMainWindow().getActiveWindow().sendMessage(\"Save\")");
 }
 
 bool StdCmdSave::isActive()
@@ -781,7 +883,10 @@ StdCmdSaveAs::StdCmdSaveAs()
 void StdCmdSaveAs::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
-    doCommand(Command::Gui, "Gui.SendMsgToActiveView(\"SaveAs\")");
+    if (!getMainWindow()->activeWindow()) {
+        return;
+    }
+    doCommand(Command::Gui, "Gui.getMainWindow().getActiveWindow().sendMessage(\"SaveAs\")");
 }
 
 bool StdCmdSaveAs::isActive()
@@ -794,22 +899,28 @@ bool StdCmdSaveAs::isActive()
 //===========================================================================
 DEF_STD_CMD_A(StdCmdSaveCopy)
 
+
 StdCmdSaveCopy::StdCmdSaveCopy()
     : Command("Std_SaveCopy")
 {
     sGroup = "File";
-    sMenuText = QT_TR_NOOP("Save Cop&y");
+    sMenuText = QT_TR_NOOP("Save a Cop&y…");
 
     sToolTipText = QT_TR_NOOP("Saves a copy of the active document under a new file name");
     sWhatsThis = "Std_SaveCopy";
     sStatusTip = sToolTipText;
     sPixmap = "Std_SaveCopy";
+    sAccel = "Ctrl+Alt+Shift+S";
 }
+
 
 void StdCmdSaveCopy::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
-    doCommand(Command::Gui, "Gui.SendMsgToActiveView(\"SaveCopy\")");
+    if (!getMainWindow()->activeWindow()) {
+        return;
+    }
+    doCommand(Command::Gui, "Gui.getMainWindow().getActiveWindow().sendMessage(\"SaveCopy\")");
 }
 
 bool StdCmdSaveCopy::isActive()
@@ -844,6 +955,39 @@ bool StdCmdSaveAll::isActive()
     return (getActiveGuiDocument() ? true : false);
 }
 
+
+//===========================================================================
+// Std_SaveGroup
+//===========================================================================
+class StdCmdSaveGroup: public Gui::GroupCommand
+{
+public:
+    StdCmdSaveGroup()
+        : GroupCommand("Std_SaveGroup")
+    {
+        sGroup = "File";
+        sMenuText = QT_TR_NOOP("Save");
+        sToolTipText = QT_TR_NOOP("Saves the active document");
+        sWhatsThis = "Std_SaveGroup";
+        sPixmap = "document-save";
+        sStatusTip = sToolTipText;
+
+        setCheckable(false);
+        setRememberLast(false);
+
+        addCommand("Std_Save");
+        addCommand("Std_SaveAs");
+        addCommand("Std_SaveCopy");
+        addCommand("Std_SaveAll");
+        addCommand();  // separator
+        addCommand("Std_Export");
+    }
+
+    const char* className() const override
+    {
+        return "StdCmdSaveGroup";
+    }
+};
 
 //===========================================================================
 // Std_Revert
@@ -1322,7 +1466,7 @@ void StdCmdDuplicateSelection::activated(int iMsg)
         if (!unsaved.empty()) {
             QMessageBox::critical(
                 getMainWindow(),
-                QObject::tr("Unsaved document"),
+                QObject::tr("Unsaved Document"),
                 QObject::tr(
                     "The exported object contains an external link. Save the document."
                     "at least once before exporting."
@@ -1344,7 +1488,7 @@ void StdCmdDuplicateSelection::activated(int iMsg)
         if (hasXLink && !doc->isSaved()) {
             auto ret = QMessageBox::question(
                 getMainWindow(),
-                qApp->translate("Std_DuplicateSelection", "Object dependencies"),
+                qApp->translate("Std_DuplicateSelection", "Object Dependencies"),
                 qApp->translate(
                     "Std_DuplicateSelection",
                     "To link to external objects, the document must be saved at least once.\n"
@@ -1408,6 +1552,12 @@ void StdCmdSelectAll::activated(int iMsg)
         }
     }
 
+    // try to use TreeWidget's own select all because it handles the grouping stuff
+    if (auto* tree = TreeWidget::instance()) {
+        tree->selectAll();
+        return;
+    }
+
     // fallback to doc level select
     SelectionSingleton& rSel = Selection();
     App::Document* doc = App::GetApplication().getActiveDocument();
@@ -1446,41 +1596,78 @@ void StdCmdDelete::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
 
-    std::set<App::Document*> docs;
+    int tid = 0;
+    QPointer<QWidget> focusBefore;
+
+    // Restore focus to the widget the user was working in before the
+    // command opened any modal popup. Using a scope guard ensures the
+    // restore runs on every exit path: normal return, early return,
+    // and exception unwinding.
+    // Fixes https://github.com/FreeCAD/FreeCAD/issues/23798
+    auto focusGuard = qScopeGuard([&focusBefore]() {
+        if (focusBefore && focusBefore->isVisible() && focusBefore->isEnabled()) {
+            focusBefore->setFocus(Qt::OtherFocusReason);
+        }
+    });
+
     try {
-        openCommand(QT_TRANSLATE_NOOP("Command", "Delete"));
+        std::set<App::Document*> docs;
+        std::vector<App::TransactionLocker> tlocks;
+        auto manageDocCommand = [&tid, &tlocks](App::Document* doc) {
+            // The tid will not be updated if non-zero
+            tid = doc->openTransaction(QT_TRANSLATE_NOOP("Command", "Delete"), tid);
+            tlocks.emplace_back(doc);
+        };
+
         if (getGuiApplication()->sendHasMsgToFocusView(getName())) {
-            commitCommand();
+            // no command has been opened yet so we can skip this commit
+            // commitCommand();
             return;
         }
 
-        App::TransactionLocker tlock;
+        // Snapshot focus before any popup can steal it. After the delete
+        // completes and any modal dialogs close, restore focus so keyboard
+        // navigation continues from where the user was working.
+        // Fixes https://github.com/FreeCAD/FreeCAD/issues/23798
+        focusBefore = QApplication::focusWidget();
+
+        // Ensure that the document from which we send the command
+        // can undo it (e.g delete a subobject of an assembly
+        // from the assembly file)
+        manageDocCommand(getActiveGuiDocument()->getDocument());
 
         Gui::getMainWindow()->setUpdatesEnabled(false);
-        auto editDoc = Application::Instance->editDocument();
-        ViewProviderDocumentObject* vpedit = nullptr;
-        if (editDoc) {
-            vpedit = freecad_cast<ViewProviderDocumentObject*>(editDoc->getInEdit());
-        }
-        if (vpedit && !vpedit->acceptDeletionsInEdit()) {
-            for (auto& sel : Selection().getSelectionEx(editDoc->getDocument()->getName())) {
-                if (sel.getObject() == vpedit->getObject()) {
-                    if (!sel.getSubNames().empty()) {
-                        vpedit->onDelete(sel.getSubNames());
-                        docs.insert(editDoc->getDocument());
+
+        bool deletedSelectionOfEditDocument = false;
+        std::vector<Gui::Document*> editDocs = Application::Instance->editDocuments();
+        for (auto& editDoc : editDocs) {
+            auto vpedit = freecad_cast<ViewProviderDocumentObject*>(editDoc->getInEdit());
+
+            // In practice, no ViewProviderDocumentObject accepts deletion in edit - 2025-06-17
+            if (vpedit && !vpedit->acceptDeletionsInEdit()) {
+                for (auto& sel : Selection().getSelectionEx(editDoc->getDocument()->getName())) {
+                    if (sel.getObject() == vpedit->getObject()) {
+                        if (!sel.getSubNames().empty()) {
+                            deletedSelectionOfEditDocument = true;
+                            manageDocCommand(editDoc->getDocument());
+                            vpedit->onDelete(sel.getSubNames());
+                            docs.insert(editDoc->getDocument());
+                        }
+                        break;
                     }
-                    break;
                 }
             }
         }
-        else {
+
+        if (!deletedSelectionOfEditDocument) {
             std::set<QString> affectedLabels;
             bool more = false;
             auto sels = Selection().getSelectionEx();
             bool autoDeletion = true;
+            bool forceDeletion = false;
             for (auto& sel : sels) {
                 auto obj = sel.getObject();
-                if (obj == nullptr) {
+                if (!obj) {
                     Base::Console().developerWarning(
                         "StdCmdDelete::activated",
                         "App::DocumentObject pointer is nullptr\n"
@@ -1494,10 +1681,10 @@ void StdCmdDelete::activated(int iMsg)
                             autoDeletion = false;
                             QString label;
                             if (parent->getDocument() != obj->getDocument()) {
-                                label = QLatin1String(parent->getFullName().c_str());
+                                label = QString::fromUtf8(parent->getFullName().c_str());
                             }
                             else {
-                                label = QLatin1String(parent->getNameInDocument());
+                                label = QString::fromUtf8(parent->getNameInDocument());
                             }
                             if (parent->Label.getStrValue() != parent->getNameInDocument()) {
                                 label += QStringLiteral(" (%1)").arg(
@@ -1534,13 +1721,14 @@ void StdCmdDelete::activated(int iMsg)
 
                 auto ret = QMessageBox::warning(
                     Gui::getMainWindow(),
-                    qApp->translate("Std_Delete", "Object dependencies"),
+                    qApp->translate("Std_Delete", "Object Dependencies"),
                     bodyMessage,
                     QMessageBox::Yes,
                     QMessageBox::No
                 );
                 if (ret == QMessageBox::Yes) {
                     autoDeletion = true;
+                    forceDeletion = true;
                 }
             }
             if (autoDeletion) {
@@ -1548,8 +1736,10 @@ void StdCmdDelete::activated(int iMsg)
                     auto obj = sel.getObject();
                     Gui::ViewProvider* vp = Application::Instance->getViewProvider(obj);
                     if (vp) {
+                        manageDocCommand(obj->getDocument());
                         // ask the ViewProvider if it wants to do some clean up
-                        if (vp->onDelete(sel.getSubNames())) {
+                        // skip if user explicitly confirmed deletion of objects with dependencies
+                        if (vp->onDelete(sel.getSubNames()) || forceDeletion) {
                             docs.insert(obj->getDocument());
                             FCMD_OBJ_DOC_CMD(obj, "removeObject('" << obj->getNameInDocument() << "')");
                         }
@@ -1577,19 +1767,24 @@ void StdCmdDelete::activated(int iMsg)
     catch (const Base::Exception& e) {
         QMessageBox::critical(
             getMainWindow(),
-            QObject::tr("Delete failed"),
-            QString::fromLatin1(e.what())
+            QObject::tr("Delete Failed"),
+            QString::fromUtf8(e.what())
         );
         e.reportException();
+        App::GetApplication().abortTransaction(tid);
+        tid = 0;
     }
     catch (...) {
         QMessageBox::critical(
             getMainWindow(),
-            QObject::tr("Delete failed"),
+            QObject::tr("Delete Failed"),
             QStringLiteral("Unknown error")
         );
+        App::GetApplication().abortTransaction(tid);
+        tid = 0;
     }
-    commitCommand();
+
+    App::GetApplication().commitTransaction(tid);
     Gui::getMainWindow()->setUpdatesEnabled(true);
     Gui::getMainWindow()->update();
 }
@@ -1629,34 +1824,98 @@ StdCmdRefresh::StdCmdRefresh()
     }
 }
 
+namespace
+{
+
+bool shouldProceedAfterDependencyCycle()
+{
+    return QMessageBox::warning(
+               getMainWindow(),
+               QObject::tr("Dependency error"),
+               qApp->translate(
+                   "Std_Refresh",
+                   "The document contains dependency cycles.\n"
+                   "Check the report view for more details.\n\n"
+                   "Proceed?"
+               ),
+               QMessageBox::Yes,
+               QMessageBox::No
+           )
+        == QMessageBox::Yes;
+}
+
+void handleDocumentRecomputeResult(const std::string& documentName, App::RecomputeFailure failure)
+{
+    if (failure == App::RecomputeFailure::None) {
+        return;
+    }
+
+    if (failure != App::RecomputeFailure::DependencyCycle) {
+        return;
+    }
+
+    App::Document* document = App::GetApplication().getDocument(documentName.c_str());
+    if (!document) {
+        return;
+    }
+
+    if (!shouldProceedAfterDependencyCycle()) {
+        return;
+    }
+
+    // If the user wants to proceed, enqueue another recompute request without
+    // the cycle-check option so the document recomputes like the legacy path.
+    App::RecomputeRequest newRequest = App::RecomputeRequest::fromDocument(*document, /*force=*/true);
+    App::GetApplication().queueRecomputeRequest(newRequest);
+}
+
+void refreshDocumentSynchronously(App::Document& document)
+{
+    try {
+        document.recompute({}, true, nullptr, App::Document::DepNoCycle);
+    }
+    catch (Base::BadGraphError&) {
+        if (shouldProceedAfterDependencyCycle()) {
+            document.recompute({}, true);
+        }
+    }
+    catch (Base::Exception& exception) {
+        exception.reportException();
+    }
+}
+
+}  // namespace
+
 void StdCmdRefresh::activated([[maybe_unused]] int iMsg)
 {
     if (!getActiveGuiDocument()) {
         return;
     }
 
-    App::AutoTransaction trans((eType & NoTransaction) ? nullptr : "Recompute");
-    try {
-        doCommand(Doc, "App.activeDocument().recompute(None,True,True)");
+    App::AutoTransaction trans((eType & NoTransaction) ? 0 : openActiveDocumentCommand("Recompute"));
+    auto doc = getActiveGuiDocument()->getDocument();
+
+    App::RecomputeRequest request
+        = App::RecomputeRequest::fromDocument(*doc, true, App::Document::DepNoCycle);
+
+    if (!App::GetApplication().isAsyncRecomputeEnabled()
+        || !App::GetApplication().canRecomputeRequestOnWorker(request)) {
+        refreshDocumentSynchronously(*doc);
+        return;
     }
-    catch (Base::Exception& /*e*/) {
-        auto ret = QMessageBox::warning(
-            getMainWindow(),
-            QObject::tr("Dependency error"),
-            qApp->translate(
-                "Std_Refresh",
-                "The document contains dependency cycles.\n"
-                "Check the report view for more details.\n\n"
-                "Proceed?"
-            ),
-            QMessageBox::Yes,
-            QMessageBox::No
+
+    request.callback = [](App::RecomputeRequest& request, App::RecomputeResult& result) {
+        // Handle the result in the UI thread.
+        QMetaObject::invokeMethod(
+            qApp,
+            [documentName = request.documentName, failure = result.failure]() {
+                handleDocumentRecomputeResult(documentName, failure);
+            },
+            Qt::QueuedConnection
         );
-        if (ret == QMessageBox::No) {
-            return;
-        }
-        doCommand(Doc, "App.activeDocument().recompute(None,True)");
-    }
+    };
+
+    App::GetApplication().queueRecomputeRequest(request);
 }
 
 bool StdCmdRefresh::isActive()
@@ -1691,6 +1950,32 @@ bool StdCmdTransform::isActive()
     return (Gui::Control().activeDialog() == nullptr);
 }
 
+namespace
+{
+bool hasPlacementGeometry(const App::DocumentObject* obj)
+{
+    std::set<const App::DocumentObject*> visited;
+    while (obj && visited.insert(obj).second) {
+        const auto* link = obj->getExtension<App::LinkBaseExtension>();
+        if (!link) {
+            return obj->isDerivedFrom<App::GeoFeature>() || obj->getExtension<App::GroupExtension>();
+        }
+        // Array links resolve to themselves through getLinkedObject(). Check their source instead.
+        obj = link->getTrueLinkedObject(false);
+    }
+    return false;
+}
+
+std::vector<App::DocumentObject*> getPlacementSelection()
+{
+    auto selection = Gui::Selection().getObjectsOfType<App::DocumentObject>();
+    std::erase_if(selection, [](auto* obj) {
+        return !obj->getPlacementProperty() || !hasPlacementGeometry(obj);
+    });
+    return selection;
+}
+}  // namespace
+
 //===========================================================================
 // Std_Placement
 //===========================================================================
@@ -1714,9 +1999,14 @@ StdCmdPlacement::StdCmdPlacement()
 void StdCmdPlacement::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
-    std::vector<App::DocumentObject*> sel = Gui::Selection().getObjectsOfType(
-        App::GeoFeature::getClassTypeId()
-    );
+    auto sel = getPlacementSelection();
+    if (sel.empty()) {
+        return;
+    }
+    auto* prop = sel.front()->getPlacementProperty();
+    if (!prop) {
+        return;
+    }
     auto plm = new Gui::Dialog::TaskPlacement();
     if (!sel.empty()) {
         // Usinix: an attached object gets its Placement back from the attachment on recompute, so a
@@ -1730,9 +2020,9 @@ void StdCmdPlacement::activated(int iMsg)
         };
         const char* propName = std::all_of(sel.cbegin(), sel.cend(), attached) ? "AttachmentOffset"
                                                                                  : "Placement";
-        App::Property* prop = sel.front()->getPropertyByName(propName);
-        if (prop && prop->is<App::PropertyPlacement>()) {
-            plm->setPlacement(static_cast<App::PropertyPlacement*>(prop)->getValue());
+        App::Property* target = sel.front()->getPropertyByName(propName);
+        if (target && target->is<App::PropertyPlacement>()) {
+            plm->setPlacement(static_cast<App::PropertyPlacement*>(target)->getValue());
 
             std::vector<Gui::SelectionObject> selection;
             selection.reserve(sel.size());
@@ -1749,15 +2039,24 @@ void StdCmdPlacement::activated(int iMsg)
             plm->clearSelection();
         }
     }
-    Gui::Control().showDialog(plm);
+    Gui::Control().showDialog(plm, getDocument());
 }
 
 bool StdCmdPlacement::isActive()
 {
-    std::vector<App::DocumentObject*> sel = Gui::Selection().getObjectsOfType(
-        App::GeoFeature::getClassTypeId()
-    );
-    return !(sel.empty() || std::ranges::any_of(sel, [](auto obj) { return obj->isFreezed(); }));
+    auto sel = getPlacementSelection();
+    // Usinix: preso por fixação, o Placement fica só leitura, mas o comando edita o AttachmentOffset (ver
+    // activated); sem esta exceção o comando ficava inativo justamente nas peças presas.
+    auto offsetEditable = [](App::DocumentObject* obj) {
+        auto offset = dynamic_cast<App::PropertyPlacement*>(obj->getPropertyByName("AttachmentOffset"));
+        auto mode = dynamic_cast<App::PropertyEnumeration*>(obj->getPropertyByName("MapMode"));
+        const char* value = mode ? mode->getValueAsString() : nullptr;
+        return offset && !offset->isReadOnly() && value && std::string(value) != "Deactivated";
+    };
+    return !(sel.empty() || std::ranges::any_of(sel, [&offsetEditable](auto obj) {
+                 auto* prop = obj->getPlacementProperty();
+                 return obj->isFreezed() || !prop || (prop->isReadOnly() && !offsetEditable(obj));
+             }));
 }
 
 //===========================================================================
@@ -1779,15 +2078,14 @@ StdCmdTransformManip::StdCmdTransformManip()
 void StdCmdTransformManip::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
+    auto sel = getPlacementSelection();
+    if (sel.size() != 1) {
+        return;
+    }
     if (getActiveGuiDocument()->getInEdit()) {
         getActiveGuiDocument()->resetEdit();
     }
-    std::vector<App::DocumentObject*> sel = Gui::Selection().getObjectsOfType(
-        App::GeoFeature::getClassTypeId()
-    );
     Gui::ViewProvider* vp = Application::Instance->getViewProvider(sel.front());
-    // FIXME: Need a way to force 'Transform' edit mode
-    // #0000477: Proper interface for edit modes of view provider
     if (vp) {
         getActiveGuiDocument()->setEdit(vp, Gui::ViewProvider::Transform);
     }
@@ -1795,10 +2093,11 @@ void StdCmdTransformManip::activated(int iMsg)
 
 bool StdCmdTransformManip::isActive()
 {
-    std::vector<App::DocumentObject*> sel = Gui::Selection().getObjectsOfType(
-        App::GeoFeature::getClassTypeId()
+    auto sel = getPlacementSelection();
+    return (
+        sel.size() == 1 && !sel.front()->isFreezed() && sel.front()->getPlacementProperty()
+        && !sel.front()->getPlacementProperty()->isReadOnly()
     );
-    return (sel.size() == 1 && !sel.front()->isFreezed());
 }
 
 //===========================================================================
@@ -2135,7 +2434,7 @@ protected:
         if (failed) {
             QMessageBox::critical(
                 getMainWindow(),
-                QObject::tr("Expression error"),
+                QObject::tr("Expression Error"),
                 QObject::tr(
                     "Failed to parse some of the expressions.\n"
                     "Check the report view for more details."
@@ -2144,9 +2443,10 @@ protected:
             return;
         }
 
-        openCommand(QT_TRANSLATE_NOOP("Command", "Paste expressions"));
+        int tid = App::NullTransaction;
         try {
             for (auto& v : exprs) {
+                tid = v.first->openTransaction(QT_TRANSLATE_NOOP("Command", "Paste expressions"), tid);
                 for (auto& v2 : v.second) {
                     auto& expressions = v2.second;
                     auto old = v2.first->getExpressions();
@@ -2163,14 +2463,14 @@ protected:
                     }
                 }
             }
-            commitCommand();
+            App::GetApplication().commitTransaction(tid);
         }
         catch (const Base::Exception& e) {
-            abortCommand();
+            App::GetApplication().abortTransaction(tid);
             QMessageBox::critical(
                 getMainWindow(),
                 QObject::tr("Failed to paste expressions"),
-                QString::fromLatin1(e.what())
+                QString::fromUtf8(e.what())
             );
             e.reportException();
         }
@@ -2208,6 +2508,7 @@ void CreateDocCommands()
 
     rcCmdMgr.addCommand(new StdCmdNew());
     rcCmdMgr.addCommand(new StdCmdOpen());
+    rcCmdMgr.addCommand(new StdCmdOpenGroup());
     rcCmdMgr.addCommand(new StdCmdImport());
     rcCmdMgr.addCommand(new StdCmdExport());
     rcCmdMgr.addCommand(new StdCmdMergeProjects());
@@ -2218,6 +2519,7 @@ void CreateDocCommands()
     rcCmdMgr.addCommand(new StdCmdSaveAs());
     rcCmdMgr.addCommand(new StdCmdSaveCopy());
     rcCmdMgr.addCommand(new StdCmdSaveAll());
+    rcCmdMgr.addCommand(new StdCmdSaveGroup());
     rcCmdMgr.addCommand(new StdCmdRevert());
     rcCmdMgr.addCommand(new StdCmdProjectInfo());
     rcCmdMgr.addCommand(new StdCmdProjectUtil());

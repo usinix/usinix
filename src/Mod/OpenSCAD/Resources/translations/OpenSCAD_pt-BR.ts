@@ -225,11 +225,6 @@
       <translation>Adicionar elemento OpenSCAD</translation>
     </message>
     <message>
-      <location filename="../../OpenSCADCommands.py" line="141"/>
-      <source>Converts edges to faces</source>
-      <translation>Converte arestas em faces</translation>
-    </message>
-    <message>
       <location filename="../../OpenSCADCommands.py" line="303"/>
       <source>Select 3 objects first</source>
       <translation>Selecione 3 objetos primeiro</translation>
@@ -406,7 +401,7 @@
     <message>
       <location filename="../../OpenSCADCommands.py" line="567"/>
       <source>Hull</source>
-      <translation>Casco</translation>
+      <translation>Carcaça</translation>
     </message>
     <message>
       <location filename="../../OpenSCADCommands.py" line="570"/>
@@ -433,6 +428,11 @@
       <location filename="../../OpenSCADCommands.py" line="138"/>
       <source>Convert Edges to Faces</source>
       <translation>Converte Arestas em Faces</translation>
+    </message>
+    <message>
+      <location filename="../../OpenSCADCommands.py" line="141"/>
+      <source>Converts edges to faces</source>
+      <translation>Converte arestas em faces</translation>
     </message>
   </context>
   <context>

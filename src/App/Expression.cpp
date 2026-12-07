@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2015 Eivind Kvedalen <eivind@kvedalen.name>             *
  *                                                                         *
@@ -29,17 +31,26 @@
 # pragma clang diagnostic ignored "-Wdelete-non-virtual-dtor"
 #endif
 
+#include <algorithm>
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/io/ios_state.hpp>
 #include <boost/math/special_functions/round.hpp>
 #include <boost/math/special_functions/trunc.hpp>
 
+#include <format>
 #include <numbers>
+#include <cctype>
 #include <limits>
 #include <sstream>
 #include <stack>
 #include <string>
-#include <fmt/format.h>
+#include <string_view>
+#include <vector>
+
+#include <unicode/uchar.h>
+#include <unicode/utf8.h>
+
+#include <QObject>
 
 #include <App/Application.h>
 #include <App/DocumentObject.h>
@@ -47,6 +58,8 @@
 #include <App/PropertyUnits.h>
 #include <Base/Interpreter.h>
 #include <Base/MatrixPy.h>
+#include <Base/NumericFormatting.h>
+#include <Base/NumericInput.h>
 #include <Base/PlacementPy.h>
 #include <Base/QuantityPy.h>
 #include <Base/RotationPy.h>
@@ -516,15 +529,20 @@ Py::Object pyFromQuantity(const Quantity &quantity) {
 Quantity anyToQuantity(const App::any &value, const char *msg) {
     if (is_type(value,typeid(Quantity))) {
         return cast<Quantity>(value);
-    } else if (is_type(value,typeid(bool))) {
+    }
+    if (is_type(value,typeid(bool))) {
         return Quantity(cast<bool>(value)?1.0:0.0);
-    } else if (is_type(value,typeid(int))) {
+    }
+    if (is_type(value,typeid(int))) {
         return Quantity(cast<int>(value));
-    } else if (is_type(value,typeid(long))) {
+    }
+    if (is_type(value,typeid(long))) {
         return Quantity(cast<long>(value));
-    } else if (is_type(value,typeid(float))) {
+    }
+    if (is_type(value,typeid(float))) {
         return Quantity(cast<float>(value));
-    } else if (is_type(value,typeid(double))) {
+    }
+    if (is_type(value,typeid(double))) {
         return Quantity(cast<double>(value));
     }
     if(!msg)
@@ -560,6 +578,35 @@ static inline bool anyToDouble(double &res, const App::any &value) {
     return true;
 }
 
+std::string anyToString(const App::any &value) {
+    if (is_type(value, typeid(bool))) {
+        return (cast<bool>(value) ? QObject::tr("True") : QObject::tr("False")).toStdString();
+    }
+    if (is_type(value, typeid(int))) {
+        return std::to_string(cast<int>(value));
+    }
+    if (is_type(value, typeid(long))) {
+        return std::to_string(cast<long>(value));
+    }
+    if (is_type(value, typeid(float)) || is_type(value, typeid(double))) {
+        Quantity q(is_type(value, typeid(float)) ? cast<float>(value) : cast<double>(value));
+        return q.getUserString();
+    }
+    if (is_type(value, typeid(Quantity))) {
+        const Quantity& q = cast<Quantity>(value);
+        return q.getUserString();
+    }
+    if (is_type(value, typeid(const char*))) {
+        const char* p = cast<const char*>(value);
+        return p ? std::string(p) : QObject::tr("Null").toStdString();
+    }
+    if (is_type(value, typeid(std::string))) {
+        return cast<std::string>(value);
+    }
+    Base::PyGILStateLocker lock;
+    return pyObjectFromAny(value).as_string();
+}
+
 bool isAnyEqual(const App::any &v1, const App::any &v2) {
     if(v1.empty())
         return v2.empty();
@@ -567,6 +614,24 @@ bool isAnyEqual(const App::any &v1, const App::any &v2) {
         return false;
 
     if(!is_type(v1,v2.type())) {
+        // As long as anyToQuantity() throws for strings, these must be handled first
+        bool v1_string = is_type(v1, typeid(std::string));
+        bool v1_charptr = is_type(v1, typeid(const char*));
+        bool v2_string = is_type(v2, typeid(std::string));
+        bool v2_charptr = is_type(v2, typeid(const char*));
+
+        if (v1_string || v1_charptr || v2_string || v2_charptr) {
+            if (v1_string && v2_charptr) {
+                auto c = cast<const char*>(v2);
+                return c && cast<std::string>(v1) == c;
+            }
+            if (v2_string && v1_charptr) {
+                auto c = cast<const char*>(v1);
+                return c && cast<std::string>(v2) == c;
+            }
+            return false;
+        }
+
         if(is_type(v1,typeid(Quantity)))
             return cast<Quantity>(v1) == anyToQuantity(v2);
         else if(is_type(v2,typeid(Quantity)))
@@ -583,20 +648,6 @@ bool isAnyEqual(const App::any &v1, const App::any &v2) {
                 return false;
         }else if(anyToDouble(d1,v1))
            return anyToDouble(d2,v2) && essentiallyEqual(d1,d2);
-
-        if(is_type(v1,typeid(std::string))) {
-            if(is_type(v2,typeid(const char*))) {
-                auto c = cast<const char*>(v2);
-                return c && cast<std::string>(v1)==c;
-            }
-            return false;
-        }else if(is_type(v1,typeid(const char*))) {
-            if(is_type(v2,typeid(std::string))) {
-                auto c = cast<const char*>(v1);
-                return c && cast<std::string>(v2)==c;
-            }
-            return false;
-        }
     }
 
     if (is_type(v1,typeid(int)))
@@ -634,25 +685,30 @@ bool isAnyEqual(const App::any &v1, const App::any &v2) {
     return !!res;
 }
 
-Expression* expressionFromPy(const DocumentObject *owner, const Py::Object &value) {
+ExpressionPtr expressionFromPy(const DocumentObject* owner, const Py::Object& value)
+{
     if (value.isNone())
-        return new PyObjectExpression(owner);
+        return std::make_unique<PyObjectExpression>(owner);
     if(value.isString()) {
-        return new StringExpression(owner,value.as_string());
-    } else if (PyObject_TypeCheck(value.ptr(),&QuantityPy::Type)) {
-        return new NumberExpression(owner,
-                *static_cast<QuantityPy*>(value.ptr())->getQuantityPtr());
-    } else if (value.isBoolean()) {
-        if(value.isTrue())
-            return new ConstantExpression(owner,"True",Quantity(1.0));
-        else
-            return new ConstantExpression(owner,"False",Quantity(0.0));
-    } else {
-        Quantity q;
-        if(pyToQuantity(q,value))
-            return new NumberExpression(owner,q);
+        return std::make_unique<StringExpression>(owner, value.as_string());
     }
-    return new PyObjectExpression(owner,value.ptr());
+    if (PyObject_TypeCheck(value.ptr(),&QuantityPy::Type)) {
+        return std::make_unique<NumberExpression>(
+            owner,
+            *static_cast<QuantityPy*>(value.ptr())->getQuantityPtr()
+        );
+    }
+    if (value.isBoolean()) {
+        if (value.isTrue()) {
+            return std::make_unique<ConstantExpression>(owner, "True", Quantity(1.0));
+        }
+        return std::make_unique<ConstantExpression>(owner, "False", Quantity(0.0));
+    }
+    Quantity q;
+    if (pyToQuantity(q, value)) {
+        return std::make_unique<NumberExpression>(owner, q);
+    }
+    return std::make_unique<PyObjectExpression>(owner, value.ptr());
 }
 
 } // namespace App
@@ -684,12 +740,7 @@ Expression::Component::Component(const Component &other)
     ,e3(other.e3?other.e3->copy():nullptr)
 {}
 
-Expression::Component::~Component()
-{
-    delete e1;
-    delete e2;
-    delete e3;
-}
+Expression::Component::~Component() = default;
 
 Expression::Component* Expression::Component::copy() const {
     return new Component(*this);
@@ -721,22 +772,21 @@ Py::Object Expression::Component::get(const Expression *owner, const Py::Object 
             if(!res.ptr())
                 throw Py::Exception();
             return res;
-        }else{
-            Py::Object v1,v2,v3;
-            if(e1) v1 = e1->getPyValue();
-            if(e2) v2 = e2->getPyValue();
-            if(e3) v3 = e3->getPyValue();
-            PyObject *s = PySlice_New(e1?v1.ptr():nullptr,
-                                      e2?v2.ptr():nullptr,
-                                      e3?v3.ptr():nullptr);
-            if(!s)
-                throw Py::Exception();
-            Py::Object slice(s,true);
-            PyObject *res = PyObject_GetItem(pyobj.ptr(),slice.ptr());
-            if(!res)
-                throw Py::Exception();
-            return Py::asObject(res);
         }
+        Py::Object v1,v2,v3;
+        if(e1) v1 = e1->getPyValue();
+        if(e2) v2 = e2->getPyValue();
+        if(e3) v3 = e3->getPyValue();
+        PyObject *s = PySlice_New(e1?v1.ptr():nullptr,
+                                  e2?v2.ptr():nullptr,
+                                  e3?v3.ptr():nullptr);
+        if(!s)
+            throw Py::Exception();
+        Py::Object slice(s,true);
+        PyObject *res = PyObject_GetItem(pyobj.ptr(),slice.ptr());
+        if(!res)
+            throw Py::Exception();
+        return Py::asObject(res);
     }catch(Py::Exception &) {
         EXPR_PY_THROW(owner);
     }
@@ -879,7 +929,7 @@ int Expression::priority() const {
     return 20;
 }
 
-Expression * Expression::parse(const DocumentObject *owner, const std::string &buffer)
+ExpressionPtr Expression::parse(const DocumentObject* owner, const std::string& buffer)
 {
     return ExpressionParser::parse(owner, buffer.c_str());
 }
@@ -906,14 +956,15 @@ ExpressionDeps Expression::getDeps(int option)  const {
     return deps;
 }
 
-void Expression::getDepObjects(
-        std::map<App::DocumentObject*,bool> &deps, std::vector<std::string> *labels) const
+void Expression::getDepObjects(std::map<App::DocumentObject*, bool>& deps,
+                               std::vector<std::string>* labels,
+                               std::map<std::pair<std::string, App::DocumentObject*>, bool>* propDeps) const
 {
     for(auto &v : getIdentifiers()) {
         bool hidden = v.second;
         const ObjectIdentifier &var = v.first;
         std::vector<std::string> strings;
-        for(auto &dep : var.getDep(false, &strings)) {
+        for(auto &dep : var.getDep(propDeps != nullptr, &strings)) {
             DocumentObject *obj = dep.first;
             if (!obj->testStatus(ObjectStatus::Remove)) {
                 if (labels) {
@@ -923,6 +974,11 @@ void Expression::getDepObjects(
                 auto res = deps.insert(std::make_pair(obj, hidden));
                 if (!hidden || res.second)
                     res.first->second = hidden;
+                if (propDeps) {
+                    for (auto &propName : dep.second) {
+                        (*propDeps)[std::make_pair(propName, obj)] = hidden;
+                    }
+                }
             }
 
             strings.clear();
@@ -1011,7 +1067,7 @@ ExpressionPtr Expression::importSubNames(const std::map<std::string,std::string>
                 if(key.second.empty() || subNameMap.contains(key))
                     continue;
                 std::string imported = PropertyLinkBase::tryImportSubName(
-                               obj,key.second.c_str(),owner->getDocument(), nameMap);
+                               obj, key.second.c_str(), owner->getDocument(), nameMap);
                 if(!imported.empty())
                     subNameMap.emplace(std::move(key),std::move(imported));
             }
@@ -1022,7 +1078,7 @@ ExpressionPtr Expression::importSubNames(const std::map<std::string,std::string>
     ImportSubNamesExpressionVisitor v(subNameMap);
     auto res = copy();
     res->visit(v);
-    return ExpressionPtr(res);
+    return res;
 }
 
 class UpdateLabelExpressionVisitor : public ExpressionVisitor {
@@ -1054,7 +1110,7 @@ ExpressionPtr Expression::updateLabelReference(
             UpdateLabelExpressionVisitor v(obj,ref,newLabel);
             auto expr = copy();
             expr->visit(v);
-            return ExpressionPtr(expr);
+            return expr;
         }
     }
     return {};
@@ -1099,7 +1155,7 @@ ExpressionPtr Expression::replaceObject(const DocumentObject *parent,
     auto expr = copy();
     v.collect = false;
     expr->visit(v);
-    return ExpressionPtr(expr);
+    return expr;
 }
 
 App::any Expression::getValueAsAny() const {
@@ -1133,9 +1189,10 @@ void Expression::visit(ExpressionVisitor &v) {
     v.visit(*this);
 }
 
-Expression* Expression::eval() const {
+ExpressionPtr Expression::eval() const
+{
     Base::PyGILStateLocker lock;
-    return expressionFromPy(owner,getPyValue());
+    return expressionFromPy(owner, getPyValue());
 }
 
 bool Expression::isSame(const Expression &other, bool checkComment) const {
@@ -1173,8 +1230,9 @@ void Expression::toString(std::ostream &ss, bool persistent, bool checkPriority,
         c->toString(ss,persistent);
 }
 
-Expression* Expression::copy() const {
-    auto expr = _copy();
+ExpressionPtr Expression::copy() const
+{
+    auto expr = std::unique_ptr<Expression>(_copy());
     copy_vector(expr->components,components);
     expr->comment = comment;
     return expr;
@@ -1211,14 +1269,6 @@ void UnitExpression::setQuantity(const Quantity &_quantity)
     }
 }
 
-/**
-  * Set unit information.
-  *
-  * @param _unit    A unit object
-  * @param _unitstr The unit expressed as a string
-  * @param _scaler  Scale factor to convert unit into internal unit.
-  */
-
 void UnitExpression::setUnit(const Quantity &_quantity)
 {
     quantity = _quantity;
@@ -1229,32 +1279,15 @@ void UnitExpression::setUnit(const Quantity &_quantity)
     }
 }
 
-/**
-  * Simplify the expression. In this case, a NumberExpression is returned,
-  * as it cannot be simplified any more.
-  */
-
-Expression *UnitExpression::simplify() const
+ExpressionPtr UnitExpression::simplify() const
 {
-    return new NumberExpression(owner, quantity);
+    return std::make_unique<NumberExpression>(owner, quantity);
 }
-
-/**
-  * Return a string representation, in this case the unit string.
-  */
-
-/**
-  * Return a string representation of the expression.
-  */
 
 void UnitExpression::_toString(std::ostream &ss, bool,int) const
 {
     ss << unitStr;
 }
-
-/**
-  * Return a copy of the expression.
-  */
 
 Expression *UnitExpression::_copy() const
 {
@@ -1278,45 +1311,29 @@ NumberExpression::NumberExpression(const DocumentObject *_owner, const Quantity 
 {
 }
 
-/**
-  * Simplify the expression. For NumberExpressions, we return a copy(), as it cannot
-  * be simplified any more.
-  */
-
-Expression *NumberExpression::simplify() const
+ExpressionPtr NumberExpression::simplify() const
 {
     return copy();
 }
-
-/**
-  * Create and return a copy of the expression.
-  */
 
 Expression *NumberExpression::_copy() const
 {
     return new NumberExpression(owner, getQuantity());
 }
 
-/**
-  * Negate the stored value.
-  */
-
 void NumberExpression::negate()
 {
     setQuantity(-getQuantity());
 }
 
-void NumberExpression::_toString(std::ostream &ss, bool,int) const
+void NumberExpression::_toString(std::ostream &ss, bool persistent, int) const
 {
-    // Restore the old implementation because using digits10 + 2 causes
-    // undesired side-effects:
-    // https://forum.freecad.org/viewtopic.php?f=3&t=44057&p=375882#p375882
-    // See also:
-    // https://en.cppreference.com/w/cpp/types/numeric_limits/digits10
-    // https://en.cppreference.com/w/cpp/types/numeric_limits/max_digits10
-    // https://www.boost.org/doc/libs/1_63_0/libs/multiprecision/doc/html/boost_multiprecision/tut/limits/constants.html
+    // Keep the displayed form compact, but preserve the exact value when
+    // serializing expressions so parsing it restores the same double.
     boost::io::ios_flags_saver ifs(ss);
-    ss << std::setprecision(std::numeric_limits<double>::digits10) << getValue();
+    const int precision = persistent ? std::numeric_limits<double>::max_digits10
+                                     : std::numeric_limits<double>::digits10;
+    ss << std::setprecision(precision) << getValue();
 
     /* Trim of any extra spaces */
     //while (s.size() > 0 && s[s.size() - 1] == ' ')
@@ -1350,10 +1367,6 @@ OperatorExpression::~OperatorExpression()
     delete left;
     delete right;
 }
-
-/**
-  * Determine whether the expression is touched or not, i.e relies on properties that are touched.
-  */
 
 bool OperatorExpression::isTouched() const
 {
@@ -1476,34 +1489,31 @@ Py::Object OperatorExpression::_getPyValue() const {
     return calc(this,op,left,right,false);
 }
 
-/**
-  * Simplify the expression. For OperatorExpressions, we return a NumberExpression if
-  * both the left and right side can be simplified to NumberExpressions. In this case
-  * we can calculate the final value of the expression.
-  *
-  * @returns Simplified expression.
-  */
-
-Expression *OperatorExpression::simplify() const
+ExpressionPtr OperatorExpression::simplify() const
 {
-    Expression * v1 = left->simplify();
-    Expression * v2 = right->simplify();
+    ExpressionPtr v1 = left->simplify();
+    ExpressionPtr v2 = right->simplify();
 
     // Both arguments reduced to numerics? Then evaluate and return answer
-    if (freecad_cast<NumberExpression*>(v1) && freecad_cast<NumberExpression*>(v2)) {
-        delete v1;
-        delete v2;
+    if (freecad_cast<NumberExpression*>(v1.get()) && freecad_cast<NumberExpression*>(v2.get())) {
         return eval();
     }
-    else
-        return new OperatorExpression(owner, v1, op, v2);
+    return std::make_unique<OperatorExpression>(owner, v1.release(), op, v2.release());
 }
 
-/**
-  * Create a string representation of the expression.
-  *
-  * @returns A string representing the expression.
-  */
+/// Check to see if the given expression has both one or more explicit sign operators, and a unit
+static bool isSignedUnitQuantity(const Expression* expression)
+{
+    auto operatorExpression = freecad_cast<const OperatorExpression*>(expression);
+    while (operatorExpression
+           && (operatorExpression->getOperator() == OperatorExpression::NEG
+               || operatorExpression->getOperator() == OperatorExpression::POS)) {
+        // This loop handles multiple chained sign operators, otherwise only the outer sign would
+        // apply
+        operatorExpression = freecad_cast<const OperatorExpression*>(operatorExpression->getLeft());
+    }
+    return operatorExpression && operatorExpression->getOperator() == OperatorExpression::UNIT;
+}
 
 void OperatorExpression::_toString(std::ostream &s, bool persistent,int) const
 {
@@ -1521,7 +1531,19 @@ void OperatorExpression::_toString(std::ostream &s, bool persistent,int) const
         //else if (!isCommutative())
         //    needsParens = true;
     }
-
+    if (op == UNIT && !freecad_cast<NumberExpression*>(left)) {
+        needsParens = true;
+    }
+    if ((op == NEG || op == POS) && leftOperator == UNIT) {
+        // A sign cannot separate a number from its unit: -5 mm, -(5) mm, and -(5 mm) all parse to
+        // the same tree, so parens here are just noise.
+        needsParens = false;
+    }
+    if (op == POW && isSignedUnitQuantity(left)) {
+        // e.g. (-5 mm) ^ 2 -- we have to keep the parens or the ^ applies to the *unit*, so turn
+        // parens on in that case
+        needsParens = true;
+    }
     switch (op) {
     case NEG:
         s << "-" << (needsParens ? "(" : "") << left->toString(persistent) << (needsParens ? ")" : "");
@@ -1606,24 +1628,15 @@ void OperatorExpression::_toString(std::ostream &s, bool persistent,int) const
         right->toString(s,persistent);
 }
 
-/**
-  * A deep copy of the expression.
-  */
-
 Expression *OperatorExpression::_copy() const
 {
-    return new OperatorExpression(owner, left->copy(), op, right->copy());
+    return new OperatorExpression(owner, left->copy().release(), op, right->copy().release());
 }
-
-/**
-  * Return the operators priority. This is used to add parentheses where
-  * needed when creating a string representation of the expression.
-  *
-  * @returns The operator's priority.
-  */
 
 int OperatorExpression::priority() const
 {
+    // Keep these priorities in sync with the precedence declarations
+    // in Expression.y.
     switch (op) {
     case EQ:
     case NEQ:
@@ -1639,12 +1652,14 @@ int OperatorExpression::priority() const
     case DIV:
     case MOD:
         return 4;
-    case POW:
-        return 5;
     case UNIT:
-    case NEG:
-    case POS:
+        return 5;
+    case POW:
         return 6;
+    case NEG:
+        return 7;
+    case POS:
+        return 8;
     default:
         assert(false);
         return 0;
@@ -1782,6 +1797,7 @@ FunctionExpression::FunctionExpression(const DocumentObject *_owner, Function _f
         if (args.size() != 2)
             ARGUMENT_THROW("exactly two required.");
         break;
+    case ADDRESS:
     case CATH:
     case HYPOT:
     case ROTATION:
@@ -1847,13 +1863,6 @@ FunctionExpression::~FunctionExpression()
         ++i;
     }
 }
-
-/**
-  * Determine whether the expressions is considered touched, i.e one or both of its arguments
-  * are touched.
-  *
-  * @return True if touched, false if not.
-  */
 
 bool FunctionExpression::isTouched() const
 {
@@ -2133,11 +2142,13 @@ Py::Object FunctionExpression::transformFirstArgument(
     if (PyObject_TypeCheck(target.ptr(), &Base::MatrixPy::Type)) {
         Base::Matrix4D matrix = static_cast<Base::MatrixPy*>(target.ptr())->value();
         return Py::asObject(new Base::MatrixPy(*transformationMatrix * matrix));
-    } else if (PyObject_TypeCheck(target.ptr(), &Base::PlacementPy::Type)) {
+    }
+    if (PyObject_TypeCheck(target.ptr(), &Base::PlacementPy::Type)) {
         Base::Matrix4D placementMatrix =
             static_cast<Base::PlacementPy*>(target.ptr())->getPlacementPtr()->toMatrix();
         return Py::asObject(new Base::PlacementPy(Base::Placement(*transformationMatrix * placementMatrix)));
-    } else if (PyObject_TypeCheck(target.ptr(), &Base::RotationPy::Type)) {
+    }
+    if (PyObject_TypeCheck(target.ptr(), &Base::RotationPy::Type)) {
         Base::Matrix4D rotatioMatrix;
         static_cast<Base::RotationPy*>(target.ptr())->getRotationPtr()->getValue(rotatioMatrix);
         return Py::asObject(new Base::RotationPy(Base::Rotation(*transformationMatrix * rotatioMatrix)));
@@ -2227,10 +2238,12 @@ Py::Object FunctionExpression::evaluate(const Expression *expr, int f, const std
                 _EXPR_THROW("Cannot invert singular matrix.", expr);
             m.inverseGauss();
             return Py::asObject(new Base::MatrixPy(m));
-        } else if (PyObject_TypeCheck(pyobj.ptr(), &Base::PlacementPy::Type)) {
+        }
+        if (PyObject_TypeCheck(pyobj.ptr(), &Base::PlacementPy::Type)) {
             const auto &pla = *static_cast<Base::PlacementPy*>(pyobj.ptr())->getPlacementPtr();
             return Py::asObject(new Base::PlacementPy(pla.inverse()));
-        } else if (PyObject_TypeCheck(pyobj.ptr(), &Base::RotationPy::Type)) {
+        }
+        if (PyObject_TypeCheck(pyobj.ptr(), &Base::RotationPy::Type)) {
             const auto &rot = *static_cast<Base::RotationPy*>(pyobj.ptr())->getRotationPtr();
             return Py::asObject(new Base::RotationPy(rot.inverse()));
         }
@@ -2353,6 +2366,38 @@ Py::Object FunctionExpression::evaluate(const Expression *expr, int f, const std
         Py::Object vector = Py::asObject(new Base::VectorPy(Base::Vector3d()));
         initialiseObject(&vector, args);
         return vector;
+    }
+    case ADDRESS: {
+        Py::Object row = args[0]->getPyValue();
+        Py::Object col = args[1]->getPyValue();
+        bool absRow = true;
+        bool absCol = true;
+
+        if (!PyLong_Check(row.ptr()))
+            _EXPR_THROW("Function requires the first argument to be an integer.", expr);
+        if (!PyLong_Check(col.ptr()))
+            _EXPR_THROW("Function requires the second argument to be an integer.", expr);
+
+        if (args.size() > 2) {
+            Py::Object refType = args[2]->getPyValue();
+            if (!PyLong_Check(refType.ptr()))
+                _EXPR_THROW("Function requires the third argument to be an integer.", expr);
+
+            auto value = PyLong_AsLong(refType.ptr());
+            if (value < 1 || value > 4)
+                _EXPR_THROW("Invalid reference type: must be 1, 2, 3, or 4.", expr);
+
+            // 1 is Absolute, 2 is Absolute Row / Relative Column,
+            // 3 is Relative Row / Absolute Column, 4 is Relative
+            absRow = value == 1 || value == 2;
+            absCol = value == 1 || value == 3;
+        }
+
+        auto cell = CellAddress(PyLong_AsLong(row.ptr()) - 1, PyLong_AsLong(col.ptr()) - 1, absRow, absCol);
+        if (!cell.isValid())
+            _EXPR_THROW("Cell address out of bounds.", expr);
+
+        return Py::String(cell.toString());
     }
     case HIDDENREF:
     case HREF:
@@ -2656,24 +2701,19 @@ Py::Object FunctionExpression::_getPyValue() const {
     return evaluate(this,f,args);
 }
 
-/**
-  * Try to simplify the expression, i.e calculate all constant expressions.
-  *
-  * @returns A simplified expression.
-  */
-
-Expression *FunctionExpression::simplify() const
+ExpressionPtr FunctionExpression::simplify() const
 {
     size_t numerics = 0;
     std::vector<Expression*> simplifiedArgs;
 
     // Try to simplify each argument to function
     for (auto it : args) {
-        Expression * v = it->simplify();
+        ExpressionPtr v = it->simplify();
 
-        if (freecad_cast<NumberExpression*>(v))
+        if (freecad_cast<NumberExpression*>(v.get())) {
             ++numerics;
-        simplifiedArgs.push_back(v);
+        }
+        simplifiedArgs.push_back(v.release());
     }
 
     if (numerics == args.size()) {
@@ -2685,16 +2725,13 @@ Expression *FunctionExpression::simplify() const
 
         return eval();
     }
-    else
-        return new FunctionExpression(owner, f, std::string(fname),
-                                      std::move(simplifiedArgs));
+    return std::make_unique<FunctionExpression>(
+        owner,
+        f,
+        std::string(fname),
+        std::move(simplifiedArgs)
+    );
 }
-
-/**
-  * Create a string representation of the expression.
-  *
-  * @returns A string representing the expression.
-  */
 
 void FunctionExpression::_toString(std::ostream &ss, bool persistent,int) const
 {
@@ -2813,6 +2850,8 @@ void FunctionExpression::_toString(std::ostream &ss, bool persistent,int) const
         ss << "tuple("; break;;
     case VECTOR:
         ss << "vector("; break;;
+    case ADDRESS:
+        ss << "address("; break;;
     case HIDDENREF:
         ss << "hiddenref("; break;;
     case HREF:
@@ -2846,19 +2885,13 @@ void FunctionExpression::_toString(std::ostream &ss, bool persistent,int) const
     ss << ')';
 }
 
-/**
-  * Create a copy of the expression.
-  *
-  * @returns A deep copy of the expression.
-  */
-
 Expression *FunctionExpression::_copy() const
 {
     std::vector<Expression*>::const_iterator i = args.begin();
     std::vector<Expression*> a;
 
     while (i != args.end()) {
-        a.push_back((*i)->copy());
+        a.push_back((*i)->copy().release());
         ++i;
     }
     return new FunctionExpression(owner, f, std::string(fname), std::move(a));
@@ -2889,29 +2922,10 @@ VariableExpression::VariableExpression(const DocumentObject *_owner, const Objec
 
 VariableExpression::~VariableExpression() = default;
 
-/**
-  * Determine if the expression is touched or not, i.e whether the Property object it
-  * refers to is touched().
-  *
-  * @returns True if the Property object is touched, false if not.
-  */
-
 bool VariableExpression::isTouched() const
 {
     return var.isTouched();
 }
-
-/**
-  * Find the property this expression referse to.
-  *
-  * Unqualified names (i.e the name only without any dots) are resolved in the owning DocumentObjects.
-  * Qualified names are looked up in the owning Document. It is first looked up by its internal name.
-  * If not found, the DocumentObjects' labels searched.
-  *
-  * If something fails, an exception is thrown.
-  *
-  * @returns The Property object if it is derived from either PropertyInteger, PropertyFloat, or PropertyString.
-  */
 
 const Property * VariableExpression::getProperty() const
 {
@@ -2933,16 +2947,16 @@ void VariableExpression::addComponent(Component *c) {
         }
         long l1=0,l2=0,l3=1;
         if(c->e3) {
-            auto n3 = freecad_cast<NumberExpression*>(c->e3);
+            auto n3 = freecad_cast<NumberExpression*>(c->e3.get());
             if(!n3 || !essentiallyEqual(n3->getValue(),(double)l3))
                 break;
         }
         if(c->e1) {
-            auto n1 = freecad_cast<NumberExpression*>(c->e1);
+            auto n1 = freecad_cast<NumberExpression*>(c->e1.get());
             if(!n1) {
                 if(c->e2 || c->e3)
                     break;
-                auto s = freecad_cast<StringExpression*>(c->e1);
+                auto s = freecad_cast<StringExpression*>(c->e1.get());
                 if(!s)
                     break;
                 var << ObjectIdentifier::MapComponent(
@@ -2954,12 +2968,13 @@ void VariableExpression::addComponent(Component *c) {
             if(!c->comp.isRange()) {
                 var << ObjectIdentifier::ArrayComponent(l1);
                 return;
-            } else if(!c->e2) {
+            }
+            if(!c->e2) {
                 var << ObjectIdentifier::RangeComponent(l1,l2,l3);
                 return;
             }
         }
-        auto n2 = freecad_cast<NumberExpression*>(c->e2);
+        auto n2 = freecad_cast<NumberExpression*>(c->e2.get());
         if(n2 && essentiallyInteger(n2->getValue(),l2)) {
             var << ObjectIdentifier::RangeComponent(l1,l2,l3);
             return;
@@ -2984,21 +2999,10 @@ void VariableExpression::_toString(std::ostream &ss, bool persistent,int) const 
         ss << var.toString();
 }
 
-/**
-  * Simplify the expression. Simplification of VariableExpression objects is
-  * not possible (if it is instantiated it would be an evaluation instead).
-  *
-  * @returns A copy of the expression.
-  */
-
-Expression *VariableExpression::simplify() const
+ExpressionPtr VariableExpression::simplify() const
 {
     return copy();
 }
-
-/**
-  * Return a copy of the expression.
-  */
 
 Expression *VariableExpression::_copy() const
 {
@@ -3060,7 +3064,9 @@ bool VariableExpression::_renameObjectIdentifier(
         else {
             var = it->second;
         }
-        if (originalHasDocumentObjectName) {
+        bool localRename = var.getDocumentObject() == oldPath.getDocumentObject();
+
+        if (localRename && originalHasDocumentObjectName) {
             var.setDocumentObjectName(std::move(originalDocumentObjectName),
                                       true,
                                       originalSubObjectName);
@@ -3077,7 +3083,7 @@ void VariableExpression::_collectReplacement(
         App::DocumentObject *newObj) const
 {
     ObjectIdentifier path;
-    if(var.replaceObject(path,parent,oldObj,newObj))
+    if (var.replaceObject(path, parent, oldObj, newObj))
         paths[var.canonicalPath()] = std::move(path);
 }
 
@@ -3200,11 +3206,7 @@ StringExpression::~StringExpression() {
     }
 }
 
-/**
-  * Simplify the expression. For strings, this is a simple copy of the object.
-  */
-
-Expression *StringExpression::simplify() const
+ExpressionPtr StringExpression::simplify() const
 {
     return copy();
 }
@@ -3213,10 +3215,6 @@ void StringExpression::_toString(std::ostream &ss, bool,int) const
 {
     ss << quote(text);
 }
-
-/**
-  * Return a copy of the expression.
-  */
 
 Expression *StringExpression::_copy() const
 {
@@ -3256,19 +3254,23 @@ Py::Object ConditionalExpression::_getPyValue() const {
         return falseExpr->getPyValue();
 }
 
-Expression *ConditionalExpression::simplify() const
+ExpressionPtr ConditionalExpression::simplify() const
 {
-    std::unique_ptr<Expression> e(condition->simplify());
+    ExpressionPtr e = condition->simplify();
     NumberExpression * v = freecad_cast<NumberExpression*>(e.get());
 
-    if (!v)
-        return new ConditionalExpression(owner, condition->simplify(), trueExpr->simplify(), falseExpr->simplify());
-    else {
-        if (fabs(v->getValue()) >= Base::Precision::Confusion())
-            return trueExpr->simplify();
-        else
-            return falseExpr->simplify();
+    if (!v) {
+        return std::make_unique<ConditionalExpression>(
+            owner,
+            condition->simplify().release(),
+            trueExpr->simplify().release(),
+            falseExpr->simplify().release()
+        );
     }
+    if (fabs(v->getValue()) >= Base::Precision::Confusion()) {
+        return trueExpr->simplify();
+    }
+    return falseExpr->simplify();
 }
 
 void ConditionalExpression::_toString(std::ostream &ss, bool persistent,int) const
@@ -3294,7 +3296,12 @@ void ConditionalExpression::_toString(std::ostream &ss, bool persistent,int) con
 
 Expression *ConditionalExpression::_copy() const
 {
-    return new ConditionalExpression(owner, condition->copy(), trueExpr->copy(), falseExpr->copy());
+    return new ConditionalExpression(
+        owner,
+        condition->copy().release(),
+        trueExpr->copy().release(),
+        falseExpr->copy().release()
+    );
 }
 
 int ConditionalExpression::priority() const
@@ -3390,7 +3397,7 @@ Expression *RangeExpression::_copy() const
     return new RangeExpression(owner, begin, end);
 }
 
-Expression *RangeExpression::simplify() const
+ExpressionPtr RangeExpression::simplify() const
 {
     return copy();
 }
@@ -3547,9 +3554,10 @@ bool isModuleImported(PyObject *module) {
 }
 
 /**
- * Error function for parser. Throws a generic Base::Exception with the parser error.
+ * @brief Error function for parser.
+ *
+ * @throws Base::Exception A generic parser error.
  */
-
 void ExpressionParser_yyerror(const char *errorinfo)
 {
     (void)errorinfo;
@@ -3585,12 +3593,24 @@ double num_change(char* yytext,char dez_delim,char grp_delim)
     return ret_val;
 }
 
-static Expression * ScanResult = nullptr;                    /**< The resulting expression after a successful parsing */
-static const App::DocumentObject * DocumentObject = nullptr; /**< The DocumentObject that will own the expression */
-static bool unitExpression = false;                    /**< True if the parsed string is a unit only */
-static bool valueExpression = false;                   /**< True if the parsed string is a full expression */
-static std::stack<std::string> labels;                /**< Label string primitive */
-static std::map<std::string, FunctionExpression::Function> registered_functions;                /**< Registered functions */
+/// The resulting expression after a successful parsing.
+static ExpressionPtr ScanResult = ExpressionPtr {};
+
+/// The DocumentObject that will own the expression.
+static const App::DocumentObject* DocumentObject = nullptr;
+
+/// Whether the parsed string is a unit only.
+static bool unitExpression = false;
+
+/// Whether the parsed string is a full expression.
+static bool valueExpression = false;
+
+/// Label string primitive.
+static std::stack<std::string> labels;
+
+/// Registered functions during parsing.
+static std::map<std::string, FunctionExpression::Function> registered_functions;
+
 static int last_column;
 static int column;
 
@@ -3654,7 +3674,7 @@ static void initParser(const App::DocumentObject *owner)
 
     using namespace App::ExpressionParser;
 
-    ScanResult = nullptr;
+    ScanResult.reset();
     App::ExpressionParser::DocumentObject = owner;
     labels = std::stack<std::string>();
     column = 0;
@@ -3721,6 +3741,7 @@ static void initParser(const App::DocumentObject *owner)
         registered_functions["tuple"] = FunctionExpression::TUPLE;
         registered_functions["vector"] = FunctionExpression::VECTOR;
 
+        registered_functions["address"] = FunctionExpression::ADDRESS;
         registered_functions["hiddenref"] = FunctionExpression::HIDDENREF;
         registered_functions["href"] = FunctionExpression::HREF;
 
@@ -3774,7 +3795,7 @@ std::vector<std::tuple<int, int, std::string> > tokenize(const std::string &str)
   *
   */
 
-Expression * App::ExpressionParser::parse(const App::DocumentObject *owner, const char* buffer)
+ExpressionPtr App::ExpressionParser::parse(const App::DocumentObject* owner, const char* buffer)
 {
     // parse from buffer
     ExpressionParser::YY_BUFFER_STATE my_string_buffer = ExpressionParser::ExpressionParser_scan_string (buffer);
@@ -3786,23 +3807,367 @@ Expression * App::ExpressionParser::parse(const App::DocumentObject *owner, cons
     int result = ExpressionParser::ExpressionParser_yyparse ();
 
     if (result != 0) {
-        throw ParserError(fmt::format("Failed to parse expression '{}'", buffer));
+        throw ParserError(std::format("Failed to parse expression '{}'", buffer));
     }
 
     if (!ScanResult) {
-        throw ParserError(fmt::format("Unknown error in expression '{}'", buffer));
+        throw ParserError(std::format("Unknown error in expression '{}'", buffer));
     }
 
-    if (valueExpression) {
-        return ScanResult;
-    }
-    else {
-        delete ScanResult;
+    if (!valueExpression) {
+        ScanResult.reset();
         throw Expression::Exception("Expression can not evaluate to a value.");
+    }
+    return std::exchange(ScanResult, nullptr);
+}
+
+namespace
+{
+bool expressionStartsAt(
+    std::string_view input,
+    const std::size_t position,
+    std::string_view value
+)
+{
+    return !value.empty() && position + value.size() <= input.size()
+        && input.substr(position, value.size()) == value;
+}
+
+bool isExpressionUnitPunctuation(const UChar32 codePoint)
+{
+    switch (codePoint) {
+        case '\'':
+        case '"':
+        case U'\u00B0': // degree °
+        case U'\u2032': // prime ′
+        case U'\u2033': // double prime ″
+            return true;
+        default:
+            return false;
     }
 }
 
-UnitExpression * ExpressionParser::parseUnit(const App::DocumentObject *owner, const char* buffer)
+bool isExpressionTokenContinuation(const UChar32 codePoint)
+{
+    // Keep this policy aligned with the IDENTIFIER, CELLADDRESS, and UNIT rules in Expression.l.
+    // Localized numeric normalization must never split a token accepted by the canonical lexer.
+    if (codePoint == '_' || codePoint == '@' || codePoint == '$'
+        || isExpressionUnitPunctuation(codePoint)) {
+        return true;
+    }
+
+    switch (u_charType(codePoint)) {
+        case U_UPPERCASE_LETTER:
+        case U_LOWERCASE_LETTER:
+        case U_TITLECASE_LETTER:
+        case U_MODIFIER_LETTER:
+        case U_OTHER_LETTER:
+        case U_NON_SPACING_MARK:
+        case U_ENCLOSING_MARK:
+        case U_COMBINING_SPACING_MARK:
+        case U_DECIMAL_DIGIT_NUMBER:
+        case U_LETTER_NUMBER:
+        case U_OTHER_NUMBER:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool localizedDigitEndsAt(
+    std::string_view input,
+    const std::size_t end,
+    const NumericLocaleContext& locale
+)
+{
+    constexpr std::size_t MaxNrBytes = 4; // Max bytes in a UTF-8 code point
+    const std::size_t limit = end > MaxNrBytes ? end - MaxNrBytes : 0;
+    for (std::size_t candidate = end; candidate > limit; --candidate) {
+        int digit = 0;
+        std::size_t digitLength = 0;
+        if (Base::localizedDigitAt(input, candidate - 1, locale, digit, digitLength)
+            && candidate - 1 + digitLength == end) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Decodes the code point ending at `position`; `start` receives its first byte offset.
+UChar32 previousCodePoint(std::string_view input, const std::size_t position, std::size_t& start)
+{
+    start = position;
+    if (position == 0 || position > static_cast<std::size_t>(std::numeric_limits<int32_t>::max())) {
+        return U_SENTINEL;
+    }
+
+    auto index = static_cast<int32_t>(position);
+    UChar32 codePoint = U_SENTINEL;
+    const auto* bytes = reinterpret_cast<const uint8_t*>(input.data());
+    U8_PREV(bytes, 0, index, codePoint);
+    start = static_cast<std::size_t>(index);
+    return codePoint;
+}
+
+// Moves `position` backwards over any Unicode whitespace and returns the new offset.
+std::size_t skipWhitespaceBackward(std::string_view input, std::size_t position)
+{
+    while (position > 0) {
+        std::size_t start = 0;
+        const UChar32 codePoint = previousCodePoint(input, position, start);
+        if (codePoint == U_SENTINEL || !u_isUWhiteSpace(codePoint)) {
+            break;
+        }
+        position = start;
+    }
+    return position;
+}
+
+// True if the code point ending at `position` is a Unicode letter or digit.
+bool endsWithAlphanumeric(std::string_view input, std::size_t position)
+{
+    std::size_t start = 0;
+    const UChar32 codePoint = previousCodePoint(input, position, start);
+    return codePoint != U_SENTINEL && u_isalnum(codePoint);
+}
+
+// Checks whether a unit punctuation character at the end of a range
+// terminates a localized numeric token. Whitespace between the number
+// and the unit punctuation is allowed.
+bool endsWithUnitPunctuationAfterLocalizedDigit(
+    std::string_view input,
+    const std::size_t end,
+    const NumericLocaleContext& locale
+)
+{
+    std::size_t unitStart = 0;
+    const UChar32 unit = previousCodePoint(input, end, unitStart);
+    if (!isExpressionUnitPunctuation(unit)) {
+        return false;
+    }
+
+    const std::size_t digitEnd = skipWhitespaceBackward(input, unitStart);
+    return localizedDigitEndsAt(input, digitEnd, locale);
+}
+
+bool followsExpressionTokenContinuation(std::string_view input, const std::size_t position)
+{
+    std::size_t start = 0;
+    const UChar32 codePoint = previousCodePoint(input, position, start);
+    return codePoint != U_SENTINEL && isExpressionTokenContinuation(codePoint);
+}
+
+bool startsExpressionNumber(
+    std::string_view input,
+    const std::size_t position,
+    const NumericLocaleContext& locale
+)
+{
+    if (position >= input.size()) {
+        return false;
+    }
+
+    const std::string_view positiveSign {
+        locale.positiveSign.data(), locale.positiveSign.size()
+    };
+    const std::string_view negativeSign {locale.negativeSign.data(), locale.negativeSign.size()};
+    const auto signs = {std::string_view {"+"}, std::string_view {"-"}, positiveSign, negativeSign};
+    const auto isSignAt = [&](const std::size_t offset) {
+        return std::ranges::any_of(signs, [&](const auto sign) {
+            return expressionStartsAt(input, offset, sign);
+        });
+    };
+
+    // Base scans numeric tokens; App decides where expression grammar allows one to start.
+    // In particular, identifier and cell-reference suffixes remain opaque to localization.
+    if (followsExpressionTokenContinuation(input, position) && !isSignAt(position)) {
+        // Unit punctuation can separate two numeric tokens, as in feet-and-inches
+        // notation: 1'2,500". Do not treat the number after the punctuation as
+        // an identifier or unit-token continuation.
+        if (!endsWithUnitPunctuationAfterLocalizedDigit(input, position, locale)) {
+            return false;
+        }
+    }
+
+    const auto digitAt = [&](const std::size_t offset) {
+        int digit = 0;
+        std::size_t digitLength = 0;
+        return Base::localizedDigitAt(input, offset, locale, digit, digitLength);
+    };
+    const auto decimalAt = [&](const std::size_t offset) {
+        return (offset < input.size() && input[offset] == '.')
+            || expressionStartsAt(input, offset, locale.decimalSeparator);
+    };
+
+    if (digitAt(position)) {
+        return true;
+    }
+    if (decimalAt(position)) {
+        const auto separatorLength = input[position] == '.' ? 1 : locale.decimalSeparator.size();
+        return digitAt(position + separatorLength);
+    }
+
+    for (const auto sign : signs) {
+        if (!expressionStartsAt(input, position, sign)) {
+            continue;
+        }
+
+        // A sign following a numeric token is an expression operator, not part of the next
+        // numeric token. This keeps compact addition ("1+2") distinct from unary signs.
+        const std::size_t previous = skipWhitespaceBackward(input, position);
+        if (previous > 0) {
+            const char preceding = input[previous - 1];
+            if (endsWithAlphanumeric(input, previous) || preceding == ')' || preceding == ']') {
+                return false;
+            }
+
+            // Unit punctuation can also terminate a numeric token.
+            // Allow whitespace between the number and its unit marker.
+            if (endsWithUnitPunctuationAfterLocalizedDigit(input, previous, locale)) {
+                return false;
+            }
+
+            // A UTF-8 localized digit may end with a non-ASCII continuation byte, which is not
+            // recognized by std::isalnum. Check the complete code point before treating a sign
+            // as unary so compact localized expressions keep their binary operator semantics.
+            if (localizedDigitEndsAt(input, previous, locale)) {
+                return false;
+            }
+        }
+
+        const auto next = position + sign.size();
+        if (digitAt(next)) {
+            return true;
+        }
+        if (decimalAt(next)) {
+            const auto separatorLength = input[next] == '.' ? 1 : locale.decimalSeparator.size();
+            return digitAt(next + separatorLength);
+        }
+        return false;
+    }
+    return false;
+}
+
+bool isFunctionOpening(std::string_view input, const std::size_t position)
+{
+    if (position == 0) {
+        return false;
+    }
+    std::size_t previous = skipWhitespaceBackward(input, position);
+    return previous > 0 && (endsWithAlphanumeric(input, previous) || input[previous - 1] == '_');
+}
+
+std::size_t functionArgumentSeparatorLength(
+    const std::string_view input,
+    const std::size_t position,
+    const NumericLocaleContext& locale
+)
+{
+    const auto policy = Base::numericGrammarPolicy(locale, NumericSyntaxContext::FunctionArgument);
+    if (expressionStartsAt(input, position, policy.argumentSeparator)) {
+        return policy.argumentSeparator.size();
+    }
+
+    // A comma-decimal locale uses a comma as the decimal separator when it is immediately
+    // followed by a digit. Whitespace or any other following character makes it punctuation.
+    if (policy.decimalSeparator == "," && expressionStartsAt(input, position, ",")) {
+        int digit = 0;
+        std::size_t digitLength = 0;
+        const auto afterComma = position + 1;
+        if (afterComma == input.size()
+            || !Base::localizedDigitAt(input, afterComma, locale, digit, digitLength)) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+std::string normalizeExpressionUserInput(
+    std::string_view input,
+    const NumericLocaleContext& locale
+)
+{
+    std::string normalized;
+    normalized.reserve(input.size());
+    std::vector<bool> functionParentheses;
+
+    std::size_t position = 0;
+    while (position < input.size()) {
+        // Expression string literals are opaque to numeric tokenization. This also preserves an
+        // unterminated literal so that the expression parser can report its normal syntax error.
+        if (position + 1 < input.size() && input[position] == '<' && input[position + 1] == '<') {
+            const auto end = input.find(">>", position + 2);
+            if (end == std::string_view::npos) {
+                normalized.append(input.substr(position));
+                break;
+            }
+            const auto length = end + 2 - position;
+            normalized.append(input.substr(position, length));
+            position += length;
+            continue;
+        }
+
+        if (input[position] == '(') {
+            functionParentheses.push_back(isFunctionOpening(input, position));
+            normalized.push_back(input[position++]);
+            continue;
+        }
+        if (input[position] == ')') {
+            if (!functionParentheses.empty()) {
+                functionParentheses.pop_back();
+            }
+            normalized.push_back(input[position++]);
+            continue;
+        }
+
+        const bool inFunction = !functionParentheses.empty() && functionParentheses.back();
+        const auto syntax = inFunction ? NumericSyntaxContext::FunctionArgument
+                                       : NumericSyntaxContext::Expression;
+
+        if (inFunction) {
+            const auto separatorLength = functionArgumentSeparatorLength(input, position, locale);
+            if (separatorLength != 0) {
+                // The legacy lexer has comma-decimal rules of its own. Emit the canonical
+                // argument separator so it cannot be absorbed into a neighboring numeric
+                // literal before the grammar sees it.
+                normalized.push_back(';');
+                position += separatorLength;
+                continue;
+            }
+        }
+
+        if (startsExpressionNumber(input, position, locale)) {
+            const auto result = scanLocalizedNumber(input.substr(position), locale, syntax);
+            if (result.status != LocalizedNumberResult::Status::Complete) {
+                throw ParserError("Invalid localized number");
+            }
+            normalized += result.canonicalText;
+            position += result.consumedBytes;
+            continue;
+        }
+
+        normalized.push_back(input[position++]);
+    }
+
+    return normalized;
+}
+}  // namespace
+
+ExpressionPtr App::ExpressionParser::parseUserInput(
+    const App::DocumentObject* owner,
+    const char* buffer,
+    const Base::NumericLocaleContext& locale
+)
+{
+    const auto canonical = normalizeExpressionUserInput(buffer, locale);
+    return parse(owner, canonical.c_str());
+}
+
+std::unique_ptr<UnitExpression> ExpressionParser::parseUnit(
+    const App::DocumentObject* owner,
+    const char* buffer
+)
 {
     // parse from buffer
     ExpressionParser::YY_BUFFER_STATE my_string_buffer = ExpressionParser::ExpressionParser_scan_string (buffer);
@@ -3820,10 +4185,10 @@ UnitExpression * ExpressionParser::parseUnit(const App::DocumentObject *owner, c
         throw ParserError("Unknown error in expression");
 
     // Simplify expression
-    Expression * simplified = ScanResult->simplify();
+    ExpressionPtr simplified = ScanResult->simplify();
 
     if (!unitExpression) {
-        OperatorExpression * fraction = freecad_cast<OperatorExpression*>(ScanResult);
+        auto* fraction = freecad_cast<OperatorExpression*>(ScanResult.get());
 
         if (fraction && fraction->getOperator() == OperatorExpression::DIV) {
             NumberExpression * nom = freecad_cast<NumberExpression*>(fraction->getLeft());
@@ -3834,21 +4199,16 @@ UnitExpression * ExpressionParser::parseUnit(const App::DocumentObject *owner, c
                 unitExpression = true;
         }
     }
-    delete ScanResult;
+    ScanResult.reset();
 
-    if (unitExpression) {
-        NumberExpression * num = freecad_cast<NumberExpression*>(simplified);
-
-        if (num) {
-           simplified = new UnitExpression(num->getOwner(), num->getQuantity());
-            delete num;
-        }
-        return freecad_cast<UnitExpression*>(simplified);
-    }
-    else {
-        delete simplified;
+    if (!unitExpression) {
         throw Expression::Exception("Expression is not a unit.");
     }
+
+    if (auto num = freecad_cast<NumberExpression*>(simplified.get()); num) {
+        return std::make_unique<UnitExpression>(num->getOwner(), num->getQuantity());
+    }
+    return std::unique_ptr<UnitExpression>(freecad_cast<UnitExpression*>(simplified.release()));
 }
 
 namespace {

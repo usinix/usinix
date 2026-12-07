@@ -38,7 +38,6 @@ import UtilsAssembly
 import Preferences
 import CommandCreateJoint
 
-
 __title__ = "Assembly Command Insert Component"
 __author__ = "Ondsel"
 __url__ = "https://www.freecad.org"
@@ -80,7 +79,7 @@ class CommandInsertLink:
     def GetResources(self):
         return {
             "Pixmap": "Assembly_InsertLink",
-            "MenuText": QT_TRANSLATE_NOOP("Assembly_InsertLink", "Component"),
+            "MenuText": QT_TRANSLATE_NOOP("Assembly_InsertLink", "Insert Component"),
             "Accel": "I",
             "ToolTip": tooltip,
             "CmdType": "ForEdit",
@@ -142,7 +141,7 @@ class TaskAssemblyInsertLink(QtCore.QObject):
 
         self.buildPartList()
 
-        App.setActiveTransaction("Insert Component")
+        Gui.ActiveDocument.openCommand("Insert Component")
 
         # Listen for external deletions to keep the list in sync
         self.docObserver = InsertLinkObserver(self.onObjectDeleted)
@@ -186,13 +185,13 @@ class TaskAssemblyInsertLink(QtCore.QObject):
             )
 
         Gui.doCommandSkip(commands[:-1])  # Get rid of last \n
-        App.closeActiveTransaction()
+        Gui.ActiveDocument.commitCommand()
         return True
 
     def reject(self):
         self.deactivated()
 
-        App.closeActiveTransaction(True)
+        Gui.ActiveDocument.abortCommand()
         return True
 
     def deactivated(self):
@@ -210,6 +209,10 @@ class TaskAssemblyInsertLink(QtCore.QObject):
         self.doc_item_map.clear()
 
         docList = App.listDocuments().values()
+        if len(docList) > 20:
+            collapse = True
+        else:
+            collapse = False
 
         for doc in docList:
             # Create a new tree item for the document
@@ -283,7 +286,10 @@ class TaskAssemblyInsertLink(QtCore.QObject):
 
             guiDoc = Gui.getDocument(doc.Name)
             process_objects(guiDoc.TreeRootObjects, docItem)
-            self.form.partList.expandAll()
+            if collapse:
+                self.form.partList.collapseAll()
+            else:
+                self.form.partList.expandToDepth(0)
 
         self.adjustTreeWidgetSize()
 

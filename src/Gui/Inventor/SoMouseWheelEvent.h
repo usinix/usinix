@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2020 Victor Titov (DeepSOIC) <vv.titov@gmail.com>       *
  *                                                                         *
@@ -20,12 +22,12 @@
  *                                                                         *
  ***************************************************************************/
 
-#ifndef SOMOUSEWHEELEVENT_H_FC
-#define SOMOUSEWHEELEVENT_H_FC
+#pragma once
 
 
 #include <Inventor/events/SoEvent.h>
 #include <Inventor/events/SoSubEvent.h>
+#include <Inventor/SbLinear.h>
 #include <FCGlobal.h>
 
 /**
@@ -58,10 +60,40 @@ public:  // methods
     {
         this->delta = delta;
     }
+    const SbVec2f& getPixelDelta() const
+    {
+        return pixelDelta;
+    }
+    void setPixelDelta(const SbVec2f& glPixelDelta, bool fromPreciseDevice)
+    {
+        pixelDelta = glPixelDelta;
+        precise = fromPreciseDevice;
+    }
+    static SbVec2f toGlPixelDelta(const SbVec2f& widgetDelta, float devicePixelRatio)
+    {
+        return {widgetDelta[0] * devicePixelRatio, -widgetDelta[1] * devicePixelRatio};
+    }
+    bool isPrecise() const
+    {
+        return precise;
+    }
+    void setScrollBegin(bool begin)
+    {
+        scrollBegin = begin;
+    }
+    bool isScrollBegin() const
+    {
+        return scrollBegin;
+    }
+    static bool isPreciseScroll(bool hasPixelDelta, bool hasScrollPhase)
+    {
+        return hasPixelDelta && hasScrollPhase;
+    }
     ~SoMouseWheelEvent() override = default;
 
 private:  // data
     int delta;
+    SbVec2f pixelDelta {0.0F, 0.0F};
+    bool precise {false};
+    bool scrollBegin {false};
 };
-
-#endif

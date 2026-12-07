@@ -22,13 +22,14 @@
  *                                                                         *
  ***************************************************************************/
 
-#ifndef __csgcodeparser_h__
-#define __csgcodeparser_h__
+#pragma once
+
 #include "MillMotion.h"
 #include <vector>
 
-namespace MillSim
+namespace CAMSimulator
 {
+
 struct GCToken
 {
     char letter;
@@ -42,13 +43,15 @@ public:
     GCodeParser()
     {}
     virtual ~GCodeParser();
+
+    void Clear();
+
     bool Parse(const char* filename);
     bool AddLine(const char* ptr);
 
 public:
     std::vector<MillMotion> Operations;
-    MillMotion lastState = {eNop, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-    MillMotion lastLastState = {eNop, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    MillMotion lastState;
 
 protected:
     const char* GetNextToken(const char* ptr, GCToken* token);
@@ -56,6 +59,7 @@ protected:
     const char* ParseFloat(const char* ptr, float* retFloat);
     bool ParseLine(const char* ptr);
     int lastTool = -1;
+    bool mHasR = false;  // a drill cycle's R word was read since the last G80
 };
-}  // namespace MillSim
-#endif
+
+}  // namespace CAMSimulator

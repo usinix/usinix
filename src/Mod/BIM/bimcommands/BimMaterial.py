@@ -1,26 +1,23 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
+# SPDX-FileCopyrightText: 2017 Yorik van Havre
+# SPDX-FileNotice: Part of the FreeCAD project.
 
-# ***************************************************************************
-# *                                                                         *
-# *   Copyright (c) 2017 Yorik van Havre <yorik@uncreated.net>              *
-# *                                                                         *
-# *   This file is part of FreeCAD.                                         *
-# *                                                                         *
-# *   FreeCAD is free software: you can redistribute it and/or modify it    *
-# *   under the terms of the GNU Lesser General Public License as           *
-# *   published by the Free Software Foundation, either version 2.1 of the  *
-# *   License, or (at your option) any later version.                       *
-# *                                                                         *
-# *   FreeCAD is distributed in the hope that it will be useful, but        *
-# *   WITHOUT ANY WARRANTY; without even the implied warranty of            *
-# *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU      *
-# *   Lesser General Public License for more details.                       *
-# *                                                                         *
-# *   You should have received a copy of the GNU Lesser General Public      *
-# *   License along with FreeCAD. If not, see                               *
-# *   <https://www.gnu.org/licenses/>.                                      *
-# *                                                                         *
-# ***************************************************************************
+################################################################################
+#                                                                              #
+#   FreeCAD is free software: you can redistribute it and/or modify            #
+#   it under the terms of the GNU Lesser General Public License as             #
+#   published by the Free Software Foundation, either version 2.1              #
+#   of the License, or (at your option) any later version.                     #
+#                                                                              #
+#   FreeCAD is distributed in the hope that it will be useful,                 #
+#   but WITHOUT ANY WARRANTY; without even the implied warranty                #
+#   of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.                    #
+#   See the GNU Lesser General Public License for more details.                #
+#                                                                              #
+#   You should have received a copy of the GNU Lesser General Public           #
+#   License along with FreeCAD. If not, see https://www.gnu.org/licenses       #
+#                                                                              #
+################################################################################
 
 """This module contains FreeCAD commands for the BIM workbench"""
 
@@ -85,7 +82,7 @@ class BIM_Material:
         w = PARAMS.GetInt("BimMaterialDialogWidth", 230)
         h = PARAMS.GetInt("BimMaterialDialogHeight", 350)
         self.dlg.resize(w, h)
-        self.dlg.setWindowTitle(translate("BIM", "Select material"))
+        self.dlg.setWindowTitle(translate("BIM", "Select Material"))
         self.dlg.setWindowIcon(QtGui.QIcon(":/icons/Arch_Material.svg"))
         mw = FreeCADGui.getMainWindow()
         self.dlg.move(mw.frameGeometry().topLeft() + mw.rect().center() - self.dlg.rect().center())
@@ -104,8 +101,8 @@ class BIM_Material:
             searchLayout = QtGui.QHBoxLayout()
             searchLayout.setSpacing(2)
             searchBox = MatLineEdit(self.dlg)
-            searchBox.setPlaceholderText(translate("BIM", "Search Objects"))
-            searchBox.setToolTip(translate("BIM", "Searches for objects in the tree"))
+            searchBox.setPlaceholderText(translate("BIM", "Search materials"))
+            searchBox.setToolTip(translate("BIM", "Searches for materials in the list"))
             self.dlg.searchBox = searchBox
             searchLayout.addWidget(searchBox)
             searchBox.textChanged.connect(self.onSearch)
@@ -138,7 +135,7 @@ class BIM_Material:
             buttonCreate.clicked.connect(self.onCreate)
 
             # create multi
-            buttonMulti = QtGui.QPushButton(translate("BIM", "Create new Multi-Material"), self.dlg)
+            buttonMulti = QtGui.QPushButton(translate("BIM", "New Multi-Material"), self.dlg)
             buttonMulti.setIcon(QtGui.QIcon(":/icons/Arch_Material_Multi.svg"))
             createButtonsLayout.addWidget(buttonMulti, 0, 1)
             buttonMulti.clicked.connect(self.onMulti)
@@ -334,7 +331,7 @@ class BIM_Material:
                 # center the dialog over FreeCAD window
                 mw = FreeCADGui.getMainWindow()
                 form.move(mw.frameGeometry().topLeft() + mw.rect().center() - form.rect().center())
-                form.setWindowTitle(translate("BIM", "Select material to merge to"))
+                form.setWindowTitle(translate("BIM", "Select Material to Merge To"))
                 form.setWindowIcon(QtGui.QIcon(":/icons/Arch_Material.svg"))
                 for i in range(self.dlg.matList.count()):
                     oit = self.dlg.matList.item(i)

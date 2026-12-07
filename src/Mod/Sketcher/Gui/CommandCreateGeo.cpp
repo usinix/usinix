@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2010 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -43,7 +45,6 @@
 #include <Mod/Sketcher/App/SketchObject.h>
 
 #include "CircleEllipseConstructionMethod.h"
-#include "GeometryCreationMode.h"
 #include "Utils.h"
 #include "ViewProviderSketch.h"
 
@@ -68,6 +69,7 @@
 #include "DrawSketchHandlerRectangle.h"
 #include "DrawSketchHandlerSlot.h"
 #include "DrawSketchHandlerSplitting.h"
+#include "DrawSketchHandlerText.h"
 #include "DrawSketchHandlerTrimming.h"
 
 
@@ -92,10 +94,6 @@ using namespace SketcherGui;
         } \
     }
 
-namespace SketcherGui
-{
-GeometryCreationMode geometryCreationMode = GeometryCreationMode::Normal;
-}
 
 /* Sketch commands =======================================================*/
 
@@ -214,12 +212,15 @@ void CmdSketcherCreateLine::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
     // Usinix: a "Linha" normal desliga o modo construção ligado pela "Linha de construção"
-    if (geometryCreationMode != GeometryCreationMode::Normal) {
-        geometryCreationMode = GeometryCreationMode::Normal;
-        Gui::Application::Instance->commandManager().updateCommands(
-            "ToggleConstruction",
-            static_cast<int>(geometryCreationMode)
-        );
+    if (auto doc = getActiveGuiDocument()) {
+        auto vp = dynamic_cast<ViewProviderSketch*>(doc->getInEdit());
+        if (vp && vp->getGeometryCreationMode() != GeometryCreationMode::Normal) {
+            vp->setGeometryCreationMode(GeometryCreationMode::Normal);
+            Gui::Application::Instance->commandManager().updateCommands(
+                "ToggleConstruction",
+                static_cast<int>(GeometryCreationMode::Normal)
+            );
+        }
     }
     ActivateHandler(getActiveGuiDocument(), std::make_unique<DrawSketchHandlerLine>());
 }
@@ -229,23 +230,56 @@ bool CmdSketcherCreateLine::isActive()
     return isCommandActive(getActiveGuiDocument());
 }
 
+// Polyline old tool ======================================================
+
+DEF_STD_CMD_AU(CmdSketcherCreatePolylineLegacy)
+
+CmdSketcherCreatePolylineLegacy::CmdSketcherCreatePolylineLegacy()
+    : Command("Sketcher_CreatePolylineLegacy")
+{
+    sAppModule = "Sketcher";
+    sGroup = "Sketcher";
+    sMenuText = QT_TR_NOOP("Polyline");
+    sToolTipText = QT_TR_NOOP(
+        "Creates a continuous polyline. Press the 'M' key to switch segment modes"
+    );
+    sWhatsThis = "Sketcher_CreatePolylineLegacy";
+    sStatusTip = sToolTipText;
+    sPixmap = "Sketcher_CreatePolyline";
+    eType = ForEdit;
+}
+
+CONSTRUCTION_UPDATE_ACTION(CmdSketcherCreatePolylineLegacy, "Sketcher_CreatePolylineLegacy")
+
+void CmdSketcherCreatePolylineLegacy::activated(int iMsg)
+{
+    Q_UNUSED(iMsg);
+    ActivateHandler(getActiveGuiDocument(), std::make_unique<DrawSketchHandlerLineSet>());
+}
+
+bool CmdSketcherCreatePolylineLegacy::isActive()
+{
+    return isCommandActive(getActiveGuiDocument());
+}
+
 // Construction line (Usinix) ==========================================
-// Liga o modo construção e desenha uma linha. O modo fica ligado depois da ferramenta: círculo, retângulo,
-// arco etc. também saem como construção (os ícones mostram isso). A "Linha" normal desliga; sair do esboço
-// também (ViewProviderSketch::setEdit).
+// Liga o modo construção do esboço e desenha uma linha. O modo fica ligado depois da ferramenta: círculo,
+// retângulo, arco etc. também saem como construção (os ícones mostram isso). A "Linha" normal desliga; sair
+// do esboço também.
 
 class DrawSketchHandlerConstructionLine: public DrawSketchHandlerLine
 {
 public:
-    DrawSketchHandlerConstructionLine()
+    void activated() override
     {
-        if (geometryCreationMode != GeometryCreationMode::Construction) {
-            geometryCreationMode = GeometryCreationMode::Construction;
+        if (sketchgui->getGeometryCreationMode() != GeometryCreationMode::Construction) {
+            sketchgui->setGeometryCreationMode(GeometryCreationMode::Construction);
             Gui::Application::Instance->commandManager().updateCommands(
                 "ToggleConstruction",
-                static_cast<int>(geometryCreationMode)
+                static_cast<int>(GeometryCreationMode::Construction)
             );
         }
+        DrawSketchHandlerLine::activated();
     }
 };
 
@@ -288,9 +322,7 @@ CmdSketcherCreatePolyline::CmdSketcherCreatePolyline()
     sAppModule = "Sketcher";
     sGroup = "Sketcher";
     sMenuText = QT_TR_NOOP("Polyline");
-    sToolTipText = QT_TR_NOOP(
-        "Creates a continuous polyline. Press the 'M' key to switch segment modes"
-    );
+    sToolTipText = QT_TR_NOOP("Creates a polyline in the sketch. M key cycles through segment modes.");
     sWhatsThis = "Sketcher_CreatePolyline";
     sStatusTip = sToolTipText;
     sPixmap = "Sketcher_CreatePolyline";
@@ -303,7 +335,7 @@ CONSTRUCTION_UPDATE_ACTION(CmdSketcherCreatePolyline, "Sketcher_CreatePolyline")
 void CmdSketcherCreatePolyline::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
-    ActivateHandler(getActiveGuiDocument(), std::make_unique<DrawSketchHandlerLineSet>());
+    ActivateHandler(getActiveGuiDocument(), std::make_unique<DrawSketchHandlerPolyLine>());
 }
 
 bool CmdSketcherCreatePolyline::isActive()
@@ -1415,6 +1447,44 @@ public:
     }
 };
 
+// Text ================================================================
+
+DEF_STD_CMD_AU(CmdSketcherCreateText)
+
+CmdSketcherCreateText::CmdSketcherCreateText()
+    : Command("Sketcher_CreateText")
+{
+    sAppModule = "Sketcher";
+    sGroup = "Sketcher";
+    sMenuText = QT_TR_NOOP("Text");
+    sToolTipText = QT_TR_NOOP(
+        "Creates text geometries controlled by a Text constraint.\n"
+        "To Edit: Double-click the Text constraint to change the text content and font.\n"
+        "To Position/Size: Apply constraints to the group's construction line.\n"
+        "Note: While the Text constraint is active, any constraints applied directly to the text "
+        "geometries will be ignored.\n"
+    );
+    sWhatsThis = "Sketcher_CreateText";
+    sStatusTip = sToolTipText;
+    sPixmap = "Sketcher_CreateText";
+    sAccel = "";
+    eType = ForEdit;
+    eMaturity = Base::Maturity::Experimental;
+}
+
+CONSTRUCTION_UPDATE_ACTION(CmdSketcherCreateText, "Sketcher_CreateText")
+
+void CmdSketcherCreateText::activated(int iMsg)
+{
+    Q_UNUSED(iMsg);
+    ActivateHandler(getActiveGuiDocument(), std::make_unique<DrawSketchHandlerText>());
+}
+
+bool CmdSketcherCreateText::isActive()
+{
+    return isCommandActive(getActiveGuiDocument());
+}
+
 // B-spline ================================================================
 
 DEF_STD_CMD_AU(CmdSketcherCreateBSpline)
@@ -1584,7 +1654,7 @@ public:
         sAppModule = "Sketcher";
         sGroup = "Sketcher";
         sMenuText = QT_TR_NOOP("Fillet/Chamfer");
-        sToolTipText = QT_TR_NOOP("Creates a fillet or chamfer between 2 lines");
+        sToolTipText = QT_TR_NOOP("Creates a fillet or chamfer between 2 curves");
         sWhatsThis = "Sketcher_CompCreateFillets";
         sStatusTip = sToolTipText;
         sAccel = "G, F, F";
@@ -1618,7 +1688,7 @@ CmdSketcherCreateFillet::CmdSketcherCreateFillet()
     sAppModule = "Sketcher";
     sGroup = "Sketcher";
     sMenuText = QT_TR_NOOP("Fillet");
-    sToolTipText = QT_TR_NOOP("Creates a fillet between 2 selected lines or at coincident points");
+    sToolTipText = QT_TR_NOOP("Creates a fillet between 2 selected curves or at coincident points");
     sWhatsThis = "Sketcher_CreateFillet";
     sStatusTip = sToolTipText;
     sPixmap = "Sketcher_CreateFillet";
@@ -1650,7 +1720,7 @@ CmdSketcherCreateChamfer::CmdSketcherCreateChamfer()
     sAppModule = "Sketcher";
     sGroup = "Sketcher";
     sMenuText = QT_TR_NOOP("Chamfer");
-    sToolTipText = QT_TR_NOOP("Creates a chamfer between 2 selected lines or at coincident points");
+    sToolTipText = QT_TR_NOOP("Creates a chamfer between 2 selected curves or at coincident points");
     sWhatsThis = "Sketcher_CreateChamfer";
     sStatusTip = sToolTipText;
     sPixmap = "Sketcher_CreateChamfer";
@@ -1984,6 +2054,7 @@ void CreateSketcherCommandsCreateGeo()
     rcCmdMgr.addCommand(new CmdSketcherCreateLine());
     rcCmdMgr.addCommand(new CmdSketcherCreateConstructionLine());
     rcCmdMgr.addCommand(new CmdSketcherCreatePolyline());
+    rcCmdMgr.addCommand(new CmdSketcherCreatePolylineLegacy());
     rcCmdMgr.addCommand(new CmdSketcherCreateRectangle());
     rcCmdMgr.addCommand(new CmdSketcherCreateRectangleCenter());
     rcCmdMgr.addCommand(new CmdSketcherCreateOblong());
@@ -1996,6 +2067,7 @@ void CreateSketcherCommandsCreateGeo()
     rcCmdMgr.addCommand(new CmdSketcherCreateRegularPolygon());
     rcCmdMgr.addCommand(new CmdSketcherCreateSlot());
     rcCmdMgr.addCommand(new CmdSketcherCreateArcSlot());
+    rcCmdMgr.addCommand(new CmdSketcherCreateText());
     rcCmdMgr.addCommand(new CmdSketcherCreateFillet());
     rcCmdMgr.addCommand(new CmdSketcherCreateChamfer());
     // rcCmdMgr.addCommand(new CmdSketcherCreateText());

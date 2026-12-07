@@ -786,7 +786,7 @@ class ViewProviderArchReference:
         # check node contents
         rootnode = obj.ViewObject.RootNode
         # display mode switch
-        switch = gui_utils.find_coin_node(obj.ViewObject.RootNode, coin.SoSwitch)
+        switch = obj.ViewObject.SwitchNode
         if switch is None or switch.getNumChildren() != 4:
             FreeCAD.Console.PrintError(
                 translate("Arch", "Invalid root node in") + " " + obj.Label + "\n"
@@ -818,7 +818,7 @@ class ViewProviderArchReference:
         # check node contents
         rootnode = obj.ViewObject.RootNode
         # display mode switch
-        switch = gui_utils.find_coin_node(obj.ViewObject.RootNode, coin.SoSwitch)
+        switch = obj.ViewObject.SwitchNode
         if switch is None or switch.getNumChildren() != 4:
             FreeCAD.Console.PrintError(
                 translate("Arch", "Invalid root node in") + " " + obj.Label + "\n"
@@ -906,7 +906,7 @@ class ArchReferenceTaskPanel:
         self.obj = obj
         self.filename = None
         self.form = QtGui.QWidget()
-        self.form.setWindowTitle(translate("Arch", "External reference"))
+        self.form.setWindowTitle(translate("Arch", "External Reference"))
         layout = QtGui.QVBoxLayout(self.form)
         label1 = QtGui.QLabel(translate("Arch", "External file") + ":")
         layout.addWidget(label1)
@@ -988,7 +988,7 @@ class ArchReferenceTaskPanel:
             filters += " *.ifc"
         filters = translate("Arch", "Reference files") + " (" + filters + ")"
         f = QtGui.QFileDialog.getOpenFileName(
-            self.form, translate("Arch", "Choose reference file"), loc, filters
+            self.form, translate("Arch", "Choose Reference File"), loc, filters
         )
         if f:
             self.filename = f[0]

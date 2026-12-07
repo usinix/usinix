@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2014 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -77,7 +79,7 @@ static App::Part* _getPartOfObject(const DocumentObject* obj,
             if (inObj->isDerivedFrom<App::Part>()) {
                 return static_cast<App::Part*>(inObj);
             }
-            else if (objset) {
+            if (objset) {
                 return _getPartOfObject(inObj, objset);
             }
             // Only one parent geofeature group per object, so break

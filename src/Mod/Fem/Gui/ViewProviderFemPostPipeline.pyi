@@ -1,4 +1,4 @@
-from typing import Any
+# SPDX-License-Identifier: LGPL-2.1-or-later
 
 from Base.Metadata import export
 
@@ -16,10 +16,8 @@ class ViewProviderFemPostPipeline(ViewProviderDocumentObject):
     License: LGPL-2.1-or-later
     """
 
-    def transformField(self) -> Any:
+    def transformField(self, field_name: str, field_factor: float, /) -> None:
         """Scales values of given result mesh field by given factor"""
-        ...
 
-    def updateColorBars(self) -> Any:
+    def updateColorBars(self) -> None:
         """Update coloring of pipeline and its childs"""
-        ...

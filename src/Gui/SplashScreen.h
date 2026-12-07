@@ -20,8 +20,7 @@
  *                                                                         *
  ***************************************************************************/
 
-#ifndef GUI_SPLASHSCREEN_H
-#define GUI_SPLASHSCREEN_H
+#pragma once
 
 #include <QSplashScreen>
 
@@ -47,6 +46,7 @@ public:
     void show();
     void setShowMessages(bool on);
 
+    static QPixmap defaultSplashImage();
     static QPixmap splashImage();
 
 protected:
@@ -58,5 +58,3 @@ private:
 };
 
 }  // namespace Gui
-
-#endif  // GUI_SPLASHSCREEN_H

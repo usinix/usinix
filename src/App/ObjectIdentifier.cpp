@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2015 Eivind Kvedalen <eivind@kvedalen.name>             *
  *                                                                         *
@@ -32,6 +34,7 @@
 #include <Base/QuantityPy.h>
 #include <Base/Console.h>
 #include <Base/Reader.h>
+#include <Base/ServiceProvider.h>
 #include <CXX/Objects.hxx>
 
 #include "ObjectIdentifier.h"
@@ -40,6 +43,7 @@
 #include "ExpressionParser.h"
 #include "Link.h"
 #include "Property.h"
+#include "Services.h"
 
 
 FC_LOG_LEVEL_INIT("Expression", true, true)
@@ -820,23 +824,21 @@ App::DocumentObject* ObjectIdentifier::getDocumentObject(const App::Document* do
     if (!objectByLabel && !objectById) {  // Not found at all
         return nullptr;
     }
-    else if (!objectByLabel) {  // Found by name
+    if (!objectByLabel) {  // Found by name
         flags.set(ResolveByIdentifier);
         return objectById;
     }
-    else if (!objectById) {  // Found by label
+    if (!objectById) {  // Found by label
         flags.set(ResolveByLabel);
         return objectByLabel;
     }
-    else if (objectByLabel == objectById) {  // Found by both name and label, same object
+    if (objectByLabel == objectById) {  // Found by both name and label, same object
         flags.set(ResolveByIdentifier);
         flags.set(ResolveByLabel);
         return objectByLabel;
     }
-    else {
-        flags.set(ResolveAmbiguous);
-        return nullptr;  // Found by both name and label, two different objects
-    }
+    flags.set(ResolveAmbiguous);
+    return nullptr;  // Found by both name and label, two different objects
 }
 
 void ObjectIdentifier::resolve(ResolveResults& results) const
@@ -1004,21 +1006,19 @@ Document* ObjectIdentifier::getDocument(String name, bool* ambiguous) const
     if (!docById) {
         return docByLabel;  // Either not found at all, or on label
     }
-    else {
-        /* Not found on label? */
-        if (!docByLabel) { /* Then return doc by id */
-            return docById;
-        }
-
-        /* docByLabel and docById could be equal; that is ok */
-        if (docByLabel == docById) {
-            return docById;
-        }
-        if (ambiguous) {
-            *ambiguous = true;
-        }
-        return nullptr;
+    /* Not found on label? */
+    if (!docByLabel) { /* Then return doc by id */
+        return docById;
     }
+
+    /* docByLabel and docById could be equal; that is ok */
+    if (docByLabel == docById) {
+        return docById;
+    }
+    if (ambiguous) {
+        *ambiguous = true;
+    }
+    return nullptr;
 }
 
 DocumentObject* ObjectIdentifier::getDocumentObject() const
@@ -1104,7 +1104,14 @@ void ObjectIdentifier::getDep(Dependencies& deps,
 
     if (!result.resolvedProperty) {
         if (!result.propertyName.empty()) {
-            deps[result.resolvedDocumentObject].insert(result.propertyName);
+            std::string canonicalPropertyName =
+                result.resolvedDocumentObject->getCanonicalPropertyName(
+                        result.propertyName.c_str()
+                );
+            deps[result.resolvedDocumentObject].insert(
+                canonicalPropertyName.empty() ? result.propertyName
+                : canonicalPropertyName
+            );
         }
         return;
     }
@@ -1178,9 +1185,7 @@ ObjectIdentifier ObjectIdentifier::parse(const DocumentObject* docObj, const std
     if (v) {
         return v->getPath();
     }
-    else {
-        FC_THROWM(Base::RuntimeError, "Invalid property specification.");
-    }
+    FC_THROWM(Base::RuntimeError, "Invalid property specification.");
 }
 
 std::string ObjectIdentifier::resolveErrorString() const
@@ -1397,12 +1402,7 @@ bool ObjectIdentifier::hasDocumentObjectName(bool forced) const
 
 std::string ObjectIdentifier::String::toString(bool toPython) const
 {
-    if (isRealString()) {
-        return quote(str, toPython);
-    }
-    else {
-        return str;
-    }
+    return isRealString() ? quote(str, toPython) : str;
 }
 
 void ObjectIdentifier::String::checkImport(const App::DocumentObject* owner,
@@ -1451,8 +1451,15 @@ void ObjectIdentifier::String::checkImport(const App::DocumentObject* owner,
 Py::Object
 ObjectIdentifier::access(const ResolveResults& result, const Py::Object* value, Dependencies* deps) const
 {
-    if (!result.resolvedDocumentObject || !result.resolvedProperty
-        || (!subObjectName.getString().empty() && !result.resolvedSubObject)) {
+    if (!result.resolvedDocumentObject) {
+        FC_THROWM(Base::RuntimeError, result.resolveErrorString()
+                      << " in '" << result.resolvedDocumentName.getString() << "'");
+    }
+    if (!result.resolvedProperty) {
+        FC_THROWM(Base::RuntimeError, result.resolveErrorString()
+                  << " in '" << result.resolvedDocumentObjectName.getString() << "'");
+    }
+    if (!subObjectName.getString().empty() && !result.resolvedSubObject) {
         FC_THROWM(Base::RuntimeError, result.resolveErrorString() << " in '" << toString() << "'");
     }
 
@@ -1503,17 +1510,10 @@ ObjectIdentifier::access(const ResolveResults& result, const Py::Object* value, 
             break;
         case PseudoShape: {
             GET_MODULE(Part);
-            Py::Callable func(pyobj.getAttr("getShape"));
-            Py::Tuple tuple(1);
-            tuple.setItem(0, Py::Object(result.resolvedDocumentObject->getPyObject(), true));
-            if (result.subObjectName.getString().empty()) {
-                pyobj = func.apply(tuple);
-            }
-            else {
-                Py::Dict dict;
-                dict.setItem("subname", Py::String(result.subObjectName.getString()));
-                dict.setItem("needSubElement", Py::True());
-                pyobj = func.apply(tuple, dict);
+            if (auto pseudoShape = Base::provideService<App::PseudoShapeProvider>()) {
+                Py::Object docobj(result.resolvedDocumentObject->getPyObject(), true);
+                std::string subname = result.subObjectName.getString();
+                pyobj = pseudoShape->getElement(pyobj, docobj, subname);
             }
             break;
         }
@@ -1859,9 +1859,7 @@ bool ObjectIdentifier::isTouched() const
             if (result.propertyType == PseudoNone) {
                 return result.resolvedProperty->isTouched();
             }
-            else {
-                return result.resolvedDocumentObject->isTouched();
-            }
+            return result.resolvedDocumentObject->isTouched();
         }
     }
     catch (...) {

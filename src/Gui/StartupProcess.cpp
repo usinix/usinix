@@ -35,8 +35,6 @@
 #include <QOpenGLFunctions>
 #include <QProcess>
 #include <QStatusBar>
-#include <QThread>
-#include <QTimer>
 #include <QWindow>
 
 #include <Inventor/SoDB.h>
@@ -81,26 +79,15 @@ void StartupProcess::setupApplication()
 #ifdef FC_OS_WIN32
         SetProcessDPIAware();  // call before the main event loop
 #endif
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-        QApplication::setAttribute(Qt::AA_DisableHighDpiScaling);
-#endif
     }
     else {
         // Enable automatic scaling based on pixel density of display (added in Qt 5.6)
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-        QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
-#endif
 #if defined(Q_OS_WIN)
         QGuiApplication::setHighDpiScaleFactorRoundingPolicy(
             Qt::HighDpiScaleFactorRoundingPolicy::PassThrough
         );
 #endif
     }
-
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-    // Enable support for highres images (added in Qt 5.1, but off by default)
-    QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
-#endif
 
     // Use software rendering for OpenGL
     ParameterGrp::handle hOpenGL = App::GetApplication().GetParameterGroupByPath(
@@ -226,6 +213,7 @@ void StartupPostProcess::execute()
     setWindowTitle();
     setProcessMessages();
     setAutoSaving();
+    checkQtSvgImageFormatSupport();
     setToolBarIconSize();
     setWheelEventFilter();
     setLocale();
@@ -271,6 +259,14 @@ void StartupPostProcess::setAutoSaving()
     AutoSaver::instance()->setCompressed(hDocGrp->GetBool("AutoSaveCompressed", true));
 }
 
+void StartupPostProcess::checkQtSvgImageFormatSupport()
+{
+    auto const supportedFormats = QImageReader::supportedImageFormats();
+    if (!supportedFormats.contains("svg")) {
+        Base::Console().warning("Qt SVG image format not supported; missing Qt SVG plugin?\n");
+    }
+}
+
 void StartupPostProcess::setToolBarIconSize()
 {
     // set toolbar icon size
@@ -284,27 +280,15 @@ void StartupPostProcess::setToolBarIconSize()
 
 void StartupPostProcess::setWheelEventFilter()
 {
-    // filter wheel events for combo boxes
-    ParameterGrp::handle hGrp = WindowParameter::getDefaultParameter()->GetGroup("General");
-    if (hGrp->GetBool("ComboBoxWheelEventFilter", false)) {
-        auto filter = new WheelEventFilter(qtApp);
-        qtApp->installEventFilter(filter);
-    }
+    // filter wheel events for combo boxes; the filter itself honours the preference so that
+    // it can be toggled without a restart
+    auto filter = new WheelEventFilter(qtApp);
+    qtApp->installEventFilter(filter);
 }
 
 void StartupPostProcess::setLocale()
 {
-    // For values different to 1 and 2 use the OS locale settings
-    ParameterGrp::handle hGrp = WindowParameter::getDefaultParameter()->GetGroup("General");
-    auto localeFormat = hGrp->GetInt("UseLocaleFormatting", 0);
-    if (localeFormat == 1) {
-        Translator::instance()->setLocale(
-            hGrp->GetASCII("Language", Translator::instance()->activeLanguage().c_str())
-        );
-    }
-    else if (localeFormat == 2) {
-        Translator::instance()->setLocale("C.UTF-8");
-    }
+    Translator::instance()->applyLocaleFormattingPreference();
 }
 
 void StartupPostProcess::setCursorFlashing()
@@ -378,7 +362,7 @@ void StartupPostProcess::checkOpenGL()
                                .arg(major)
                                .arg(minor)
                 + QStringLiteral("\n");
-            Base::Console().warning(message.toStdString().c_str());
+            Base::Console().warning("{}", message.toStdString());
             Dialog::DlgCheckableMessageBox::showMessage(
                 QCoreApplication::applicationName() + QStringLiteral(" - ")
                     + QObject::tr("Invalid OpenGL Version"),
@@ -387,7 +371,7 @@ void StartupPostProcess::checkOpenGL()
         }
 #endif
         const char* glVersion = reinterpret_cast<const char*>(glGetString(GL_VERSION));
-        Base::Console().log("OpenGL version is: %d.%d (%s)\n", major, minor, glVersion);
+        Base::Console().log("OpenGL version is: {}.{} ({})\n", major, minor, glVersion);
     }
 }
 
@@ -467,7 +451,7 @@ void StartupPostProcess::showMainWindow()
         setImportImageFormats();
     }
     catch (const Base::Exception& e) {
-        Base::Console().error("Error in FreeCADGuiInit.py: %s\n", e.what());
+        Base::Console().error("Error in FreeCADGuiInit.py: {}\n", e.what());
         mainWindow->stopSplasher();
         throw;
     }
@@ -482,7 +466,7 @@ void StartupPostProcess::activateWorkbench()
 {
     // Activate the correct workbench
     std::string start = App::Application::Config()["StartWorkbench"];
-    Base::Console().log("Init: Activating default workbench %s\n", start.c_str());
+    Base::Console().log("Init: Activating default workbench {}\n", start);
     std::string autoload = App::GetApplication()
                                .GetParameterGroupByPath("User parameter:BaseApp/Preferences/General")
                                ->GetASCII("AutoloadModule", start.c_str());
@@ -520,11 +504,6 @@ void StartupPostProcess::activateWorkbench()
     if (!Application::hiddenMainWindow()) {
         Base::Console().log("Init: Showing main window\n");
         mainWindow->loadWindowSettings();
-    }
-
-    // initialize spaceball.
-    if (auto fcApp = qobject_cast<GUIApplicationNativeEventAware*>(qtApp)) {
-        fcApp->initSpaceball(mainWindow);
     }
 
     // Now run the background autoload, for workbenches that should be loaded at startup, but not

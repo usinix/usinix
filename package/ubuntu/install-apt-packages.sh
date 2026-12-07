@@ -1,16 +1,42 @@
 #!/bin/bash
-set -euo pipefail
+set -euox pipefail
 
-# Update package lists quietly
-sudo apt-get update -qq
+# Wraps `apt update` so that it is retried upon failure.
+apt_update_retryable() {
+  local delay
+  local log=/tmp/apt-update.log
 
-if apt-cache show libvtk9-dev >/dev/null 2>&1; then
-  vtk_dev="libvtk9-dev"
-else
-  vtk_dev="libvtk7-dev"
-fi
+  # The last delay should be zero so there's no wait after the last attempt
+  for delay in 60 120 180 0; do
+
+    if sudo apt-get update -q --error-on=any 2>&1 | tee "$log"; then
+      return 0
+    fi
+
+    # If a signing key is rejected, no further attempt will succeed.
+    if grep -qE 'NO_PUBKEY|EXPKEYSIG|BADSIG|EXPSIG|REVKEYSIG' "$log"; then
+      echo "apt rejected a repository signing key; not retrying" >&2
+      return 1
+    fi
+
+    sleep "$delay"
+  done
+  return 1
+}
+
+apt_update_retryable
+sudo apt-get install -y --no-install-recommends gpg ca-certificates
+
+# Add the KDE Neon repository for up-to-date and matching Qt6 and PySide packages
+# Ubuntu 24.04 does not have PySide6 packages available
+script_dir=$(dirname "${BASH_SOURCE[0]}")
+sudo gpg --yes --dearmor -o /usr/share/keyrings/neon-keyring.gpg "$script_dir/neon-archive-keyring.asc"
+echo "deb [signed-by=/usr/share/keyrings/neon-keyring.gpg] http://archive.neon.kde.org/user noble main" | sudo tee /etc/apt/sources.list.d/neon-qt.list
+
+apt_update_retryable
 
 packages=(
+  build-essential
   ccache
   cmake
   doxygen
@@ -27,21 +53,24 @@ packages=(
   libboost-thread-dev
   libcoin-dev
   libeigen3-dev
+  libexpat1-dev
+  libgtest-dev
+  libgmock-dev
+  libharfbuzz-dev
   libkdtree++-dev
   libmedc-dev
   libocct-data-exchange-dev
   libocct-ocaf-dev
   libocct-visualization-dev
-  libopencv-dev
+  libopencamlib-dev
   libproj-dev
   libpcl-dev
-  libpyside2-dev
-  libqt5opengl5-dev
-  libqt5svg5-dev
-  libqt5x11extras5-dev
-  libshiboken2-dev
+  libpyside6-dev
+  libqt6opengl6-dev
+  libqt6svg6-dev
+  libshiboken6-dev
   libspnav-dev
-  ${vtk_dev}
+  libvtk9-dev
   libx11-dev
   libxerces-c-dev
   libyaml-cpp-dev
@@ -49,26 +78,34 @@ packages=(
   netgen
   netgen-headers
   ninja-build
+  nlohmann-json3-dev
   occt-draw
-  pyqt5-dev-tools
-  pyside2-tools
+  pyside6-tools
+  python3-cxx-dev
+  python3-av
+  python-is-python3
   python3-dev
   python3-defusedxml
   python3-git
+  python3-lark
   python3-markdown
   python3-matplotlib
+  python3-opencamlib
   python3-packaging
-  python3-pivy
+  python3-pip
   python3-ply
   python3-pybind11
-  python3-pyside2.qtcore
-  python3-pyside2.qtgui
-  python3-pyside2.qtnetwork
-  python3-pyside2.qtsvg
-  python3-pyside2.qtwidgets
-  qtbase5-dev
-  qttools5-dev
-  shiboken2
+  python3-pivy
+  python3-pyside6.qtcore
+  python3-pyside6.qtgui
+  python3-pyside6.qtnetwork
+  python3-pyside6.qtsvg
+  python3-pyside6.qtsvgwidgets
+  python3-pyside6.qtwidgets
+  qt6-base-dev
+  qt6-l10n-tools
+  qt6-tools-dev
+  qt6-tools-dev-tools
   swig
   xvfb
 )

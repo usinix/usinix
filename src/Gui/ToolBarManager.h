@@ -21,11 +21,10 @@
  ***************************************************************************/
 
 
-#ifndef GUI_TOOLBARMANAGER_H
-#define GUI_TOOLBARMANAGER_H
+#pragma once
 
 #include <string>
-#include <boost/signals2.hpp>
+#include <fastsignals/signal.h>
 
 #include <QStringList>
 #include <QPointer>
@@ -157,7 +156,7 @@ public:
         ForceHidden,     // Forces a toolbar to hide and hides the toggle action
         ForceAvailable,  // Forces a toolbar toggle action to show, visibility depends on user config
         RestoreDefault,  // Restores a toolbar toggle action default, visibility as user config
-        SaveState,       // Saves the state of the toolbars
+        SaveState,       // Saves visibility only for toolbars available to the user
     };
 
     /// The one and only instance.
@@ -174,6 +173,7 @@ public:
 
     void setState(const QList<QString>& names, State state);
     void setState(const QString& name, State state);
+
 
     int toolBarIconSize(QWidget* widget = nullptr) const;
     void setupToolBarIconSize();
@@ -226,7 +226,7 @@ private:
     QTimer menuBarTimer;
     QTimer sizeTimer;
     QTimer resizeTimer;
-    boost::signals2::scoped_connection connParam;
+    fastsignals::advanced_scoped_connection connParam;
     ToolBarAreaWidget* statusBarAreaWidget = nullptr;
     ToolBarAreaWidget* menuBarLeftAreaWidget = nullptr;
     ToolBarAreaWidget* menuBarRightAreaWidget = nullptr;
@@ -243,6 +243,3 @@ private:
 };
 
 }  // namespace Gui
-
-
-#endif  // GUI_TOOLBARMANAGER_H

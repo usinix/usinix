@@ -1,6 +1,8 @@
-from Base.Metadata import export
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+from Base.Metadata import export, typing_only
 from ArcOfConic import ArcOfConic
-from typing import Final
+from typing import Final, overload
 
 @export(
     PythonName="Part.ArcOfEllipse",
@@ -27,3 +29,9 @@ class ArcOfEllipse(ArcOfConic):
 
     Ellipse: Final[object] = ...
     """The internal ellipse representation"""
+
+    @typing_only
+    @overload
+    def __init__(
+        self, ellipse: "Part.Ellipse", u1: float, u2: float, sense: bool = ..., /
+    ) -> None: ...

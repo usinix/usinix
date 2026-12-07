@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2019 WandererFan <wandererfan@gmail.com>                *
  *                                                                         *
@@ -20,8 +22,7 @@
  *                                                                         *
  ***************************************************************************/
 
-#ifndef TECHDRAW_COSMETIC_VERTEX_H
-#define TECHDRAW_COSMETIC_VERTEX_H
+#pragma once
 
 #include <App/FeaturePython.h>
 #include <Base/Persistence.h>
@@ -43,7 +44,7 @@ public:
     CosmeticVertex();
     CosmeticVertex(const CosmeticVertex* cv);
     CosmeticVertex(const Base::Vector3d& loc);
-    ~CosmeticVertex() override = default;
+    ~CosmeticVertex() override;
 
     Base::Vector3d point() const  { return permaPoint; };
     void point(Base::Vector3d newPoint) { permaPoint = newPoint; }
@@ -81,5 +82,3 @@ protected:
 };
 
 } //end namespace TechDraw
-
-#endif  // TECHDRAW_COSMETIC_VERTEX_H

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+
 /****************************************************************************
  *                                                                          *
  *   Copyright (c) 2002 Jürgen Riegel <juergen.riegel@web.de>               *
@@ -40,6 +41,7 @@
 
 #include <boost/iostreams/device/array.hpp>
 #include <boost/iostreams/stream.hpp>
+#include <boost/algorithm/string/predicate.hpp>
 
 
 using namespace Data;
@@ -120,6 +122,16 @@ void ComplexGeoData::getLinesFromSubElement(const Segment* segment,
     (void)segment;
     (void)Points;
     (void)lines;
+}
+
+bool ComplexGeoData::getFirstVertexFromSubElement(
+    const Data::Segment* segment,
+    Base::Vector3d& Point
+) const
+{
+    (void)segment;
+    (void)Point;
+    return false;
 }
 
 void ComplexGeoData::getFacesFromSubElement(const Segment* segment,

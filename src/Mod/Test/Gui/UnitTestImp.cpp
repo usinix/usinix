@@ -20,8 +20,12 @@
  *                                                                         *
  ***************************************************************************/
 
+#include "FCGlobal.h"
+
 #include <QFontMetrics>
 #include <QMessageBox>
+#include <QClipboard>
+#include <QApplication>
 
 
 #include <Base/Interpreter.h>
@@ -107,6 +111,7 @@ void UnitTestDialog::setupConnections()
     );
     connect(ui->helpButton, &QPushButton::clicked, this, &UnitTestDialog::onHelpButtonClicked);
     connect(ui->aboutButton, &QPushButton::clicked, this, &UnitTestDialog::onAboutButtonClicked);
+    connect(ui->copyButton, &QPushButton::clicked, this, &UnitTestDialog::onCopyButtonClicked);
     connect(ui->startButton, &QPushButton::clicked, this, &UnitTestDialog::onStartButtonClicked);
 }
 
@@ -186,6 +191,21 @@ void UnitTestDialog::onAboutButtonClicked()
     );
 }
 
+void UnitTestDialog::onCopyButtonClicked()
+{
+    QString text;
+    QTreeWidgetItemIterator it(ui->treeViewFailure);
+    while (*it) {
+        text += (*it)->data(0, Qt::UserRole).toString() + QStringLiteral("\n\n");
+        ++it;
+    }
+    if (text.isEmpty()) {
+        return;
+    }
+    QApplication::clipboard()->setText(text);
+    setStatusText(tr("Errors copied to clipboard"));
+}
+
 /**
  * Runs the unit tests.
  */
@@ -226,7 +246,7 @@ void UnitTestDialog::onStartButtonClicked()
  */
 void UnitTestDialog::showErrorDialog(const char* title, const char* message)
 {
-    QMessageBox::critical(this, QString::fromLatin1(title), QString::fromLatin1(message));
+    QMessageBox::critical(this, QString::fromUtf8(title), QString::fromUtf8(message));
 }
 
 /**

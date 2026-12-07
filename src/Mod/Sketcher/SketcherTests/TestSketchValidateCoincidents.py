@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 # **************************************************************************
 #   Copyright (c) 2024 Syres                                               *
 #                                                                          *
@@ -131,7 +133,7 @@ class TestSketchValidateCoincidents(unittest.TestCase):
     def testExternalGeoDeletion(self):
         """Make sure that we don't remove External Geometry references to deleted geometry.
         See https://github.com/FreeCAD/FreeCAD/issues/16361"""
-        if "BUILD_PARTDESIGN" in FreeCAD.__cmake__:
+        if "BUILD_PART_DESIGN" in FreeCAD.__cmake__:
             doc = App.ActiveDocument
             doc.addObject("PartDesign::Body", "Body")
             doc.Body.Label = "Body"

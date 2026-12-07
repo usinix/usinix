@@ -31,7 +31,12 @@ using namespace Gui;
 
 NavigationAnimation::NavigationAnimation(NavigationStyle* navigation)
     : navigation(navigation)
-{}
+{
+    auto* animation = static_cast<QVariantAnimation*>(this);
+    QObject::connect(animation, &QVariantAnimation::finished, animation, [this]() {
+        Q_EMIT completed();
+    });
+}
 
 void NavigationAnimation::updateCurrentValue(const QVariant& value)
 {
@@ -59,7 +64,7 @@ FixedTimeAnimation::FixedTimeAnimation(
 {
     setDuration(duration);
     setStartValue(0.0);
-    setEndValue(duration * 1.0);
+    setEndValue(1.0);
     setEasingCurve(easingCurve);
 }
 
@@ -85,8 +90,7 @@ void FixedTimeAnimation::initialize()
     // Convert post-multiplication axis to a pre-multiplication axis
     navigation->getCamera()->orientation.getValue().inverse().multVec(rotationAxisPost, rotationAxis);
 
-    angularVelocity = angle / duration();
-    linearVelocity = targetTranslation / duration();
+    targetAngle = angle;
 }
 
 /**
@@ -99,13 +103,19 @@ void FixedTimeAnimation::update(const QVariant& value)
         return;
     }
 
-    float angle = value.toFloat() * angularVelocity;
-    SbVec3f translation = value.toFloat() * linearVelocity;
+    const float progress = value.toFloat();
+    const float angle = progress * targetAngle;
+    const SbVec3f translation = progress * targetTranslation;
 
     SbRotation rotation(rotationAxis, angle - prevAngle);
 
     camera->position = camera->position.getValue() - prevTranslation;
-    navigation->reorientCamera(camera, rotation, rotationCenter);
+    navigation->reorientCamera(
+        camera,
+        rotation,
+        rotationCenter,
+        NavigationStyle::OrientationChangeSource::Programmatic
+    );
     camera->position = camera->position.getValue() + translation;
 
     prevAngle = angle;
@@ -124,7 +134,11 @@ void FixedTimeAnimation::onStop(bool finished)
         }
 
         // Set exact target orientation
-        camera->orientation = targetOrientation;
+        navigation->setCameraOrientationValue(
+            camera,
+            targetOrientation,
+            NavigationStyle::OrientationChangeSource::Programmatic
+        );
         camera->position = camera->position.getValue() + targetTranslation - prevTranslation;
     }
 }
@@ -167,7 +181,11 @@ void SpinningAnimation::update(const QVariant& value)
     }
 
     SbRotation deltaRotation = SbRotation(rotationAxis, value.toFloat() - prevAngle);
-    navigation->reorientCamera(camera, deltaRotation);
+    navigation->reorientCamera(
+        camera,
+        deltaRotation,
+        NavigationStyle::OrientationChangeSource::Interactive
+    );
 
     prevAngle = value.toFloat();
 }

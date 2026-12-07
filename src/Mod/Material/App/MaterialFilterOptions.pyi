@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 from Base.Metadata import export
 from Base.BaseClass import BaseClass
 
@@ -6,7 +8,7 @@ from Base.BaseClass import BaseClass
     Include="Mod/Material/App/MaterialFilter.h",
     Namespace="Materials",
     Constructor=True,
-    Delete=True
+    Delete=True,
 )
 class MaterialFilterOptions(BaseClass):
     """

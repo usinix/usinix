@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2014 Luke Parry <l.parry@warwick.ac.uk>                 *
  *   Copyright (c) 2022 WandererFan <wandererfan@gmail.com>                *
@@ -33,7 +35,6 @@
 #include <QPoint>
 #include <QPixmap>
 
-#include <App/AutoTransaction.h>
 #include <App/Document.h>
 #include <App/DocumentObject.h>
 #include <Base/Console.h>
@@ -209,6 +210,9 @@ public:
         , partFeat(pFeat)
         , dims({})
         , blockRemoveSel(false)
+        , AreaLeaderPoint(Base::Vector3d(0.0, 0.0, 0.0))
+        , hasAreaLeaderPoint(false)
+        , tid(0)
     {
     }
     ~TDHandlerDimension()
@@ -241,7 +245,9 @@ public:
             mdi->setDimensionsSelectability(false);
         }
         Gui::Selection().setSelectionStyle(Gui::SelectionSingleton::SelectionStyle::GreedySelection);
-        Gui::Command::openCommand(QT_TRANSLATE_NOOP("Command", "Insert dimension"));
+
+        tid = Gui::Command::openActiveDocumentCommand(QT_TRANSLATE_NOOP("Command", "Insert dimension"));
+
         handleInitialSelection();
     }
 
@@ -252,7 +258,7 @@ public:
             mdi->setDimensionsSelectability(true);
         }
         Gui::Selection().setSelectionStyle(Gui::SelectionSingleton::SelectionStyle::NormalSelection);
-        Gui::Command::abortCommand();
+        Gui::Command::abortCommand(tid);
     }
 
     void keyPressEvent(QKeyEvent* event) override
@@ -473,6 +479,14 @@ public:
                 else {
                     ReferenceVector& selVector = getSelectionVector(addedRef);
                     selVector.push_back(addedRef);
+                    
+                    if (DrawUtil::getGeomTypeFromName(addedRef.getSubName())
+                        == "Face") {
+                        
+                        QPointF p = getDimPositionToBe(mousePos);
+                        AreaLeaderPoint = Base::Vector3d(Rez::appX(p.x()), Rez::appX(p.y()), 0.0);
+                        hasAreaLeaderPoint = true;
+                    }
 
                     availableDimension = AvailableDimension::FIRST;
                     bool selAllowed = makeAppropriateDimension();
@@ -591,6 +605,10 @@ protected:
 
     bool blockRemoveSel;
 
+    Base::Vector3d AreaLeaderPoint;
+    bool hasAreaLeaderPoint;
+    int tid;
+
     void handleInitialSelection()
     {
         if (initialSelection.size() == 0) {
@@ -623,7 +641,7 @@ protected:
         // Ask for the value of datum dimensions
         ParameterGrp::handle hGrp = App::GetApplication().GetParameterGroupByPath("User parameter:BaseApp/Preferences/Mod/TechDraw");
 
-        Gui::Command::commitCommand();
+        Gui::Command::commitCommand(tid);
 
         // Touch the parent feature so the dimension in tree view appears as a child
         partFeat->touch(true);
@@ -1034,6 +1052,14 @@ protected:
         DrawViewDimension* dim = dimMaker(partFeat, "Area", { ref }, {});
 
         dims.push_back(dim);
+
+        if (hasAreaLeaderPoint) {
+            dim->UseAreaLeaderPoint.setValue(true);
+            dim->AreaLeaderPoint.setValue(AreaLeaderPoint);
+            dim->recomputeFeature();
+            hasAreaLeaderPoint = false;
+        }
+
         moveDimension(mousePos, dim);
     }
 
@@ -1103,7 +1129,7 @@ protected:
             TechDraw::pointPair pp = dim->getLinearPoints();
             float dx = pp.first().x - pp.second().x;
             float dy = pp.first().y - pp.second().y;
-            int alpha = std::round(Base::toDegrees(std::abs<float>(std::atan(type == "DistanceY" ? (dx / dy) : (dy / dx)))));
+            int alpha = std::round(Base::toDegrees(std::abs(std::atan(type == "DistanceY" ? (dx / dy) : (dy / dx)))));
             std::string sAlpha = std::to_string(alpha);
             std::string formatSpec = dim->FormatSpec.getStrValue();
             formatSpec = formatSpec + " x" + sAlpha + "°";
@@ -1333,15 +1359,15 @@ protected:
 
     void restartCommand(const char* cstrName) {
         specialDimension = SpecialDimension::None;
-        Gui::Command::abortCommand();
-        Gui::Command::openCommand(cstrName);
+        Gui::Command::abortCommand(tid);
+        tid  = Gui::Command::openActiveDocumentCommand(cstrName);
 
         dims.clear();
     }
 
     void clearAndRestartCommand() {
-        Gui::Command::abortCommand();
-        Gui::Command::openCommand(QT_TRANSLATE_NOOP("Command", "Dimension"));
+        Gui::Command::abortCommand(tid);
+        tid = Gui::Command::openActiveDocumentCommand(QT_TRANSLATE_NOOP("Command", "Dimension"));
         specialDimension = SpecialDimension::None;
         mousePos = QPoint(0,0);
         clearRefVectors();
@@ -1380,7 +1406,6 @@ CmdTechDrawDimension::CmdTechDrawDimension()
 void CmdTechDrawDimension::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
-    App::AutoTransaction::setEnable(false);
 
     ReferenceVector references2d;
     ReferenceVector references3d;
@@ -1635,7 +1660,10 @@ void execDistanceX(Gui::Command* cmd)
     //Define the geometric configuration required for a length dimension
     StringVector acceptableGeometry({"Edge", "Vertex"});
     std::vector<int> minimumCounts({1, 2});
-    std::vector<DimensionGeometry> acceptableDimensionGeometrys({DimensionGeometry::isHorizontal, DimensionGeometry::isDiagonal, DimensionGeometry::isHybrid});
+    std::vector<DimensionGeometry> acceptableDimensionGeometrys({DimensionGeometry::isHorizontal,
+                                                                 DimensionGeometry::isDiagonal,
+                                                                 DimensionGeometry::isHybrid,
+                                                                 DimensionGeometry::isMultiEdge});
 
     execDim(cmd, "DistanceX", acceptableGeometry, minimumCounts, acceptableDimensionGeometrys);
 }
@@ -1683,7 +1711,10 @@ void execDistanceY(Gui::Command* cmd)
     //Define the geometric configuration required for a length dimension
     StringVector acceptableGeometry({"Edge", "Vertex"});
     std::vector<int> minimumCounts({1, 2});
-    std::vector<DimensionGeometry> acceptableDimensionGeometrys({DimensionGeometry::isVertical, DimensionGeometry::isDiagonal, DimensionGeometry::isHybrid});
+    std::vector<DimensionGeometry> acceptableDimensionGeometrys({DimensionGeometry::isVertical,
+                                                                 DimensionGeometry::isDiagonal,
+                                                                 DimensionGeometry::isHybrid,
+                                                                 DimensionGeometry::isMultiEdge});
 
     execDim(cmd, "DistanceY", acceptableGeometry, minimumCounts, acceptableDimensionGeometrys);
 }
@@ -1868,7 +1899,7 @@ void CmdTechDrawExtentGroup::activated(int iMsg)
             execExtent(this, "DistanceY");
             break;
         default:
-            Base::Console().message("CMD::ExtGrp - invalid iMsg: %d\n", iMsg);
+            Base::Console().message("CMD::ExtGrp - invalid iMsg: {}\n", iMsg);
     };
 }
 
@@ -1936,7 +1967,7 @@ CmdTechDrawHorizontalExtentDimension::CmdTechDrawHorizontalExtentDimension()
     sAppModule = "TechDraw";
     sGroup = QT_TR_NOOP("TechDraw");
     sMenuText = QT_TR_NOOP("Horizontal Extent Dimension");
-    sToolTipText = QT_TR_NOOP("Inserts a dimension showing the horizontal extent (overall length) of an object or feature.");
+    sToolTipText = QT_TR_NOOP("Inserts a dimension showing the horizontal extent (overall length) of an object or feature");
     sWhatsThis = "TechDraw_HorizontalExtentDimension";
     sStatusTip = sToolTipText;
     sPixmap = "TechDraw_HorizontalExtentDimension";
@@ -1970,14 +2001,14 @@ void execExtent(Gui::Command* cmd, const std::string& dimType)
     } else if (dimType == "DistanceY") {
         commandString = QT_TRANSLATE_NOOP("Command", "Create Dimension DistanceY");
     }
-    Gui::Command::openCommand(QT_TRANSLATE_NOOP("Command", commandString));
+    cmd->openCommand(QT_TRANSLATE_NOOP("Command", commandString));
 
     bool result = _checkDrawViewPart(cmd);
     if (!result) {
         QMessageBox::warning(Gui::getMainWindow(),
-                             QObject::tr("Incorrect selection"),
+                             QObject::tr("Incorrect Selection"),
                              QObject::tr("No view of a part in selection."));
-        Gui::Command::abortCommand();
+        cmd->abortCommand();
         return;
     }
     ReferenceVector references2d;
@@ -1991,9 +2022,9 @@ void execExtent(Gui::Command* cmd, const std::string& dimType)
         for (auto& ref : references2d) {
             if (!ref.getSubName().empty()) {
                 QMessageBox::warning(Gui::getMainWindow(),
-                    QObject::tr("Incorrect selection"),
+                    QObject::tr("Incorrect Selection"),
                     QObject::tr("Selection contains both 2D and 3D geometry"));
-                Gui::Command::abortCommand();
+                cmd->abortCommand();
                 return;
             }
         }
@@ -2019,7 +2050,7 @@ void execExtent(Gui::Command* cmd, const std::string& dimType)
         QMessageBox::warning(Gui::getMainWindow(),
                              QObject::tr("Incorrect Selection"),
                              QObject::tr("Cannot make 2D extent dimension from selection"));
-        Gui::Command::abortCommand();
+        cmd->abortCommand();
         return;
     }
 
@@ -2035,7 +2066,7 @@ void execExtent(Gui::Command* cmd, const std::string& dimType)
             QMessageBox::warning(Gui::getMainWindow(),
                                  QObject::tr("Incorrect Selection"),
                                  QObject::tr("Cannot make 3D extent dimension from selection"));
-            Gui::Command::abortCommand();
+            cmd->abortCommand();
             return;
         }
     }
@@ -2046,7 +2077,7 @@ void execExtent(Gui::Command* cmd, const std::string& dimType)
     else {
         DrawDimHelper::makeExtentDim3d(partFeat, dimType, references3d);
     }
-    Gui::Command::commitCommand();
+    cmd->commitCommand();
 }
 
 //===========================================================================
@@ -2061,7 +2092,7 @@ CmdTechDrawVerticalExtentDimension::CmdTechDrawVerticalExtentDimension()
     sAppModule = "TechDraw";
     sGroup = QT_TR_NOOP("TechDraw");
     sMenuText = QT_TR_NOOP("Vertical Extent Dimension");
-    sToolTipText = QT_TR_NOOP("Inserts a dimension showing the vertical extent (overall length) of an object or feature.");
+    sToolTipText = QT_TR_NOOP("Inserts a dimension showing the vertical extent (overall length) of an object or feature");
     sWhatsThis = "TechDraw_VerticalExtentDimension";
     sStatusTip = sToolTipText;
     sPixmap = "TechDraw_VerticalExtentDimension";
@@ -2113,7 +2144,7 @@ void CmdTechDrawDimensionRepair::activated(int iMsg)
     TechDraw::DrawViewDimension* dim = nullptr;
     if (dimObjs.empty()) {
         QMessageBox::warning(Gui::getMainWindow(),
-                             QObject::tr("Incorrect selection"),
+                             QObject::tr("Incorrect Selection"),
                              QObject::tr("There is no dimension in your selection"));
         return;
     } else {
@@ -2165,7 +2196,7 @@ void execDim(Gui::Command* cmd, std::string type, StringVector acceptableGeometr
     bool result = _checkDrawViewPart(cmd);
     if (!result) {
         QMessageBox::warning(Gui::getMainWindow(),
-            QObject::tr("Incorrect selection"),
+            QObject::tr("Incorrect Selection"),
             QObject::tr("No view of a part in selection."));
         return;
     }
@@ -2180,8 +2211,15 @@ void execDim(Gui::Command* cmd, std::string type, StringVector acceptableGeometr
         references2d, acceptableGeometry, minimumCounts, acceptableDimensionGeometrys);
     if (geometryRefs2d == DimensionGeometry::isInvalid) {
         QMessageBox::warning(Gui::getMainWindow(),
-            QObject::tr("Incorrect selection"),
+            QObject::tr("Incorrect Selection"),
             QObject::tr("Cannot make 2D dimension from selection"));
+        return;
+    }
+
+    if (geometryRefs2d == DimensionGeometry::isViewReference && references3d.empty()) {
+        QMessageBox::warning(Gui::getMainWindow(),
+            QObject::tr("Incorrect Selection"),
+            QObject::tr("Cannot make 3D dimension without 3d references"));
         return;
     }
 
@@ -2193,7 +2231,6 @@ void execDim(Gui::Command* cmd, std::string type, StringVector acceptableGeometr
             acceptableGeometry,
             minimumCounts,
             acceptableDimensionGeometrys);
-
         if (geometryRefs3d == DimensionGeometry::isInvalid) {
             QMessageBox::warning(Gui::getMainWindow(),
                 QObject::tr("Incorrect Selection"),
@@ -2255,11 +2292,11 @@ void execDim(Gui::Command* cmd, std::string type, StringVector acceptableGeometr
 DrawViewDimension* dimensionMaker(TechDraw::DrawViewPart* dvp, std::string dimType,
                                   ReferenceVector references2d, ReferenceVector references3d)
 {
-    Gui::Command::openCommand(QT_TRANSLATE_NOOP("Command", "Create dimension"));
+    int tid = Gui::Command::openActiveDocumentCommand(QT_TRANSLATE_NOOP("Command", "Create dimension"));
 
     TechDraw::DrawViewDimension* dim = dimMaker(dvp, dimType, references2d, references3d);
 
-    Gui::Command::commitCommand();
+    Gui::Command::commitCommand(tid);
 
     // Touch the parent feature so the dimension in tree view appears as a child
     dvp->touch(true);
@@ -2302,6 +2339,17 @@ DrawViewDimension* dimMaker(TechDraw::DrawViewPart* dvp, std::string dimType,
     dim->setReferences2d(references2d);
     dim->setReferences3d(references3d);
 
+    if (auto* vp = freecad_cast<ViewProviderDimension*>(Gui::Application::Instance->getViewProvider(dim))) {
+        if (dimType == "Diameter") {
+            if (vp->StandardAndStyle.getValue() == ViewProviderDimension::STD_STYLE_ASME_INLINED) {
+                vp->StandardAndStyle.setValue(ViewProviderDimension::STD_STYLE_ASME_REFERENCING);
+            }
+            if (vp->StandardAndStyle.getValue() == ViewProviderDimension::STD_STYLE_ASME_REFERENCING) {
+                vp->RenderingExtent.setValue(ViewProviderDimension::REND_EXTENT_REDUCED);
+            }
+        }
+    }
+
     Gui::Command::doCommand(Gui::Command::Doc,
                             "App.activeDocument().%s.addView(App.activeDocument().%s)",
                             PageName.c_str(),
@@ -2332,7 +2380,7 @@ bool _checkSelection(Gui::Command* cmd, unsigned maxObjs)
     std::vector<Gui::SelectionObject> selection = cmd->getSelection().getSelectionEx();
     if (selection.empty()) {
         QMessageBox::warning(Gui::getMainWindow(),
-                             QObject::tr("Incorrect selection"),
+                             QObject::tr("Incorrect Selection"),
                              QObject::tr("Select an object first"));
         return false;
     }
@@ -2340,7 +2388,7 @@ bool _checkSelection(Gui::Command* cmd, unsigned maxObjs)
     const std::vector<std::string> SubNames = selection[0].getSubNames();
     if (SubNames.size() > maxObjs) {
         QMessageBox::warning(Gui::getMainWindow(),
-                             QObject::tr("Incorrect selection"),
+                             QObject::tr("Incorrect Selection"),
                              QObject::tr("Too many objects selected"));
         return false;
     }
@@ -2349,7 +2397,7 @@ bool _checkSelection(Gui::Command* cmd, unsigned maxObjs)
         cmd->getDocument()->getObjectsOfType(TechDraw::DrawPage::getClassTypeId());
     if (pages.empty()) {
         QMessageBox::warning(Gui::getMainWindow(),
-                             QObject::tr("Incorrect selection"),
+                             QObject::tr("Incorrect Selection"),
                              QObject::tr("Create a page first."));
         return false;
     }

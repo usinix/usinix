@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2013 Luke Parry <l.parry@warwick.ac.uk>                 *
  *                                                                         *
@@ -22,6 +24,7 @@
 
 #include <QPainterPath>
 #include <QKeyEvent>
+#include <QGraphicsTransform>
 #include <cstdio>
 #include <qmath.h>
 
@@ -49,6 +52,7 @@
 #include "DrawGuiUtil.h"
 #include "MDIViewPage.h"
 #include "PreferencesGui.h"
+#include "QGIArrow.h"
 #include "QGICMark.h"
 #include "QGICenterLine.h"
 #include "QGIEdge.h"
@@ -62,6 +66,7 @@
 #include "ViewProviderGeomHatch.h"
 #include "ViewProviderHatch.h"
 #include "ViewProviderViewPart.h"
+#include "ViewProviderViewSection.h"
 #include "ZVALUE.h"
 #include "PathBuilder.h"
 #include "QGIBreakLine.h"
@@ -73,8 +78,6 @@ using namespace TechDrawGui;
 using namespace std;
 using DU = DrawUtil;
 using FillMode = QGIFace::FillMode;
-
-const float lineScaleFactor = Rez::guiX(1.);// temp fiddle for devel
 
 QGIViewPart::QGIViewPart() :
     m_pathBuilder(new PathBuilder(this)),
@@ -283,10 +286,9 @@ void QGIViewPart::draw()
 void QGIViewPart::drawViewPart()
 {
     auto viewPart(dynamic_cast<TechDraw::DrawViewPart*>(getViewObject()));
-    if (!viewPart)  {
+    if (!viewPart) {
         return;
     }
-
     if (!viewPart->hasGeometry()) {
         removePrimitives();//clean the slate
         removeDecorations();
@@ -329,7 +331,13 @@ void QGIViewPart::drawAllFaces(void)
     int iFace(0);
     for (auto& face : faceGeoms) {
         QGIFace* newFace = drawFace(face, iFace);
-        if (faceColor.isValid()) {
+        if (face->getRepresentation() == FaceRepresentation::Hollow
+            || face->getRepresentation() == FaceRepresentation::Sliced) {
+                // No filling of voids and section faces here (these are stored and drawn separately by section views)
+                newFace->setFillMode(FillMode::NoFill);
+                newFace->setFillColor(Qt::transparent);
+        }
+        else if (faceColor.isValid()) {
             newFace->setFillColor(faceColor);
             newFace->setFillMode(faceColor.alpha() ? FillMode::PlainFill : FillMode::NoFill);
         }
@@ -411,7 +419,7 @@ void QGIViewPart::drawAllEdges()
         }
 
         item = new QGIEdge(iEdge);
-        addToGroup(item);      //item is created at scene(0, 0), not group(0, 0)
+        addToGroupWithoutUpdate(item);      //item is created at scene(0, 0), not group(0, 0)
         item->setPath(drawPainterPath(*itGeom));
         item->setSource((*itGeom)->source());
 
@@ -428,8 +436,10 @@ void QGIViewPart::drawAllEdges()
                 showItem = formatGeomFromCenterLine(cTag, item);
             }
             else {
-                Base::Console().message("QGIVP::drawVP - cosmetic edge: %d is confused - source: %d\n",
-                                        iEdge, static_cast<int>(source));
+                // there are 3 source types (GEOMETRY, COSMETICEDGE, CENTERLINE). Something broke if we
+                // get here for for an edge that claims to be cosmetic.
+                Base::Console().warning("In {}, cosmetic edge: {} is neither COSMETICEDGE nor CENTERLINE - actual source type: {}\n",
+                                        dvp->Label.getValue(), iEdge, static_cast<int>(source));
             }
         } else {
             // geometry edge - apply format if applicable
@@ -454,8 +464,11 @@ void QGIViewPart::drawAllEdges()
                     item->setZValue(ZVALUE::HIDEDGE);
                 } else {
                     // unformatted visible line, draw as continuous line
-                    item->setLinePen(m_dashedLineGenerator->getLinePen(1, vp->LineWidth.getValue()));
-                    item->setWidth(Rez::guiX(vp->LineWidth.getValue()));
+                    // "smooth" edges should use the "thin" width as used for hidden lines.
+                    double width = (*itGeom)->getClassOfEdge() == EdgeClass::SMOOTH ?
+                                            vp->HiddenWidth.getValue() : vp->LineWidth.getValue();
+                    item->setLinePen(m_dashedLineGenerator->getLinePen(1, width));
+                    item->setWidth(Rez::guiX(width));
                 }
             }
         }
@@ -495,7 +508,7 @@ void QGIViewPart::drawAllVertexes()
     for (int i = 0; vert != verts.end(); ++vert, i++) {
         if ((*vert)->isCenter()) {
             auto* cmItem = new QGICMark(i);
-            addToGroup(cmItem);
+            addToGroupWithoutUpdate(cmItem);
             cmItem->setPos(Rez::guiX((*vert)->x()), Rez::guiX((*vert)->y()));
             cmItem->setThick(getLineWidth() / 2);    //need minimum?
             cmItem->setSize(getVertexSize() * vp->CenterScale.getValue());
@@ -506,7 +519,7 @@ void QGIViewPart::drawAllVertexes()
             //regular Vertex
             if (showVertices()) {
                 auto* item = new QGIVertex(i);
-                addToGroup(item);
+                addToGroupWithoutUpdate(item);
                 item->setPos(Rez::guiX((*vert)->x()), Rez::guiX((*vert)->y()));
                 item->setNormalColor(vertexColor);
                 item->setFillColor(vertexColor);
@@ -547,7 +560,7 @@ bool QGIViewPart::showThisEdge(BaseGeomPtr geom)
 
 bool QGIViewPart::formatGeomFromCosmetic(const std::string& cTag, QGIEdge* item)
 {
-    //    Base::Console().message("QGIVP::formatGeomFromCosmetic(%s)\n", cTag.c_str());
+    //    Base::Console().message("QGIVP::formatGeomFromCosmetic({})\n", cTag);
     bool result = true;
     auto partFeat(dynamic_cast<TechDraw::DrawViewPart*>(getViewObject()));
     TechDraw::CosmeticEdge* ce = partFeat ? partFeat->getCosmeticEdge(cTag) : nullptr;
@@ -584,13 +597,13 @@ bool QGIViewPart::formatGeomFromCenterLine(const std::string& cTag, QGIEdge* ite
 
 QGIFace* QGIViewPart::drawFace(TechDraw::FacePtr f, int idx)
 {
-    //    Base::Console().message("QGIVP::drawFace - %d\n", idx);
+    //    Base::Console().message("QGIVP::drawFace - {}\n", idx);
     std::vector<TechDraw::Wire*> fWires = f->wires;
     QPainterPath facePath;
     for (std::vector<TechDraw::Wire*>::iterator wire = fWires.begin(); wire != fWires.end();
          ++wire) {
         TechDraw::BaseGeomPtrVector geoms = (*wire)->geoms;
-        if (geoms.empty())  {
+        if (geoms.empty()) {
             continue;
         }
 
@@ -625,7 +638,7 @@ QGIFace* QGIViewPart::drawFace(TechDraw::FacePtr f, int idx)
     facePath.setFillRule(Qt::OddEvenFill);
 
     auto* gFace = new QGIFace(idx);
-    addToGroup(gFace);
+    addToGroupWithoutUpdate(gFace);
     gFace->setPos(0.0, 0.0);
     gFace->setOutline(facePath);
     //debug a path
@@ -680,7 +693,7 @@ void QGIViewPart::removeDecorations()
 
 void QGIViewPart::drawAllSectionLines()
 {
-    TechDraw::DrawViewPart* viewPart = static_cast<TechDraw::DrawViewPart*>(getViewObject());
+    auto* viewPart = static_cast<TechDraw::DrawViewPart*>(getViewObject());
     if (!viewPart) {
         return;
     }
@@ -706,7 +719,7 @@ void QGIViewPart::drawAllSectionLines()
 void QGIViewPart::drawSectionLine(TechDraw::DrawViewSection* viewSection, bool b)
 {
     auto* viewPart = static_cast<TechDraw::DrawViewPart*>(getViewObject());
-    if (!viewPart)  {
+    if (!viewPart) {
         return;
     }
     if (!viewSection) {
@@ -717,8 +730,13 @@ void QGIViewPart::drawSectionLine(TechDraw::DrawViewSection* viewSection, bool b
         return;
     }
 
-    auto vp = static_cast<ViewProviderViewPart*>(getViewProvider(getViewObject()));
+    auto vp = static_cast<ViewProviderViewPart*>(getViewProvider(viewPart));
     if (!vp) {
+        return;
+    }
+
+    auto sectionVp = static_cast<ViewProviderViewSection*>(getViewProvider(viewSection));
+    if (!sectionVp) {
         return;
     }
 
@@ -734,10 +752,8 @@ void QGIViewPart::drawSectionLine(TechDraw::DrawViewSection* viewSection, bool b
         }
 
         auto* sectionLine = new QGISectionLine();
-        addToGroup(sectionLine);
+        addToGroupWithoutUpdate(sectionLine);
         sectionLine->setSymbol(const_cast<char*>(viewSection->SectionSymbol.getValue()));
-        Base::Color color = Preferences::getAccessibleColor(vp->SectionLineColor.getValue());
-        sectionLine->setSectionColor(color.asValue<QColor>());
         sectionLine->setPathMode(false);
 
         //make the section line a little longer
@@ -781,8 +797,19 @@ void QGIViewPart::drawSectionLine(TechDraw::DrawViewSection* viewSection, bool b
             sectionLine->setShowLine(false);
         }
 
-        double fontSize = Preferences::dimFontSizeMM();
-        sectionLine->setFont(getFont(), fontSize);
+        Base::Color color = Preferences::getAccessibleColor(vp->SectionLineColor.getValue());
+        sectionLine->setSectionColor(color.asValue<QColor>());
+
+        auto font = sectionVp->SectionLineFont.getValue();
+        auto fontSize = sectionVp->SectionLineFontsize.getValue();
+        auto arrowSize = sectionVp->SectionLineArrowsize.getValue();
+
+        QFont symFont;
+        symFont.setFamily(QString::fromUtf8(font));
+        symFont.setPixelSize(exactFontSize(font, std::max(1.0, fontSize)));
+
+        sectionLine->setFont(symFont);
+        sectionLine->setArrowSize(arrowSize);
         sectionLine->setZValue(ZVALUE::SECTIONLINE);
         sectionLine->setRotation(-viewPart->Rotation.getValue());
         sectionLine->draw();
@@ -800,8 +827,12 @@ void QGIViewPart::drawComplexSectionLine(TechDraw::DrawViewSection* viewSection,
     if (!viewSection) {
         return;
     }
-    auto vp = static_cast<ViewProviderViewPart*>(getViewProvider(getViewObject()));
+    auto vp = static_cast<ViewProviderViewPart*>(getViewProvider(viewPart));
     if (!vp) {
+        return;
+    }
+    auto sectionVp = static_cast<ViewProviderViewSection*>(getViewProvider(viewSection));
+    if (!sectionVp) {
         return;
     }
 
@@ -831,10 +862,9 @@ void QGIViewPart::drawComplexSectionLine(TechDraw::DrawViewSection* viewSection,
 
 
     auto* sectionLine = new QGISectionLine();
-    addToGroup(sectionLine);
+    addToGroupWithoutUpdate(sectionLine);
     sectionLine->setSymbol(const_cast<char*>(viewSection->SectionSymbol.getValue()));
-    Base::Color color = Preferences::getAccessibleColor(vp->SectionLineColor.getValue());
-    sectionLine->setSectionColor(color.asValue<QColor>());
+
     sectionLine->setPathMode(true);
     sectionLine->setPath(wirePath);
     sectionLine->setEnds(vStart, vEnd);
@@ -862,8 +892,19 @@ void QGIViewPart::drawComplexSectionLine(TechDraw::DrawViewSection* viewSection,
         sectionLine->setShowLine(false);
     }
 
-    double fontSize = Preferences::dimFontSizeMM();
-    sectionLine->setFont(getFont(), fontSize);
+    Base::Color color = Preferences::getAccessibleColor(vp->SectionLineColor.getValue());
+    sectionLine->setSectionColor(color.asValue<QColor>());
+
+    auto font = sectionVp->SectionLineFont.getValue();
+    auto fontSize = sectionVp->SectionLineFontsize.getValue();
+    auto arrowSize = sectionVp->SectionLineArrowsize.getValue();
+
+    QFont symFont;
+    symFont.setFamily(QString::fromUtf8(font));
+    symFont.setPixelSize(exactFontSize(font, std::max(1.0, fontSize)));
+
+    sectionLine->setFont(symFont);
+    sectionLine->setArrowSize(arrowSize);
     sectionLine->setZValue(ZVALUE::SECTIONLINE);
     sectionLine->setRotation(-viewPart->Rotation.getValue());
     sectionLine->draw();
@@ -873,19 +914,20 @@ void QGIViewPart::drawComplexSectionLine(TechDraw::DrawViewSection* viewSection,
 // these are the view center lines (ie x,y axes)
 void QGIViewPart::drawCenterLines(bool b)
 {
-    TechDraw::DrawViewPart* viewPart = dynamic_cast<TechDraw::DrawViewPart*>(getViewObject());
+    auto* viewPart = dynamic_cast<TechDraw::DrawViewPart*>(getViewObject());
     if (!viewPart) {
         return;
     }
 
     auto vp = static_cast<ViewProviderViewPart*>(getViewProvider(getViewObject()));
-    if (!vp)  {
+    if (!vp) {
         return;
     }
 
     if (b) {
         bool horiz = vp->HorizCenterLine.getValue();
         bool vert = vp->VertCenterLine.getValue();
+        const QColor centerColor = PreferencesGui::getAccessibleQColor(PreferencesGui::centerQColor());
 
         QGICenterLine* centerLine{nullptr};
         double sectionSpan{0};
@@ -895,7 +937,7 @@ void QGIViewPart::drawCenterLines(bool b)
         double yVal{0};
         if (horiz) {
             centerLine = new QGICenterLine();
-            addToGroup(centerLine);
+            addToGroupWithoutUpdate(centerLine);
             centerLine->setPos(0.0, 0.0);
             double width = Rez::guiX(viewPart->getBoxX());
             sectionSpan = width + sectionFudge;
@@ -906,13 +948,13 @@ void QGIViewPart::drawCenterLines(bool b)
             centerLine->setLinePen(m_dashedLineGenerator->getLinePen((size_t)Preferences::CenterLineStyle(),
                                   vp->HiddenWidth.getValue()));
             centerLine->setWidth(Rez::guiX(vp->HiddenWidth.getValue()));
-            centerLine->setColor(Qt::green);
+            centerLine->setColor(centerColor);
             centerLine->setZValue(ZVALUE::SECTIONLINE);
             centerLine->draw();
         }
         if (vert) {
             centerLine = new QGICenterLine();
-            addToGroup(centerLine);
+            addToGroupWithoutUpdate(centerLine);
             centerLine->setPos(0.0, 0.0);
             double height = Rez::guiX(viewPart->getBoxY());
             sectionSpan = height + sectionFudge;
@@ -923,7 +965,7 @@ void QGIViewPart::drawCenterLines(bool b)
             centerLine->setLinePen(m_dashedLineGenerator->getLinePen((size_t)Preferences::CenterLineStyle(),
                                   vp->HiddenWidth.getValue()));
             centerLine->setWidth(Rez::guiX(vp->HiddenWidth.getValue()));
-            centerLine->setColor(Qt::red);
+            centerLine->setColor(centerColor);
             centerLine->setZValue(ZVALUE::SECTIONLINE);
             centerLine->draw();
         }
@@ -972,7 +1014,7 @@ void QGIViewPart::drawHighlight(TechDraw::DrawViewDetail* viewDetail, bool b)
 
         highlight->setInteractive(false);
 
-        addToGroup(highlight);
+        addToGroupWithoutUpdate(highlight);
         highlight->setPos(0.0, 0.0);//sb setPos(center.x, center.y)?
 
         Base::Vector3d center = viewDetail->AnchorPoint.getValue() * viewPart->getScale();
@@ -1039,7 +1081,7 @@ void QGIViewPart::drawMatting()
     double scale = dvd->getScale();
     double radius = dvd->Radius.getValue() * scale;
     auto* mat = new QGIMatting();
-    addToGroup(mat);
+    addToGroupWithoutUpdate(mat);
     mat->setRadius(Rez::guiX(radius));
     mat->setPos(0.0, 0.0);
     mat->draw();
@@ -1064,7 +1106,7 @@ void QGIViewPart::drawBreakLines()
     auto breaks = dbv->Breaks.getValues();
     for (auto& breakObj : breaks) {
         auto* breakLine = new QGIBreakLine();
-        addToGroup(breakLine);
+        addToGroupWithoutUpdate(breakLine);
 
         Base::Vector3d direction = dbv->guiDirectionFromObj(*breakObj);
         breakLine->setDirection(direction);
@@ -1160,7 +1202,7 @@ QGIViewPart::faceIsGeomHatched(int i, std::vector<TechDraw::DrawGeomHatch*> geom
 void QGIViewPart::dumpPath(const char* text, QPainterPath path)
 {
     QPainterPath::Element elem{};
-    Base::Console().message(">>>%s has %d elements\n", text, path.elementCount());
+    Base::Console().message(">>>{} has {} elements\n", text, path.elementCount());
     const char* typeName;
     for (int iElem = 0; iElem < path.elementCount(); iElem++) {
         elem = path.elementAt(iElem);
@@ -1176,7 +1218,7 @@ void QGIViewPart::dumpPath(const char* text, QPainterPath path)
         else {
             typeName = "CurveData";
         }
-        Base::Console().message(">>>>> element %d: type:%d/%s pos(%.3f, %.3f) M:%d L:%d C:%d\n",
+        Base::Console().message(">>>>> element {}: type:{}/{} pos({:.3f}, {:.3f}) M:{} L:{} C:{}\n",
                                 iElem, static_cast<int>(elem.type), typeName, elem.x, elem.y, static_cast<int>(elem.isMoveTo()),
                                 static_cast<int>(elem.isLineTo()), static_cast<int>(elem.isCurveTo()));
     }
@@ -1184,6 +1226,8 @@ void QGIViewPart::dumpPath(const char* text, QPainterPath path)
 
 QRectF QGIViewPart::boundingRect() const
 {
+    //    return childrenBoundingRect();
+    //    return customChildrenBoundingRect();
     return QGIView::boundingRect();
 }
 
@@ -1275,6 +1319,40 @@ QGraphicsItem *QGIViewPart::getQGISubItemByName(const std::string &subName) cons
     return nullptr;
 }
 
+void QGIViewPart::addToGroupWithoutUpdate(QGraphicsItem* item)
+{
+    // Implementation taken from QGraphicsItemGroup::addToGroup,
+    // But delaying the costly bounding box calculation and update until all items are added
+
+    bool ok{false};
+    QTransform itemTransform = item->itemTransform(this, &ok);
+    if (!ok) {
+        qWarning("QGIViewPart::addToGroup: could not find a valid transformation from item to group coordinates");
+        return;
+    }
+    QTransform newItemTransform(itemTransform);
+    item->setPos(mapFromItem(item, 0, 0));
+    item->setParentItem(this);
+    if (!item->pos().isNull()) {
+        newItemTransform *= QTransform::fromTranslate(-item->x(), -item->y());
+    }
+
+    // removing additional transformations properties applied with itemTransform()
+    QPointF origin = item->transformOriginPoint();
+    QMatrix4x4 m;
+    QList<QGraphicsTransform*> transformList = item->transformations();
+    for (int i = 0; i < transformList.size(); ++i)
+    {
+        transformList.at(i)->applyTo(&m);
+    }
+    newItemTransform *= m.toTransform().inverted();
+    newItemTransform.translate(origin.x(), origin.y());
+    newItemTransform.rotate(-item->rotation());
+    newItemTransform.scale(1/item->scale(), 1/item->scale());
+    newItemTransform.translate(-origin.x(), -origin.y());
+    item->setTransform(newItemTransform);
+}
+
 bool QGIViewPart::getGroupSelection() {
     return DrawGuiUtil::isSelectedInTree(this);
 }
@@ -1306,10 +1384,14 @@ void QGIViewPart::setGroupSelection(bool isSelected, const std::vector<std::stri
 double QGIViewPart::getLineWidth() {
     auto vp{static_cast<ViewProviderViewPart*>(getViewProvider(getViewObject()))};
 
-    return vp->LineWidth.getValue() * lineScaleFactor; // Thick
+    return Rez::guiX(vp->LineWidth.getValue());
 }
 
 double QGIViewPart::getVertexSize() {
+    if (PreferencesGui::screenMode()) {
+        return PreferencesGui::screenVertexSize();
+    }
+
     return getLineWidth() * Preferences::vertexScale();
 }
 
@@ -1354,7 +1436,7 @@ void QGIViewPart::hoverLeaveEvent(QGraphicsSceneHoverEvent *event)
 
     for (auto& child : childItems()) {
         if (child->type() == UserType::QGIVertex) {
-            if (child->isSelected()){
+            if (child->isSelected()) {
                 continue;
             }
             child->setVisible(verticesAlwaysVisible() && showDecorations);
@@ -1362,7 +1444,9 @@ void QGIViewPart::hoverLeaveEvent(QGraphicsSceneHoverEvent *event)
         }
 
         if (child->type() == UserType::QGICMark) {
-            if (child->isSelected()) continue;
+            if (child->isSelected()) {
+                continue;
+            }
             if (!showCenterMarks()) {
                 child->hide();
             }
@@ -1371,19 +1455,6 @@ void QGIViewPart::hoverLeaveEvent(QGraphicsSceneHoverEvent *event)
     update();
 }
 
-bool QGIViewPart::isExporting() const
-{
-    // dvp already validated
-    auto viewPart {freecad_cast<TechDraw::DrawViewPart*>(getViewObject())};
-    auto vpPage = getViewProviderPage(viewPart);
-
-    QGSPage* scenePage = vpPage->getQGSPage();
-    if (!scenePage) {
-        return false;
-    }
-
-    return scenePage->getExportingAny();
-}
 
 // Usinix: vertex dots only while the mouse is over the view (to pick points for dimensions), unless the
 // preference Mod/TechDraw/General/VerticesAlwaysVisible is on (upstream behaviour: shown with the frames)
@@ -1401,8 +1472,7 @@ bool QGIViewPart::showVertices() const
     return !dvp->CoarseView.getValue();
 }
 
-
-// returns true if arc center marks should be shown
+//! simplified logic for centermark display
 bool QGIViewPart::showCenterMarks() const
 {
     if (isExporting()) {
@@ -1416,6 +1486,7 @@ bool QGIViewPart::showCenterMarksExporting() const
 {
     auto dvp{static_cast<TechDraw::DrawViewPart*>(getViewObject())};
     auto vp{static_cast<ViewProviderViewPart*>(getViewProvider(dvp))};
+
     return vp->ArcCenterMarks.getValue() || Preferences::printCenterMarks();
 }
 
@@ -1458,4 +1529,5 @@ void QGIViewPart::setMovableFlagProjGroupItem()
     // not locked, not autoDistribute
     setFlag(QGraphicsItem::ItemIsMovable, true);
 }
+
 

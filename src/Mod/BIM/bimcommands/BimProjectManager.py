@@ -1,26 +1,23 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
+# SPDX-FileCopyrightText: 2017 Yorik van Havre
+# SPDX-FileNotice: Part of the FreeCAD project.
 
-# ***************************************************************************
-# *                                                                         *
-# *   Copyright (c) 2017 Yorik van Havre <yorik@uncreated.net>              *
-# *                                                                         *
-# *   This file is part of FreeCAD.                                         *
-# *                                                                         *
-# *   FreeCAD is free software: you can redistribute it and/or modify it    *
-# *   under the terms of the GNU Lesser General Public License as           *
-# *   published by the Free Software Foundation, either version 2.1 of the  *
-# *   License, or (at your option) any later version.                       *
-# *                                                                         *
-# *   FreeCAD is distributed in the hope that it will be useful, but        *
-# *   WITHOUT ANY WARRANTY; without even the implied warranty of            *
-# *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU      *
-# *   Lesser General Public License for more details.                       *
-# *                                                                         *
-# *   You should have received a copy of the GNU Lesser General Public      *
-# *   License along with FreeCAD. If not, see                               *
-# *   <https://www.gnu.org/licenses/>.                                      *
-# *                                                                         *
-# ***************************************************************************
+################################################################################
+#                                                                              #
+#   FreeCAD is free software: you can redistribute it and/or modify            #
+#   it under the terms of the GNU Lesser General Public License as             #
+#   published by the Free Software Foundation, either version 2.1              #
+#   of the License, or (at your option) any later version.                     #
+#                                                                              #
+#   FreeCAD is distributed in the hope that it will be useful,                 #
+#   but WITHOUT ANY WARRANTY; without even the implied warranty                #
+#   of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.                    #
+#   See the GNU Lesser General Public License for more details.                #
+#                                                                              #
+#   You should have received a copy of the GNU Lesser General Public           #
+#   License along with FreeCAD. If not, see https://www.gnu.org/licenses       #
+#                                                                              #
+################################################################################
 
 """This module contains FreeCAD commands for the BIM workbench"""
 
@@ -130,7 +127,7 @@ class BIM_ProjectManager:
                 elif hasattr(self.site, "RefElevation"):
                     self.form.siteElevation.setText(self.site.RefElevation.UserString)
                 if hasattr(self.site, "Declination"):
-                    self.form.siteElevation.setText(str(self.site.Declination))
+                    self.form.siteDeclination.setValue(self.site.Declination)
             buildings = []
             if self.site and self.project:
                 from nativeifc import ifc_tools
@@ -216,7 +213,6 @@ class BIM_ProjectManager:
                 self.project = ifc_tools.convert_document(doc, silent=True)
 
         # Human
-        human = None
         if self.form.addHumanFigure.isChecked():
             from draftguitools import gui_trackers
 
@@ -247,10 +243,8 @@ class BIM_ProjectManager:
                 self.site.Latitude = self.form.siteLatitude.value()
             elif hasattr(self.site, "RefLatitude"):
                 self.site.RefLatitude = self.form.siteLatitude.value()
-            if hasattr(self.site, "NorthDeviation"):
-                self.site.NorthDeviation = self.form.siteDeviation.value()
-            elif hasattr(self.site, "Declination"):
-                self.site.Declination = self.form.siteDeviation.value()
+            if hasattr(self.site, "Declination"):
+                self.site.Declination = self.form.siteDeclination.value()
             elev = FreeCAD.Units.Quantity(self.form.siteElevation.text()).Value
             if hasattr(self.site, "Elevation"):
                 self.site.Elevation = elev
@@ -307,26 +301,13 @@ class BIM_ProjectManager:
                             self.building.addObject(grp)
 
             # Human figure
-            if self.form.addHumanFigure.isChecked():
-                if not human:
-                    # TODO embed this
-                    humanpath = os.path.join(
-                        os.path.dirname(__file__), "geometry", "human figure.brep"
-                    )
-                    if os.path.exists(humanpath):
-                        humanshape = Part.Shape()
-                        humanshape.importBrep(humanpath)
-                        human = FreeCAD.ActiveDocument.addObject("Part::Feature", "Human")
-                        human.Shape = humanshape
-                        human.Placement.move(FreeCAD.Vector(500, 500, 0))
-                    if human:
-                        grp.addObject(human)
-                    # TODO: nativeifc
+            if human:
+                grp.addObject(human)
 
             # Outline
             if buildingWidth and buildingLength:
                 if not outline:
-                    outline = Draft.makeRectangle(buildingLength, buildingWidth, face=False)
+                    outline = Draft.make_rectangle(buildingLength, buildingWidth, face=False)
                     outline.Label = translate("BIM", "Building Outline")
                     outline.ViewObject.DrawStyle = "Dashed"
                     grp.addObject(outline)
@@ -384,6 +365,17 @@ class BIM_ProjectManager:
                     grp.addObject(axisV)
                 if axisH:
                     grp.addObject(axisH)
+            if self.form.countLevels.value() and not levelHeight:
+                from PySide import QtGui
+
+                msg = QtGui.QMessageBox(self.form)
+                msg.setIcon(QtGui.QMessageBox.Warning)
+                msg.setWindowTitle(translate("BIM", "Zero Level Height"))
+                msg.setText(translate("BIM", "Level height is zero. No levels will be created."))
+                msg.setInformativeText(
+                    translate("BIM", "Set the level height to a non-zero value.")
+                )
+                msg.exec()
             if self.form.countLevels.value() and levelHeight:
                 h = 0
                 alabels = []
@@ -417,7 +409,7 @@ class BIM_ProjectManager:
         if outline:
             FreeCADGui.Selection.clearSelection()
             FreeCADGui.Selection.addSelection(outline)
-            FreeCADGui.SendMsgToActiveView("ViewSelection")
+            FreeCADGui.ActiveDocument.ActiveView.sendMessage("ViewSelection")
             FreeCADGui.Selection.clearSelection()
         # aggregate layout group
         if self.building and grp:
@@ -468,36 +460,42 @@ class BIM_ProjectManager:
             for i in range(self.form.groupsList.count()):
                 groups.append(self.form.groupsList.item(i).text())
 
-            s = "# FreeCAD BIM Project setup preset " + name + "\n"
-            s += "groupNewDocument=" + str(int(self.form.groupNewProject.isChecked())) + "\n"
-            s += "projectName=" + self.form.projectName.text() + "\n"
-            s += "groupSite=" + str(int(self.form.groupSite.isChecked())) + "\n"
+            form = self.form
 
-            s += "siteName=" + self.form.siteName.text() + "\n"
-            s += "siteAddress=" + self.form.siteAddress.text() + "\n"
-            s += "siteLongitude=" + str(self.form.siteLongitude.value()) + "\n"
-            s += "siteLatitude=" + str(self.form.siteLatitude.value()) + "\n"
-            s += "siteDeviation=" + str(self.form.siteDeviation.value()) + "\n"
-            s += "siteElevation=" + self.form.siteElevation.text() + "\n"
+            presets: dict[str, object] = {
+                "groupNewDocument": int(form.groupNewProject.isChecked()),
+                "projectName": form.projectName.text(),
+                "groupSite": int(form.groupSite.isChecked()),
+                "siteName": form.siteName.text(),
+                "siteAddress": form.siteAddress.text(),
+                "siteLongitude": form.siteLongitude.value(),
+                "siteLatitude": form.siteLatitude.value(),
+                "siteDeclination": form.siteDeclination.value(),
+                "siteElevation": form.siteElevation.text(),
+                "groupBuilding": int(form.groupBuilding.isChecked()),
+                "buildingName": form.buildingName.text(),
+                "buildingUse": form.buildingUse.currentIndex(),
+                "buildingLength": form.buildingLength.text(),
+                "buildingWidth": form.buildingWidth.text(),
+                "countVAxes": form.countVAxes.value(),
+                "distVAxes": form.distVAxes.text(),
+                "countHAxes": form.countHAxes.value(),
+                "distHAxes": form.distHAxes.text(),
+                "countLevels": form.countLevels.value(),
+                "levelHeight": form.levelHeight.text(),
+                "lineWidth": form.lineWidth.value(),
+                "lineColor": form.lineColor.property("color").getRgbF()[:3],
+                "groups": ";;".join(groups),
+                "addHumanFigure": int(form.addHumanFigure.isChecked()),
+            }
 
-            s += "groupBuilding=" + str(int(self.form.groupBuilding.isChecked())) + "\n"
-            s += "buildingName=" + self.form.buildingName.text() + "\n"
-            s += "buildingUse=" + str(self.form.buildingUse.currentIndex()) + "\n"
-            s += "buildingLength=" + self.form.buildingLength.text() + "\n"
-            s += "buildingWidth=" + self.form.buildingWidth.text() + "\n"
-            s += "countVAxes=" + str(self.form.countVAxes.value()) + "\n"
-            s += "distVAxes=" + self.form.distVAxes.text() + "\n"
-            s += "countHAxes=" + str(self.form.countHAxes.value()) + "\n"
-            s += "distHAxes=" + self.form.distHAxes.text() + "\n"
-            s += "countLevels=" + str(self.form.countLevels.value()) + "\n"
-            s += "levelHeight=" + self.form.levelHeight.text() + "\n"
-            s += "lineWidth=" + str(self.form.lineWidth.value()) + "\n"
-            s += "lineColor=" + str(self.form.lineColor.property("color").getRgbF()[:3]) + "\n"
-            s += "groups=" + ";;".join(groups) + "\n"
-            s += "addHumanFigure=" + str(int(self.form.addHumanFigure.isChecked())) + "\n"
+            preset = f"# FreeCAD BIM Project setup preset { name }\n"
+
+            for key, value in presets.items():
+                preset += f"{ key }={ value }\n"
 
             f = open(os.path.join(presetdir, name + ".txt"), "w")
-            f.write(s)
+            f.write(preset)
             f.close()
             self.fillPresets()
 
@@ -539,8 +537,8 @@ class BIM_ProjectManager:
                             self.form.siteLongitude.setValue(float(s[1]))
                         elif s[0] == "siteLatitude":
                             self.form.siteLatitude.setValue(float(s[1]))
-                        elif s[0] == "siteDeviation":
-                            self.form.siteDeviation.setValue(float(s[1]))
+                        elif s[0] in ("siteDeclination", "siteDeviation"):
+                            self.form.siteDeclination.setValue(float(s[1]))
                         elif s[0] == "siteElevation":
                             self.form.siteElevation.setText(s[1])
                         elif s[0] == "groupBuilding":
@@ -657,7 +655,7 @@ class BIM_ProjectManager:
 
         filename = QtGui.QFileDialog.getSaveFileName(
             QtGui.QApplication.activeWindow(),
-            translate("BIM", "Save template file"),
+            translate("BIM", "Save Template File"),
             None,
             "FreeCAD file (*.FCStd)",
         )
@@ -678,7 +676,7 @@ class BIM_ProjectManager:
 
         filename = QtGui.QFileDialog.getOpenFileName(
             QtGui.QApplication.activeWindow(),
-            translate("BIM", "Open template file"),
+            translate("BIM", "Open Template File"),
             None,
             "FreeCAD file (*.FCStd)",
         )

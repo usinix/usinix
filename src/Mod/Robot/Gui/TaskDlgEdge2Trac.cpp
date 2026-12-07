@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2009 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -81,7 +83,7 @@ void TaskDlgEdge2Trac::clicked(int button)
         }
     }
     catch (const Base::Exception& e) {
-        Base::Console().warning("TaskDlgEdge2Trac::clicked(): %s\n", e.what());
+        Base::Console().warning("TaskDlgEdge2Trac::clicked(): {}\n", e.what());
     }
 }
 
@@ -102,7 +104,7 @@ bool TaskDlgEdge2Trac::accept()
         }
     }
     catch (const Base::Exception& e) {
-        Base::Console().warning("TaskDlgEdge2Trac::accept(): %s\n", e.what());
+        Base::Console().warning("TaskDlgEdge2Trac::accept(): {}\n", e.what());
     }
 
     return false;

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2011 Juergen Riegel <FreeCAD@juergen-riegel.net>        *
  *                                                                         *
@@ -58,7 +60,7 @@ QIcon ViewProviderHelix::getIcon() const
 {
     QString str = QStringLiteral("PartDesign_");
     auto* prim = getObject<PartDesign::Helix>();
-    if (prim->getAddSubType() == PartDesign::FeatureAddSub::Additive) {
+    if (prim->getAddSubType() == PartDesign::FeatureAddSub::Type::Additive) {
         str += QStringLiteral("Additive");
     }
     else {

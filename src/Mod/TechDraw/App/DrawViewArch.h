@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2016 York van Havre <yorik@uncreated.net>               *
  *                                                                         *
@@ -20,8 +22,7 @@
  *                                                                         *
  ***************************************************************************/
 
-#ifndef DrawViewArch_h_
-#define DrawViewArch_h_
+#pragma once
 
 #include <App/DocumentObject.h>
 #include <App/PropertyLinks.h>
@@ -83,6 +84,3 @@ private:
 };
 
 } //namespace TechDraw
-
-
-#endif

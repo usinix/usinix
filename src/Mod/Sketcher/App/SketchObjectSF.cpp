@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2008 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -52,7 +54,7 @@ short SketchObjectSF::mustExecute() const
 App::DocumentObjectExecReturn* SketchObjectSF::execute()
 {
     Base::Console().warning(
-        "%s: This feature is deprecated and won't be longer supported in future FreeCAD versions\n",
+        "{}: This feature is deprecated and won't be longer supported in future FreeCAD versions\n",
         this->getNameInDocument()
     );
     // do nothing

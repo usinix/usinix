@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2013 Jan Rheinländer                                    *
  *                                   <jrheinlaender@users.sourceforge.net> *
@@ -199,8 +201,10 @@ void ViewProviderFemConstraint::handleChangedPropertyName(
         color.Restore(reader);
         ShapeAppearance.setDiffuseColor(color.getValue());
     }
-    else if (strcmp(propName, "ShapeMaterial") == 0
-             && Base::Type::fromName(typeName) == App::PropertyMaterial::getClassTypeId()) {
+    else if (
+        strcmp(propName, "ShapeMaterial") == 0
+        && Base::Type::fromName(typeName) == App::PropertyMaterial::getClassTypeId()
+    ) {
         // nothing
     }
     else {

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2013 Jan Rheinländer                                    *
  *                                   <jrheinlaender@users.sourceforge.net> *
@@ -93,6 +95,9 @@ bool TaskDlgDatumParameters::reject()
 
 bool TaskDlgDatumParameters::accept()
 {
+    if (!ViewProvider) {
+        return reject();
+    }
 
     Part::Datum* pcDatum = ViewProvider->getObject<Part::Datum>();
     auto pcActiveBody = PartDesignGui::getBodyFor(pcDatum, false);

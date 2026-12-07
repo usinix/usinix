@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 from Base.Metadata import export, constmethod
 from TopoShape import TopoShape
 from typing import Final, Dict
@@ -68,12 +70,11 @@ class TopoShapeShell(TopoShape):
     eigen vectors of the matrix of inertia of the system.
     """
 
-    def add(self, face: object) -> None:
+    def add(self, face: object, /) -> None:
         """
         Add a face to the shell.
         add(face)
         """
-        ...
 
     @constmethod
     def getFreeEdges(self) -> object:
@@ -81,7 +82,6 @@ class TopoShapeShell(TopoShape):
         Get free edges as compound.
         getFreeEdges() -> compound
         """
-        ...
 
     @constmethod
     def getBadEdges(self) -> object:
@@ -89,12 +89,10 @@ class TopoShapeShell(TopoShape):
         Get bad edges as compound.
         getBadEdges() -> compound
         """
-        ...
 
     @constmethod
-    def makeHalfSpace(self, point: object) -> object:
+    def makeHalfSpace(self, point: object, /) -> object:
         """
         Make a half-space solid by this shell and a reference point.
         makeHalfSpace(point) -> Solid
         """
-        ...

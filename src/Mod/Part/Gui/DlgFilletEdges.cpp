@@ -48,6 +48,7 @@
 #include <App/Application.h>
 #include <App/Document.h>
 #include <App/DocumentObject.h>
+#include <App/ElementNamingUtils.h>
 #include <Base/UnitsApi.h>
 #include <Base/Tools.h>
 #include <Gui/Application.h>
@@ -220,7 +221,7 @@ public:
     std::vector<int> edge_ids;
     TopTools_IndexedMapOfShape all_edges;
     TopTools_IndexedMapOfShape all_faces;
-    using Connection = boost::signals2::connection;
+    using Connection = fastsignals::connection;
     Connection connectApplicationDeletedObject;
     Connection connectApplicationDeletedDocument;
 
@@ -263,8 +264,7 @@ DlgFilletEdges::DlgFilletEdges(
     ui->filletEndRadius->setUnit(Base::Unit::Length);
 
     d->object = nullptr;
-    d->selection = new EdgeFaceSelection(d->object);
-    Gui::Selection().addSelectionGate(d->selection);
+    setSelectionGate();
 
     d->fillet = fillet;
     // NOLINTBEGIN
@@ -289,7 +289,7 @@ DlgFilletEdges::DlgFilletEdges(
     if (d->filletType == DlgFilletEdges::CHAMFER) {
         ui->parameterName->setTitle(tr("Chamfer parameters"));
         ui->labelfillet->setText(tr("Chamfer type"));
-        ui->labelRadius->setText(tr("Length:"));
+        ui->labelRadius->setText(tr("Length"));
         ui->filletType->setItemText(0, tr("Equal distance"));
         ui->filletType->setItemText(1, tr("Two distances"));
 
@@ -365,7 +365,7 @@ void DlgFilletEdges::onSelectionChanged(const Gui::SelectionChanges& msg)
         std::string docname = doc->getName();
         std::string objname = d->object->getNameInDocument();
         if (docname == msg.pDocName && objname == msg.pObjectName) {
-            QString subelement = QString::fromLatin1(msg.pSubName);
+            QString subelement = QString::fromUtf8(msg.pSubName);
             if (subelement.startsWith(QLatin1String("Edge"))) {
                 onSelectEdge(subelement, msg.Type);
             }
@@ -500,7 +500,7 @@ void DlgFilletEdges::onSelectEdgesOfFace(const QString& subelement, int type)
                     Gui::Selection().addSelection(
                         d->object->getDocument()->getName(),
                         d->object->getNameInDocument(),
-                        (const char*)name.toLatin1()
+                        (const char*)name.toUtf8()
                     );
                 }
             }
@@ -528,7 +528,7 @@ void DlgFilletEdges::onDeleteObject(const App::DocumentObject& obj)
         onShapeObjectActivated(0);
     }
     else {
-        QString shape = QString::fromLatin1(obj.getNameInDocument());
+        QString shape = QString::fromUtf8(obj.getNameInDocument());
         // start from the second item
         for (int i = 1; i < ui->shapeObject->count(); i++) {
             if (ui->shapeObject->itemData(i).toString() == shape) {
@@ -573,7 +573,7 @@ void DlgFilletEdges::toggleCheckState(const QModelIndex& index)
         Gui::Selection().addSelection(
             doc->getName(),
             d->object->getNameInDocument(),
-            (const char*)name.toLatin1()
+            (const char*)name.toUtf8()
         );
     }
     else {
@@ -581,7 +581,7 @@ void DlgFilletEdges::toggleCheckState(const QModelIndex& index)
         Gui::Selection().rmvSelection(
             doc->getName(),
             d->object->getNameInDocument(),
-            (const char*)name.toLatin1()
+            (const char*)name.toUtf8()
         );
     }
 
@@ -603,7 +603,7 @@ void DlgFilletEdges::findShapes()
     for (std::vector<App::DocumentObject*>::iterator it = objs.begin(); it != objs.end();
          ++it, ++index) {
         ui->shapeObject->addItem(QString::fromUtf8((*it)->Label.getValue()));
-        ui->shapeObject->setItemData(index, QString::fromLatin1((*it)->getNameInDocument()));
+        ui->shapeObject->setItemData(index, QString::fromUtf8((*it)->getNameInDocument()));
         if (current_index == 0) {
             if (Gui::Selection().isSelected(*it)) {
                 current_index = index;
@@ -674,8 +674,7 @@ void DlgFilletEdges::setupFillet(const std::vector<App::DocumentObject*>& objs)
         for (size_t i = 0; i < e.size(); ++i) {
             auto& sub = subs[i];
             if (sub.newName.empty()) {
-                int idx = 0;
-                sscanf(sub.oldName.c_str(), "Edge%d", &idx);
+                int idx = Data::indexOfElement(sub.oldName, "Edge");
                 if (idx == 0) {
                     FC_WARN("missing element reference: " << sub.oldName);
                 }
@@ -1052,13 +1051,13 @@ bool DlgFilletEdges::accept()
     std::string fillet = getFilletType();
     int index = ui->shapeObject->currentIndex();
     shape = ui->shapeObject->itemData(index).toString();
-    type = QStringLiteral("Part::%1").arg(QString::fromLatin1(fillet.c_str()));
+    type = QStringLiteral("Part::%1").arg(QString::fromUtf8(fillet.c_str()));
 
     if (d->fillet) {
-        name = QString::fromLatin1(d->fillet->getNameInDocument());
+        name = QString::fromUtf8(d->fillet->getNameInDocument());
     }
     else {
-        name = QString::fromLatin1(activeDoc->getUniqueObjectName(fillet.c_str()).c_str());
+        name = QString::fromStdString(activeDoc->getUniqueObjectName(fillet.c_str()));
     }
 
     activeDoc->openTransaction(fillet.c_str());
@@ -1109,7 +1108,7 @@ bool DlgFilletEdges::accept()
                 "FreeCADGui.ActiveDocument.%2.Visibility = False\n"
     )
                 .arg(name, shape);
-    Gui::Command::runCommand(Gui::Command::App, code.toLatin1());
+    Gui::Command::runCommand(Gui::Command::App, code.toUtf8());
     activeDoc->commitTransaction();
     activeDoc->recompute();
     if (d->fillet) {
@@ -1120,11 +1119,16 @@ bool DlgFilletEdges::accept()
         }
     }
 
-    QByteArray to = name.toLatin1();
-    QByteArray from = shape.toLatin1();
+    QByteArray to = name.toUtf8();
+    QByteArray from = shape.toUtf8();
     Gui::Command::copyVisual(to, "LineColor", from);
     Gui::Command::copyVisual(to, "PointColor", from);
     return true;
+}
+void DlgFilletEdges::setSelectionGate()
+{
+    d->selection = new EdgeFaceSelection(d->object);
+    Gui::Selection().addSelectionGate(d->selection);
 }
 
 // ---------------------------------------

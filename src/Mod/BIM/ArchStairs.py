@@ -397,7 +397,11 @@ class _Stairs(ArchComponent.Component):
                 QT_TRANSLATE_NOOP("App::Property", "The type of landings of these stairs"),
                 locked=True,
             )
-            obj.Landings = ["None", "At center", "At each corner"]
+        landingsEnum = ["None", "At center"]
+        if not obj.getEnumerationsOfProperty("Landings") == landingsEnum:
+            obj.Landings = landingsEnum
+            # For an object with the old enumeration: ["None", "At center", "At each corner"],
+            # "At each corner" is automatically replaced by "None". Other values are kept.
 
         # Not implemented yet, remarked out at the moment
         # if not "Winders" in pl:
@@ -906,12 +910,12 @@ class _Stairs(ArchComponent.Component):
                 railWireR, NU = _Stairs.returnOutlineWireFace(
                     obj.OutlineRightAll, self.OutlineRailArcRightAll, mode="notFaceAlso"
                 )
-            elif obj.OutlineLeft:
+            elif obj.OutlineRight:
                 railWireR, NU = _Stairs.returnOutlineWireFace(
-                    obj.OutlineLeft, self.OutlineRailArcRight, mode="notFaceAlso"
+                    obj.OutlineRight, self.OutlineRailArcRight, mode="notFaceAlso"
                 )
             else:
-                print(" No obj.OutlineRightAll or obj.OutlineLeft")
+                print(" No obj.OutlineRightAll or obj.OutlineRight")
 
             if railWireR:
                 if (
@@ -926,7 +930,7 @@ class _Stairs(ArchComponent.Component):
                 # update the Base object shape
                 railingRightObject.Base.Shape = railWireR
             else:
-                print(" No railWireL created ")
+                print(" No railWireR created ")
 
         # compute step data
         if obj.NumberOfSteps > 1:
@@ -2158,7 +2162,7 @@ class _Stairs(ArchComponent.Component):
             if wantLanding:  # but not numOfSteps > 3, so no hasLanding
                 print("Fewer than 4 steps, unable to create landing")
 
-        # TODO height shoulld follow edge's z info if any?
+        # TODO height should follow edge's z info if any?
         #      Order of precedence in makeStraightStairs() - vHeight, hgt, edge height if present
         # setup height
         if height is None:  # if not height:
@@ -2451,6 +2455,27 @@ class _ViewProviderStairs(ArchComponent.ViewProviderComponent):
         import Arch_rc
 
         return ":/icons/Arch_Stairs_Tree.svg"
+
+    def onChanged(self, vobj, prop):
+        ArchComponent.ViewProviderComponent.onChanged(self, vobj, prop)
+
+        if prop != "Visibility":
+            return
+
+        obj = getattr(vobj, "Object", None)
+        if not obj:
+            return
+
+        self._setRailingsVisibility(obj, vobj.Visibility)
+
+    def _setRailingsVisibility(self, obj, visible):
+        for railing_name in ("RailingLeft", "RailingRight"):
+            railing = getattr(obj, railing_name, None)
+            if railing and hasattr(railing, "ViewObject"):
+                railing.ViewObject.Visibility = visible
+        for child in getattr(obj, "Additions", []):
+            if Draft.getType(child) == "Stairs":
+                self._setRailingsVisibility(child, visible)
 
     def claimChildren(self):
         "Define which objects will appear as children in the tree view"

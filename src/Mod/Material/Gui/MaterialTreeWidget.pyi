@@ -1,6 +1,11 @@
-from Metadata import export, constmethod, forward_declarations, class_declarations, sequence_protocol
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+from Metadata import (
+    export,
+)
 from Base.BaseClass import BaseClass
-from typing import Final, overload
+from Material.App.MaterialFilter import MaterialFilter
+
 
 @export(
     Twin="MaterialTreeWidget",
@@ -36,14 +41,12 @@ class MaterialTreeWidget(BaseClass):
     IncludeLegacy: bool = ...
     """Include legacy materials in the material list."""
 
-    def setFilter(self) -> None:
+    def setFilter(self, filter: MaterialFilter | list[MaterialFilter], /) -> None:
         """
         Set the material filter or list of filters.
         """
-        ...
 
-    def selectFilter(self) -> None:
+    def selectFilter(self, name: str, /) -> None:
         """
-        Set the current material filter.
+        Set the current material filter. Currently has no effect.
         """
-        ...

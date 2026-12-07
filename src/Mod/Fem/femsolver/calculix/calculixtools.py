@@ -31,6 +31,7 @@ import os
 import shutil
 
 from vtkmodules.util import numpy_support as vtk_np
+from vtkmodules.vtkIOXML import vtkXMLMultiBlockDataReader
 from vtkmodules.vtkCommonDataModel import vtkMultiBlockDataSet
 import numpy as np
 
@@ -39,9 +40,11 @@ import Fem
 
 from . import writer
 from .. import settings
+from .calculixutils import define_masks
 
 from femmesh import meshsetsgetter
 from femtools import membertools
+from femtools.checksanalysis import check_member_for_solver_calculix
 from femtools.objecttools import ObjectTools
 
 
@@ -54,24 +57,36 @@ class CalculiXTools(ObjectTools):
         self.model_file = ""
 
     def prepare(self):
-        from femtools.checksanalysis import check_member_for_solver_calculix
 
         self._clear_results()
 
+        mesh_obj = membertools.get_mesh_to_solve(self.analysis)
         message = check_member_for_solver_calculix(
             self.analysis,
             self.obj,
-            membertools.get_mesh_to_solve(self.analysis)[0],
+            mesh_obj,
             membertools.AnalysisMember(self.analysis),
         )
 
-        mesh_obj = membertools.get_mesh_to_solve(self.analysis)[0]
         meshdatagetter = meshsetsgetter.MeshSetsGetter(
             self.analysis,
             self.obj,
             mesh_obj,
             membertools.AnalysisMember(self.analysis),
         )
+        # set masks
+        masks = define_masks(self.obj)
+        meshdatagetter.mask_tria3 = masks["tria3"]
+        meshdatagetter.mask_tria6 = masks["tria6"]
+        meshdatagetter.mask_quad4 = masks["quad4"]
+        meshdatagetter.mask_quad8 = masks["quad8"]
+        meshdatagetter.mask_tetra4 = masks["tetra4"]
+        meshdatagetter.mask_tetra10 = masks["tetra10"]
+        meshdatagetter.mask_hexa8 = masks["hexa8"]
+        meshdatagetter.mask_hexa20 = masks["hexa20"]
+        meshdatagetter.mask_penta6 = masks["penta6"]
+        meshdatagetter.mask_penta15 = masks["penta15"]
+
         meshdatagetter.get_mesh_sets()
 
         # write solver input
@@ -175,10 +190,12 @@ class CalculiXTools(ObjectTools):
         for f in files:
             if f.endswith(".vtm"):
                 vtm_file = os.path.join(self.obj.WorkingDirectory, f)
-                pipeline.read(vtm_file)
-                multi_block = pipeline.Data
+                reader = vtkXMLMultiBlockDataReader()
+                reader.SetFileName(vtm_file)
+                reader.Update()
+                multi_block = reader.GetOutput()
                 multi_block = self._generate_derived_result(multi_block)
-                if getattr(self.obj, "DisplaceMesh", False):
+                if self.obj.DisplaceMesh:
                     multi_block = self._generate_disp_mesh(multi_block)
                 pipeline.Data = multi_block
                 break
@@ -338,8 +355,6 @@ class CalculiXTools(ObjectTools):
             return mb
 
     def _set_time_info(self, pipeline):
-        if not hasattr(pipeline, "setTimeInfo"):
-            return
         match self.obj.AnalysisType:
             case "frequency":
                 pipeline.setTimeInfo("Frequency", FreeCAD.Units.Frequency)

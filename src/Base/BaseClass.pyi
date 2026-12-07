@@ -19,15 +19,13 @@ class BaseClass(PyObjectBase):
     """Module in which this class is defined"""
 
     @constmethod
-    def isDerivedFrom(self, typeName: str) -> bool:
+    def isDerivedFrom(self, typeName: str, /) -> bool:
         """
         Returns true if given type is a father
         """
-        ...
 
     @constmethod
     def getAllDerivedFrom(self) -> List[object]:
         """
         Returns all descendants
         """
-        ...

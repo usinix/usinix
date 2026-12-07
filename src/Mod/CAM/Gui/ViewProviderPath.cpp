@@ -26,6 +26,7 @@
 #include <boost/algorithm/string/replace.hpp>
 
 #include <Inventor/SbVec3f.h>
+#include <Inventor/SbXfBox3d.h>
 #include <Inventor/details/SoLineDetail.h>
 #include <Inventor/nodes/SoBaseColor.h>
 #include <Inventor/nodes/SoCoordinate3.h>
@@ -41,6 +42,7 @@
 #include <App/DocumentObject.h>
 #include <Base/Parameter.h>
 #include <Base/Stream.h>
+#include <Mod/CAM/App/Command.h>
 #include <Gui/Application.h>
 #include <Gui/BitmapFactory.h>
 #include <Gui/Inventor/SoAxisCrossKit.h>
@@ -146,6 +148,7 @@ ViewProviderPath::ViewProviderPath()
     , edgeStart(-1)
     , coordStart(-1)
     , coordEnd(-1)
+    , bboxCached(false)
 {
     ParameterGrp::handle hGrp = App::GetApplication().GetParameterGroupByPath(
         "User parameter:BaseApp/Preferences/Mod/CAM"
@@ -227,7 +230,7 @@ ViewProviderPath::ViewProviderPath()
     pcArrowSwitch = new SoSwitch();
     pcArrowSwitch->ref();
 
-    auto pArrowGroup = new SoSkipBoundingGroup;
+    auto pArrowGroup = new SoSeparator;
     pcArrowTransform = new SoTransform();
     pArrowGroup->addChild(pcArrowTransform);
 
@@ -496,6 +499,28 @@ void ViewProviderPath::updateData(const App::Property* prop)
 {
     Path::Feature* pcPathObj = static_cast<Path::Feature*>(pcObject);
     if (prop == &pcPathObj->Path) {
+        // Check if we should hide the first rapid moves
+        ParameterGrp::handle hGrp = App::GetApplication().GetParameterGroupByPath(
+            "User parameter:BaseApp/Preferences/Mod/CAM"
+        );
+        bool hideFirstRapid = hGrp->GetBool("HideFirstRapid", false);
+
+        if (hideFirstRapid) {
+            // Find the first feed move and set StartIndex accordingly
+            long firstFeedIndex = findFirstFeedMoveIndex(pcPathObj->Path.getValue());
+            if (firstFeedIndex > 0) {
+                StartIndex.setValue(firstFeedIndex);
+                StartIndex.purgeTouched();
+            }
+        }
+        else {
+            // Reset StartIndex to show all commands from the beginning
+            if (StartIndex.getValue() != 0) {
+                StartIndex.setValue(0);
+                StartIndex.purgeTouched();
+            }
+        }
+
         updateVisual(true);
         return;
     }
@@ -605,15 +630,15 @@ public:
 
         gx(id, nullptr, pts, 0);
 
-        points.push_back(p[0]);
+        points.push_back(p[0]);  // Position above hole
         markers.push_back(p[0]);
         colorindex.push_back(0);
 
-        points.push_back(p[1]);
+        points.push_back(p[1]);  // Rapid to retract height
         markers.push_back(p[1]);
         colorindex.push_back(0);
 
-        points.push_back(next);
+        points.push_back(next);  // Feed to hole bottom
         markers.push_back(next);
         colorindex.push_back(1);
 
@@ -621,7 +646,7 @@ public:
             markers.push_back(*it);
         }
 
-        points.push_back(p[2]);
+        points.push_back(p[2]);  // Rapid to final retract position
         markers.push_back(p[2]);
         colorindex.push_back(0);
 
@@ -732,7 +757,8 @@ void ViewProviderPath::updateVisual(bool rebuild)
                 pcMarkerCoords->point.set1Value(i, markers[i].x, markers[i].y, markers[i].z);
             }
 
-            recomputeBoundingBox();
+            bboxCached = false;
+            updateBoundingBox();
         }
     }
 
@@ -785,45 +811,75 @@ void ViewProviderPath::updateVisual(bool rebuild)
     NormalColor.touch();
 }
 
-void ViewProviderPath::recomputeBoundingBox()
+Base::BoundBox3d ViewProviderPath::_getBoundingBox(
+    const char*,
+    const Base::Matrix4D* _mat,
+    bool transform,
+    const Gui::View3DInventorViewer*,
+    int
+) const
 {
     // update the boundbox
-    double MinX, MinY, MinZ, MaxX, MaxY, MaxZ;
-    MinX = 999999999.0;
-    MinY = 999999999.0;
-    MinZ = 999999999.0;
-    MaxX = -999999999.0;
-    MaxY = -999999999.0;
-    MaxZ = -999999999.0;
-    Path::Feature* pcPathObj = static_cast<Path::Feature*>(pcObject);
-    Base::Placement pl = *(&pcPathObj->Placement.getValue());
-    Base::Vector3d pt;
-    for (int i = 1; i < pcLineCoords->point.getNum(); i++) {
-        pt.x = pcLineCoords->point[i].getValue()[0];
-        pt.y = pcLineCoords->point[i].getValue()[1];
-        pt.z = pcLineCoords->point[i].getValue()[2];
-        pl.multVec(pt, pt);
-        if (pt.x < MinX) {
-            MinX = pt.x;
-        }
-        if (pt.y < MinY) {
-            MinY = pt.y;
-        }
-        if (pt.z < MinZ) {
-            MinZ = pt.z;
-        }
-        if (pt.x > MaxX) {
-            MaxX = pt.x;
-        }
-        if (pt.y > MaxY) {
-            MaxY = pt.y;
-        }
-        if (pt.z > MaxZ) {
-            MaxZ = pt.z;
-        }
+    Base::Matrix4D mat;
+    if (_mat) {
+        mat = *_mat;
     }
-    pcBoundingBox->minBounds.setValue(MinX, MinY, MinZ);
-    pcBoundingBox->maxBounds.setValue(MaxX, MaxY, MaxZ);
+    if (transform & Gui::ViewProvider::Transform) {
+        Path::Feature* pcPathObj = static_cast<Path::Feature*>(pcObject);
+        mat *= pcPathObj->Placement.getValue().toMatrix();
+    }
+
+    if (!bboxCached) {
+        bboxCached = true;
+        Base::BoundBox3d bbox;
+        Base::Vector3d pt;
+        for (int i = 1; i < pcLineCoords->point.getNum(); i++) {
+            pt.x = pcLineCoords->point[i].getValue()[0];
+            pt.y = pcLineCoords->point[i].getValue()[1];
+            pt.z = pcLineCoords->point[i].getValue()[2];
+            bbox.Add(pt);
+        }
+        bboxCache = bbox;
+    }
+
+    SbXfBox3d xbox;
+    xbox.setBounds(
+        bboxCache.MinX,
+        bboxCache.MinY,
+        bboxCache.MinZ,
+        bboxCache.MaxX,
+        bboxCache.MaxY,
+        bboxCache.MaxZ
+    );
+    xbox.setTransform(ViewProvider::convert(mat));
+
+    Base::BoundBox3d bbox;
+    xbox.project().getBounds(bbox.MinX, bbox.MinY, bbox.MinZ, bbox.MaxX, bbox.MaxY, bbox.MaxZ);
+    return bbox;
+}
+
+long ViewProviderPath::findFirstFeedMoveIndex(const Path::Toolpath& path) const
+{
+    const std::vector<Path::Command>& commands = path.getCommands();
+    for (size_t i = 0; i < commands.size(); ++i) {
+        std::string name = commands[i].Name;
+
+        // Skip comments and empty commands
+        if (name.empty() || name[0] == '(' || name[0] == ';' || name[0] == '%') {
+            continue;
+        }
+
+        // Skip rapid moves (G0)
+        if (name == "G0" || name == "G00") {
+            continue;
+        }
+
+        // Found the first non-rapid move
+        return static_cast<long>(i);
+    }
+
+    // If no feed move found, return 0 to show from the beginning
+    return 0;
 }
 
 QIcon ViewProviderPath::getIcon() const

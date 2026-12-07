@@ -44,7 +44,8 @@ TENTATIVAS_MAX = 2
 # deslocamento da fixação)
 # 1.30.1: C++ novo (Novo corpo ignora, sem aviso, a seleção que já pertence a um corpo)
 # 1.32.4: C++ novo (Linha de construção deixa o modo construção ligado para círculo, retângulo, arco...)
-BASE_MINIMA = "1.32.4"
+# 1.33.0: base FreeCAD 26.3 (programa inteiro novo; a configuração da versão anterior é copiada na 1ª abertura)
+BASE_MINIMA = "1.33.0"
 
 _estado = {"aqui": None, "usuario": False, "delegou": None, "motivo": ""}
 

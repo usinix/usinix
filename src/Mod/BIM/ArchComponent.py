@@ -66,13 +66,22 @@ else:
     # \endcond
 
 
-def addToComponent(compobject, addobject, mod=None):
-    """Add an object to a component's properties.
+def _make_projected_horizontal_area_face(projected_faces):
+    """Build one transient XY face from projected coplanar analysis faces."""
 
-    Does not run if the addobject already exists in the component's properties.
-    Adds the object to the first property found of Base, Group, or Hosts.
+    if not projected_faces:
+        return None
 
-    If mod is provided, adds the object to that property instead.
+    fused_face = projected_faces[0].copy(noElementMap=True)
+    for face in projected_faces[1:]:
+        fused_face = fused_face.fuse(face, noElementMap=True)
+    return fused_face.removeSplitter()
+
+
+def addToComponent(compobject, addobject, prop):
+    """Add an object to a component's property.
+
+    Does not run if the addobject already exists in the component's OutListRecursive.
 
     Parameters
     ----------
@@ -80,52 +89,31 @@ def addToComponent(compobject, addobject, mod=None):
         The component object to add the object to.
     addobject: <App::DocumentObject>
         The object to add to the component.
-    mod: str, optional
+    prop: str
         The property to add the object to.
     """
 
     import Draft
 
+    if not hasattr(compobject, prop):
+        return
     if compobject == addobject:
         return
-    # first check zis already there
-    found = False
-    attribs = ["Additions", "Objects", "Components", "Subtractions", "Base", "Group", "Hosts"]
-    for a in attribs:
-        if hasattr(compobject, a):
-            if a == "Base":
-                if addobject == getattr(compobject, a):
-                    found = True
-            else:
-                if addobject in getattr(compobject, a):
-                    found = True
-    if not found:
-        if mod:
-            if hasattr(compobject, mod):
-                if mod == "Base":
-                    setattr(compobject, mod, addobject)
-                    addobject.ViewObject.hide()
-                elif mod == "Axes":
-                    if Draft.getType(addobject) == "Axis":
-                        l = getattr(compobject, mod)
-                        l.append(addobject)
-                        setattr(compobject, mod, l)
-                else:
-                    l = getattr(compobject, mod)
-                    l.append(addobject)
-                    setattr(compobject, mod, l)
-                    if mod != "Objects":
-                        addobject.ViewObject.hide()
-                        if Draft.getType(compobject) == "PanelSheet":
-                            addobject.Placement.move(compobject.Placement.Base.negative())
-        else:
-            for a in attribs[:3]:
-                if hasattr(compobject, a):
-                    l = getattr(compobject, a)
-                    l.append(addobject)
-                    setattr(compobject, a, l)
-                    addobject.ViewObject.hide()
-                    break
+    if addobject in compobject.OutListRecursive:
+        return
+
+    if prop == "Base":
+        setattr(compobject, prop, addobject)
+        addobject.Visibility = False
+    elif prop == "Axes":
+        if Draft.getType(addobject) == "Axis":
+            setattr(compobject, prop, getattr(compobject, prop) + [addobject])
+    else:
+        setattr(compobject, prop, getattr(compobject, prop) + [addobject])
+        if prop not in ("Hosts", "Objects"):
+            addobject.Visibility = False
+            if Draft.getType(compobject) == "PanelSheet":
+                addobject.Placement.move(compobject.Placement.Base.negative())
 
 
 def removeFromComponent(compobject, subobject):
@@ -201,6 +189,10 @@ class Component(ArchIFC.IfcProduct):
         The object to turn into an Arch Component
     """
 
+    # List of properties to override in App::Link.
+    # Subclasses which require overrides (e.g. Window, Rebar) should populate the overrides list.
+    LinkOverrideProperties = []
+
     def __init__(self, obj):
         obj.Proxy = self
         self.Type = "Component"
@@ -273,18 +265,30 @@ class Component(ArchIFC.IfcProduct):
                 "Component",
                 QT_TRANSLATE_NOOP(
                     "App::Property",
-                    "An optional standard (OmniClass, etc…) code for this component",
+                    "An optional standard (OmniClass, etc.) code for this component",
                 ),
                 locked=True,
             )
         if not "Material" in pl:
             obj.addProperty(
-                "App::PropertyLink",
+                "App::PropertyLinkGlobal",
                 "Material",
                 "Component",
                 QT_TRANSLATE_NOOP("App::Property", "A material for this object"),
                 locked=True,
             )
+        elif obj.getTypeIdOfProperty("Material") == "App::PropertyLink":
+            mat = obj.Material
+            obj.setPropertyStatus("Material", "-LockDynamic")
+            obj.removeProperty("Material")
+            obj.addProperty(
+                "App::PropertyLinkGlobal",
+                "Material",
+                "Component",
+                QT_TRANSLATE_NOOP("App::Property", "A material for this object"),
+                locked=True,
+            )
+            obj.Material = mat
         if "BaseMaterial" in pl:
             obj.Material = obj.BaseMaterial
             obj.removeProperty("BaseMaterial")
@@ -502,30 +506,33 @@ class Component(ArchIFC.IfcProduct):
             List of child objects set to move with their host.
         """
 
-        ilist = obj.Additions + obj.Subtractions
+        child_list = obj.Additions + obj.Subtractions
         for o in obj.InList:
             if hasattr(o, "Hosts"):
                 if obj in o.Hosts:
-                    ilist.append(o)
+                    child_list.append(o)
             elif hasattr(o, "Host"):
                 if obj == o.Host:
-                    ilist.append(o)
+                    child_list.append(o)
 
         # Stairs railings should be considered as children
         # (RailingLeft and RailingRight property)
         if hasattr(obj, "RailingLeft") and obj.RailingLeft:
-            ilist.append(obj.RailingLeft)
+            child_list.append(obj.RailingLeft)
         if hasattr(obj, "RailingRight") and obj.RailingRight:
-            ilist.append(obj.RailingRight)
+            child_list.append(obj.RailingRight)
 
-        ilist2 = []
-        for o in ilist:
+        child_set = set()
+        for o in child_list:
             if hasattr(o, "MoveWithHost"):
                 if o.MoveWithHost:
-                    ilist2.append(o)
+                    if getattr(o, "MoveBase", False) and self.ensureBase(o):
+                        child_set.add(o.Base)
+                    else:
+                        child_set.add(o)
             else:
-                ilist2.append(o)
-        return ilist2
+                child_set.add(o)
+        return list(child_set)
 
     def getParentHeight(self, obj):
         """Get a height value from hosts.
@@ -851,6 +858,13 @@ class Component(ArchIFC.IfcProduct):
                     o = getattr(obj, prop)
                     if o:
                         o.ViewObject.hide()
+
+    def handleComponentRemoval(self, obj, subobject):
+        """
+        Default handler for when a component is removed via the Task Panel.
+        Subclasses can override this to provide special behavior.
+        """
+        removeFromComponent(obj, subobject)
 
     def processSubShapes(self, obj, base, placement=None):
         """Add Additions and Subtractions to a base shape.
@@ -1278,6 +1292,8 @@ class Component(ArchIFC.IfcProduct):
     def ensureBase(self, obj):
         """Returns False if the object has a Base but of the wrong type.
         Either returns True"""
+        # TODO: this method has a third undocumented state: None, which is returned if the object
+        # has no Base. This should either be fixed if unintended, or documented if intended.
 
         if getattr(obj, "Base", None):
             if obj.Base.isDerivedFrom("Part::Feature"):
@@ -1314,6 +1330,24 @@ class Component(ArchIFC.IfcProduct):
             if self._isInternalLinkgroup(inObj):
                 return True
         return False
+
+    def appLinkExecute(self, obj, linkObj, index, linkElement):
+        """
+        App::Link hook: called when a link to a BIM object is created.
+        Used to setup shadow properties for lightweight instancing.
+        """
+        # Shadow the given property so multiple links can have independent values without triggering
+        # a deep copy of the BIM object geometry.
+        if self.LinkOverrideProperties:
+            ArchCommands.override_link_properties(linkObj, self.LinkOverrideProperties)
+
+        # Add features in the SketchArch External Add-on, if present
+        if hasattr(self, "addSketchArchFeatures"):
+            self.addSketchArchFeatures(obj, linkObj)
+
+        # Execute features in the SketchArch External Add-on, if present
+        if hasattr(self, "executeSketchArchFeatures"):
+            self.executeSketchArchFeatures(obj, linkObj, index, linkElement)
 
 
 class AreaCalculator:
@@ -1352,12 +1386,20 @@ class AreaCalculator:
         for prop in ["VerticalArea", "HorizontalArea", "PerimeterLength"]:
             setattr(self.obj, prop, 0)
 
-    def isFaceVertical(self, face):
+    def isFaceVertical(self, face, face_index=None):
         """Determine if a face is vertical.
 
         A face is considered vertical if:
         - Its normal vector forms an angle close to 90 degrees with the Z-axis.
         - The projected face has an area of zero.
+
+        Parameters
+        ----------
+        face : Part.Face
+            The face object to be checked.
+        face_index : str, optional
+            The face's 1-based index identifier, used for debugging error messages.
+            Defaults to None.
 
         Notes
         -----
@@ -1370,6 +1412,8 @@ class AreaCalculator:
         import Part
         import DraftGeomUtils
         import TechDraw
+
+        face_name = f" Face{face_index}" if face_index is not None else ""
 
         if face.Surface.TypeId == "Part::GeomCylinder":
             angle = face.Surface.Axis.getAngle(FreeCAD.Vector(0, 0, 1))
@@ -1391,7 +1435,7 @@ class AreaCalculator:
                     projectedArea = Part.Face(wires).Area
             except Part.OCCError:
                 FreeCAD.Console.PrintWarning(
-                    translate("Arch", f"Could not project face from {self.obj.Label}\n")
+                    translate("Arch", f"Could not project face{face_name} from {self.obj.Label}\n")
                 )
                 return False
 
@@ -1402,7 +1446,7 @@ class AreaCalculator:
             FreeCAD.Console.PrintWarning(
                 translate(
                     "Arch",
-                    f"Could not determine if a face from {self.obj.Label}"
+                    f"Could not determine if face{face_name} from {self.obj.Label}"
                     " is vertical: normalAt() failed\n",
                 )
             )
@@ -1440,8 +1484,8 @@ class AreaCalculator:
         horizontalAreaFaces = []
 
         # Compute vertical area and collect faces to be projected for the horizontal area
-        for face in self.obj.Shape.Faces:
-            if self.isFaceVertical(face):
+        for i, face in enumerate(self.obj.Shape.Faces, start=1):
+            if self.isFaceVertical(face, face_index=i):
                 verticalArea += face.Area
             else:
                 horizontalAreaFaces.append(face)
@@ -1457,9 +1501,10 @@ class AreaCalculator:
     def _computeHorizontalAreaAndPerimeter(self, horizontalAreaFaces):
         """Compute the horizontal area and perimeter length.
 
-        Projects the given faces onto the XY plane, fuses them, and calculates:
-        - The total horizontal area.
-        - The perimeter length of the fused horizontal area.
+        Projects the given faces onto the XY plane, combines the projected
+        areas into one transient union shape, and calculates:
+        - the total horizontal area
+        - the perimeter length of the combined horizontal outline
 
         Parameters
         ----------
@@ -1497,12 +1542,20 @@ class AreaCalculator:
                         self.resetAreas()
                         return
                     wire = TechDraw.findShapeOutline(face, 1, direction)
-                    projectedFace = Part.makeFace([wire], "Part::FaceMakerSimple")
+                    projectedFace = Part.makeFace(
+                        [wire],
+                        "Part::FaceMakerSimple",
+                        noElementMap=True,
+                    )
                 else:
                     edges = TechDraw.project(face, direction)[0].Edges
                     wires = DraftGeomUtils.findWires(edges)
                     # Using "Part::FaceMakerCheese" as the face can have holes
-                    projectedFace = Part.makeFace(wires, "Part::FaceMakerCheese")
+                    projectedFace = Part.makeFace(
+                        wires,
+                        "Part::FaceMakerCheese",
+                        noElementMap=True,
+                    )
                 # Part.show(projectedFace)
                 projectedFaces.append(projectedFace)
             except Part.OCCError:
@@ -1522,13 +1575,22 @@ class AreaCalculator:
         else:
             param_grp.SetBool("allowCrazyEdge", old_allow_crazy_edge)
 
+        fusedFace = None
         if projectedFaces:
-            fusedFace = projectedFaces.pop()
-            for face in projectedFaces:
-                fusedFace = fusedFace.fuse(face)
-            fusedFace = fusedFace.removeSplitter()
-            # Part.show(fusedFace)
+            try:
+                fusedFace = _make_projected_horizontal_area_face(projectedFaces)
+            except Part.OCCError:
+                FreeCAD.Console.PrintWarning(
+                    translate(
+                        "Arch",
+                        f"Error computing areas for {self.obj.Label}: unable to combine "
+                        "projected horizontal faces. Area values will be reset to 0.\n",
+                    )
+                )
+                self.resetAreas()
+                return
 
+        if fusedFace:
             if self.obj.HorizontalArea.Value != fusedFace.Area:
                 self.obj.HorizontalArea = fusedFace.Area
 
@@ -1900,7 +1962,7 @@ class ViewProviderComponent:
         ----------
         vobj: <Gui.ViewProviderDocumentObject>
             The component's view provider object.
-        menu: <PySide2.QtWidgets.QMenu>
+        menu: <PySide6.QtWidgets.QMenu>
             The context menu already assembled prior to this method being
             called.
         """
@@ -2074,15 +2136,16 @@ class SelectionTaskPanel:
         self.baseform.setText(QtGui.QApplication.translate("Arch", "Select a base object", None))
 
     def getStandardButtons(self):
-        """Adds the cancel button."""
-        return QtGui.QDialogButtonBox.Cancel
+        """Adds the close button."""
+        return QtGui.QDialogButtonBox.Close
 
     def reject(self):
-        """The method run when the user selects the cancel button."""
+        """The method run when the user selects the close button."""
 
         if hasattr(FreeCAD, "ArchObserver"):
             FreeCADGui.Selection.removeObserver(FreeCAD.ArchObserver)
             del FreeCAD.ArchObserver
+        FreeCADGui.HintManager.hide()
         return True
 
 
@@ -2093,6 +2156,10 @@ class ComponentTaskPanel:
     """
 
     def __init__(self):
+        """
+        Initializes the task panel. The transaction context is implicitly opened by the C++ layer
+        when entering edit mode.
+        """
         # the panel has a tree widget that contains categories
         # for the subcomponents, such as additions, subtractions.
         # the categories are shown only if they are not empty.
@@ -2177,6 +2244,8 @@ class ComponentTaskPanel:
         )
         self.update()
 
+        self.doc = FreeCAD.ActiveDocument
+
     def isAllowedAlterSelection(self):
         """Indicate whether this task dialog allows other commands to modify
         the selection while it is open.
@@ -2202,9 +2271,9 @@ class ComponentTaskPanel:
         return True
 
     def getStandardButtons(self):
-        """Add the standard ok button."""
+        """Add the standard Ok/Cancel buttons."""
 
-        return QtGui.QDialogButtonBox.Ok
+        return QtGui.QDialogButtonBox.Ok | QtGui.QDialogButtonBox.Cancel
 
     def check(self, wid, col):
         """This method is run as the callback when the user selects an item in the tree.
@@ -2223,7 +2292,7 @@ class ComponentTaskPanel:
 
         Parameters
         ----------
-        wid: <PySide2.QtWidgets.QTreeWidgetItem>
+        wid: <PySide6.QtWidgets.QTreeWidgetItem>
             Qt object the user has selected in the tree widget.
         """
 
@@ -2305,45 +2374,61 @@ class ComponentTaskPanel:
     def addElement(self):
         """This method is run as a callback when the user selects the add button.
 
-        Get the object selected in the 3D view, and get the attribute folder
+        Get the objects selected in the 3D view, and get the attribute folder
         selected in the tree widget.
 
-        Add the object selected in the 3D view to the attribute associated with
+        Add the objects selected in the 3D view to the attribute associated with
         the selected folder, by using function addToComponent().
         """
-
         it = self.tree.currentItem()
         if it:
-            mod = None
-            for a in self.attribs:
-                if it.text(0) == getattr(self, "tree" + a).text(0):
-                    mod = a
-            for o in FreeCADGui.Selection.getSelection():
-                addToComponent(self.obj, o, mod)
-        self.update()
+            for prop in self.attribs:
+                if it.text(0) == getattr(self, "tree" + prop).text(0):
+                    for o in FreeCADGui.Selection.getSelection():
+                        addToComponent(self.obj, o, prop)
+                    self.obj.recompute()
+                    self.update()
+                    break
 
     def removeElement(self):
-        """This method is run as a callback when the user selects the remove button.
-
-        Get the object selected in the tree widget. If there is an object in
-        the document with the same Name as the selected item in the tree,
-        remove it from the object being edited, with the removeFromComponent()
-        function.
         """
+        This method is run as a callback when the user selects the remove button.
+        It calls a handler on the object's proxy to perform the removal.
+        """
+        element_selected = self.tree.currentItem()
+        if not element_selected:
+            return
 
-        it = self.tree.currentItem()
-        if it:
-            comp = FreeCAD.ActiveDocument.getObject(str(it.toolTip(0)))
-            removeFromComponent(self.obj, comp)
+        element_to_remove = FreeCAD.ActiveDocument.getObject(str(element_selected.toolTip(0)))
+
+        # Call the polymorphic handler on the object's proxy.
+        # This is generic and works for any Arch object.
+        if hasattr(self.obj.Proxy, "handleComponentRemoval"):
+            self.obj.Proxy.handleComponentRemoval(self.obj, element_to_remove)
+        else:
+            # Fallback for older proxies that might not have the method
+            removeFromComponent(self.obj, element_to_remove)
+
+        self.obj.recompute()
         self.update()
 
     def accept(self):
         """This method runs as a callback when the user selects the ok button.
 
         Recomputes the document, and leave edit mode.
-        """
 
+        The transaction is implicitly committed by the C++ layer during resetEdit.
+        """
         FreeCAD.ActiveDocument.recompute()
+        FreeCADGui.ActiveDocument.resetEdit()
+        return True
+
+    def reject(self):
+        """
+        Aborts the edit session. An explicit abort is required to prevent the C++ layer from
+        committing changes during resetEdit.
+        """
+        self.doc.abortTransaction()
         FreeCADGui.ActiveDocument.resetEdit()
         return True
 
@@ -2358,7 +2443,7 @@ class ComponentTaskPanel:
 
         Parameters
         ----------
-        wid: <PySide2.QtWidgets.QTreeWidgetItem>
+        wid: <PySide6.QtWidgets.QTreeWidgetItem>
             Qt object the user has selected in the tree widget.
         """
 
@@ -2467,7 +2552,7 @@ class ComponentTaskPanel:
         self.ifcEditor.comboPset.addItems(
             [
                 QtGui.QApplication.translate("Arch", "Add property set", None),
-                QtGui.QApplication.translate("Arch", "New...", None),
+                QtGui.QApplication.translate("Arch", "New…", None),
             ]
             + self.psetkeys
         )
@@ -2566,13 +2651,11 @@ class ComponentTaskPanel:
             ifcData["IfcUID"] = self.ifcEditor.labelUUID.text()
             ifcData["FlagForceBrep"] = str(self.ifcEditor.checkBrep.isChecked())
             ifcData["FlagParametric"] = str(self.ifcEditor.checkParametric.isChecked())
-            if (ifcdict != self.obj.IfcProperties) or (ifcData != self.obj.IfcData):
-                FreeCAD.ActiveDocument.openTransaction("Change Ifc Properties")
-                if ifcdict != self.obj.IfcProperties:
-                    self.obj.IfcProperties = ifcdict
-                if ifcData != self.obj.IfcData:
-                    self.obj.IfcData = ifcData
-                FreeCAD.ActiveDocument.commitTransaction()
+            # The transaction context is implicitly opened by the C++ layer when entering edit mode.
+            if ifcdict != self.obj.IfcProperties:
+                self.obj.IfcProperties = ifcdict
+            if ifcData != self.obj.IfcData:
+                self.obj.IfcData = ifcData
             del self.ifcEditor
 
     def addIfcProperty(self, idx=0, pset=None, prop=None, ptype=None):
@@ -2713,6 +2796,174 @@ class ComponentTaskPanel:
         FreeCADGui.runCommand("BIM_Classification")
 
 
+class ComponentOptionsTaskPanel(ComponentTaskPanel):
+    """
+    A generic TaskPanel that generates UI widgets based on a provided configuration.
+    It inherits from ComponentTaskPanel to keep the standard 'Components' tree functionality.
+    """
+
+    def __init__(self, obj, property_definitions):
+        """
+        obj: The FreeCAD object being edited.
+        property_definitions: A list of dictionaries defining the properties.
+                              e.g. [{'prop': 'Length'}]
+                              or [{'prop': 'Length', 'label': translate("Arch", "Total Length")}]
+        """
+        import re
+
+        super().__init__()
+        self.obj = obj
+        self.update()  # Populate the components tree now that self.obj is set
+        self.property_definitions = property_definitions
+        self.property_widgets = {}  # Map property name to {'widget': widget, 'type': type_id}
+
+        self.options_widget = QtGui.QWidget()
+        self.options_widget.setWindowTitle(translate("Arch", "Options"))
+        layout = QtGui.QFormLayout(self.options_widget)
+        loader = FreeCADGui.UiLoader()
+
+        for item in self.property_definitions:
+            prop_name = item["prop"]
+
+            # Heuristics for label: Use provided label or fallback to split CamelCase
+            label_text = item.get("label", re.sub(r"(?<!^)(?=[A-Z])", " ", prop_name))
+
+            # Check if property exists on Data object or View object
+            target_obj = self.obj
+            if not hasattr(target_obj, prop_name):
+                if hasattr(self.obj, "ViewObject") and hasattr(self.obj.ViewObject, prop_name):
+                    target_obj = self.obj.ViewObject
+                else:
+                    continue
+
+            prop_val = getattr(target_obj, prop_name)
+            prop_type_id = target_obj.getTypeIdOfProperty(prop_name)
+            widget = None
+
+            # Quantity types
+            if prop_type_id in [
+                "App::PropertyLength",
+                "App::PropertyDistance",
+                "App::PropertyArea",
+                "App::PropertyVolume",
+                "App::PropertyAngle",
+            ]:
+                widget = loader.createWidget("Gui::QuantitySpinBox")
+                FreeCADGui.ExpressionBinding(widget).bind(target_obj, prop_name)
+                widget.setProperty("value", prop_val)
+
+            # Float
+            elif prop_type_id == "App::PropertyFloat":
+                widget = loader.createWidget("Gui::DoubleSpinBox")
+                FreeCADGui.ExpressionBinding(widget).bind(target_obj, prop_name)
+                # Unlike `Gui::QuantitySpinbox`, `Gui::DoubleSpinBox` requires explicit initialization
+                widget.setDecimals(
+                    FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Units").GetInt(
+                        "Decimals", 2
+                    )
+                )
+                widget.setRange(-(2**31), 2**31)
+                widget.setValue(float(prop_val))
+
+            # Integer types
+            elif prop_type_id in ["App::PropertyInteger", "App::PropertyPercent"]:
+                widget = loader.createWidget("Gui::IntSpinBox")
+                FreeCADGui.ExpressionBinding(widget).bind(target_obj, prop_name)
+                widget.setProperty("value", int(prop_val))
+
+                if prop_type_id == "App::PropertyPercent":
+                    widget.setProperty("minimum", 0)
+                    widget.setProperty("maximum", 100)
+
+            # Boolean
+            elif prop_type_id == "App::PropertyBool":
+                widget = QtGui.QCheckBox()
+                widget.setChecked(prop_val)
+
+            # Enumeration (ComboBox)
+            elif prop_type_id == "App::PropertyEnumeration":
+                widget = QtGui.QComboBox()
+                # Combo boxes tend to have long texts in BIM. Do not use them to calculate the
+                # size of the task boxes, which would appear too wide and would grow beyond their
+                # task panel container
+                widget.setSizeAdjustPolicy(QtGui.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+                widget.setMinimumContentsLength(20)
+                widget.addItems(target_obj.getEnumerationsOfProperty(prop_name))
+                idx = widget.findText(prop_val)
+                if idx >= 0:
+                    widget.setCurrentIndex(idx)
+
+            # String
+            elif prop_type_id == "App::PropertyString":
+                widget = loader.createWidget("Gui::ExpLineEdit")
+                FreeCADGui.ExpressionBinding(widget).bind(target_obj, prop_name)
+                widget.setProperty("text", prop_val)
+
+            # String List
+            elif prop_type_id == "App::PropertyStringList":
+                widget = QtGui.QPlainTextEdit()
+                widget.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOn)
+                if prop_val:
+                    widget.setPlainText("\n".join(prop_val))
+
+            if widget:
+                tooltip = target_obj.getDocumentationOfProperty(prop_name)
+                if tooltip:
+                    widget.setToolTip(translate("App::Property", tooltip))
+                layout.addRow(label_text, widget)
+                self.property_widgets[prop_name] = {
+                    "widget": widget,
+                    "type": prop_type_id,
+                    "object": target_obj,
+                }
+
+        # Prepend the options widget to the form list (inherited from ComponentTaskPanel)
+        self.form = [self.options_widget, self.baseform]
+
+    def accept(self):
+        """Automatically save values back to the object"""
+        for prop_name, data in self.property_widgets.items():
+            widget = data["widget"]
+            prop_type = data["type"]
+            target_obj = data["object"]
+
+            try:
+                # Quantities, Floats and Integers
+                if prop_type in [
+                    "App::PropertyLength",
+                    "App::PropertyDistance",
+                    "App::PropertyArea",
+                    "App::PropertyVolume",
+                    "App::PropertyAngle",
+                    "App::PropertyFloat",
+                    "App::PropertyInteger",
+                    "App::PropertyPercent",
+                ]:
+                    setattr(target_obj, prop_name, widget.property("value"))
+
+                # Bools
+                elif prop_type == "App::PropertyBool":
+                    setattr(target_obj, prop_name, widget.isChecked())
+
+                # Enumerations
+                elif prop_type == "App::PropertyEnumeration":
+                    setattr(target_obj, prop_name, widget.currentText())
+
+                # Strings
+                elif prop_type == "App::PropertyString":
+                    setattr(target_obj, prop_name, widget.text())
+
+                # String Lists
+                elif prop_type == "App::PropertyStringList":
+                    setattr(target_obj, prop_name, widget.toPlainText().splitlines())
+
+            except Exception as e:
+                msg = translate("Arch", "Error saving property")
+                FreeCAD.Console.PrintError(f"{msg} {prop_name}: {str(e)}\n")
+
+        return super().accept()
+
+
 if FreeCAD.GuiUp:
 
     class IfcEditorDelegate(QtGui.QStyledItemDelegate):
@@ -2720,7 +2971,7 @@ if FreeCAD.GuiUp:
 
         Parameters
         ----------
-        parent: <PySide2.QtWidgets.QWidget>
+        parent: <PySide6.QtWidgets.QWidget>
             Unclear.
         dialog: <ArchComponent.ComponentTaskPanel>
             The dialog box this delegate was created in.
@@ -2746,16 +2997,16 @@ if FreeCAD.GuiUp:
 
             Parameters
             ----------
-            parent: <pyside2.qtwidgets.qwidget>
+            parent: <PySide6.qtwidgets.qwidget>
                 The table cell that is being edited.
             option:
                 Unused?
-            index: <PySide2.QtCore.QModelIndex>
+            index: <PySide6.QtCore.QModelIndex>
                 The index object of the table of the IFC editor.
 
             Returns
             -------
-            <pyside2.qtwidgets.qwidget>
+            <PySide6.qtwidgets.qwidget>
                 The editor widget this method has created.
             """
 
@@ -2790,9 +3041,9 @@ if FreeCAD.GuiUp:
 
             Parameters
             ----------
-            editor: <pyside2.qtwidgets.qwidget>
+            editor: <PySide6.qtwidgets.qwidget>
                 The editor widget.
-            index: <PySide2.QtCore.QModelIndex>
+            index: <PySide6.QtCore.QModelIndex>
                 The index object of the table, of the IFC editor
             """
 
@@ -2832,11 +3083,11 @@ if FreeCAD.GuiUp:
 
             Parameters
             ----------
-            editor: <pyside2.qtwidgets.qwidget>
+            editor: <PySide6.qtwidgets.qwidget>
                 The editor widget.
             model:
                 The table object of the IFC editor.
-            index: <PySide2.QtCore.QModelIndex>
+            index: <PySide6.QtCore.QModelIndex>
                 The index object of the table, of the IFC editor
             """
 

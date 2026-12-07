@@ -75,32 +75,28 @@ class BIMWorkbench(Workbench):
             "BIM_Sketch",
             "Draft_Line",
             "Draft_Wire",
+            "Draft_Rectangle",
+            "BIM_ArcTools",
             "Draft_Circle",
-            "Draft_Arc",
-            "Draft_Arc_3Points",
-            "Draft_Fillet",
             "Draft_Ellipse",
             "Draft_Polygon",
-            "Draft_Rectangle",
-            "Draft_BSpline",
-            "Draft_BezCurve",
-            "Draft_CubicBezCurve",
+            "BIM_SplineTools",
             "Draft_Point",
+            "Draft_Fillet",
         ]
 
         self.annotationtools = [
-            "BIM_Text",
-            "Draft_ShapeString",
             "BIM_DimensionAligned",
             "BIM_DimensionHorizontal",
             "BIM_DimensionVertical",
+            "BIM_Text",
             "BIM_Leader",
             "Draft_Label",
             "Draft_Hatch",
-            "Arch_Axis",
-            "Arch_AxisSystem",
+            "BIM_AxisTools",
             "Arch_Grid",
             "Arch_SectionPlane",
+            "BIM_Create2DViews",
             "BIM_TDPage",
             "BIM_TDView",
         ]
@@ -118,6 +114,7 @@ class BIMWorkbench(Workbench):
             "BIM_Slab",
             "BIM_Door",
             "Arch_Window",
+            "BIM_Covering",
             "Arch_Pipe",
             "Arch_PipeConnector",
             "Arch_Stairs",
@@ -128,25 +125,27 @@ class BIMWorkbench(Workbench):
             "Arch_Truss",
             "Arch_Equipment",
             "Arch_Rebar",
+            "BIM_GenericTools",
         ]
 
         self.modify_gen = [
             "Draft_Move",
-            "BIM_Copy",
             "Draft_Rotate",
-            "BIM_Clone",
+            "Draft_Scale",
+            "Draft_Mirror",
+            "BIM_CloneTools",
+            "BIM_Copy",
             "BIM_SimpleCopy",
             "BIM_Compound",
         ]
         self.modify_2d = [
-            "Draft_Offset",
-            "BIM_Offset2D",
-            "Draft_Trimex",
+            "BIM_OffsetTools",
+            "BIM_Trimex",
             "Draft_Join",
             "Draft_Split",
-            "Draft_Scale",
             "Draft_Stretch",
             "Draft_Draft2Sketch",
+            "Draft_Edit",
         ]
         self.modify_obj = [
             "Draft_Upgrade",
@@ -155,16 +154,10 @@ class BIMWorkbench(Workbench):
             "Arch_Remove",
         ]
         self.modify_3d = [
-            "Draft_OrthoArray",
-            "Draft_PathArray",
-            "Draft_PolarArray",
-            "Draft_PointArray",
+            "BIM_ArrayTools",
             "Arch_CutPlane",
-            "Draft_Mirror",
-            "BIM_Extrude",
-            "BIM_Cut",
-            "BIM_Fuse",
-            "BIM_Common",
+            "BIM_ExtrudeTools",
+            "BIM_BooleanTools",
         ]
 
         sep = ["Separator"]
@@ -174,22 +167,17 @@ class BIMWorkbench(Workbench):
 
         self.manage = [
             "BIM_Setup",
-            "BIM_Views",
             "BIM_ProjectManager",
             "BIM_Windows",
-            "BIM_IfcElements",
-            "BIM_IfcQuantities",
-            "BIM_IfcProperties",
-            "BIM_Classification",
+            "BIM_IfcManageTools",
             "BIM_Layers",
             "BIM_Material",
-            "Arch_Schedule",
+            "BIM_ReportTools",
             "BIM_Preflight",
             "Draft_AnnotationStyleEditor",
         ]
 
         self.utils = [
-            "BIM_TogglePanels",
             "BIM_Trash",
             "BIM_WPView",
             "Draft_SelectGroup",
@@ -205,12 +193,10 @@ class BIMWorkbench(Workbench):
             "Arch_Check",
             "Arch_ToggleIfcBrepFlag",
             "Arch_ToggleSubs",
-            "Arch_Survey",
             "BIM_Diff",
             "BIM_IfcExplorer",
             "Arch_IfcSpreadsheet",
             "BIM_ImagePlane",
-            "BIM_Unclone",
             "BIM_Rewire",
             "BIM_Glue",
             "BIM_Reextrude",
@@ -243,6 +229,141 @@ class BIMWorkbench(Workbench):
             "Draft_SelectPlane",
         ]
 
+        # --- Grouped popup command classes ---
+        class BIM_ArcTools:
+            def GetCommands(self):
+                return ("Draft_Arc", "Draft_Arc_3Points")
+
+            def GetResources(self):
+                label = QT_TRANSLATE_NOOP("BIM_ArcTools", "Arc Tools")
+                tooltip = label
+                return {"MenuText": label, "ToolTip": tooltip, "Icon": "Draft_Arc"}
+
+            def IsActive(self):
+                return hasattr(FreeCADGui.getMainWindow().getActiveWindow(), "getSceneGraph")
+
+        class BIM_SplineTools:
+            def GetCommands(self):
+                return ("Draft_BSpline", "Draft_BezCurve", "Draft_CubicBezCurve")
+
+            def GetResources(self):
+                label = QT_TRANSLATE_NOOP("BIM_SplineTools", "Spline Tools")
+                tooltip = label
+                return {"MenuText": label, "ToolTip": tooltip, "Icon": "Draft_BSpline"}
+
+            def IsActive(self):
+                return hasattr(FreeCADGui.getMainWindow().getActiveWindow(), "getSceneGraph")
+
+        class BIM_AxisTools:
+            def GetCommands(self):
+                return ("Arch_Axis", "Arch_AxisSystem")
+
+            def GetResources(self):
+                label = QT_TRANSLATE_NOOP("BIM_AxisTools", "Axis Tools")
+                tooltip = label
+                return {"MenuText": label, "ToolTip": tooltip, "Icon": "Arch_Axis"}
+
+            def IsActive(self):
+                return hasattr(FreeCADGui.getMainWindow().getActiveWindow(), "getSceneGraph")
+
+        class BIM_OffsetTools:
+            def GetCommands(self):
+                # default: 2D offset
+                return ("BIM_Offset2D", "Draft_Offset")
+
+            def GetResources(self):
+                label = QT_TRANSLATE_NOOP("BIM_OffsetTools", "Offset Tools")
+                tooltip = label
+                return {"MenuText": label, "ToolTip": tooltip, "Icon": "BIM_Offset2D"}
+
+            def IsActive(self):
+                return hasattr(FreeCADGui.getMainWindow().getActiveWindow(), "getSceneGraph")
+
+        class BIM_ArrayTools:
+            def GetCommands(self):
+                # default: Draft_ArrayTools (the main Array UI)
+                return (
+                    "Draft_OrthoArray",
+                    "Draft_PathLinkArray",
+                    "Draft_PolarArray",
+                    "Draft_PointLinkArray",
+                )
+
+            def GetResources(self):
+                label = QT_TRANSLATE_NOOP("BIM_ArrayTools", "Array Tools")
+                tooltip = label
+                return {"MenuText": label, "ToolTip": tooltip, "Icon": "Draft_Array"}
+
+            def IsActive(self):
+                return hasattr(FreeCADGui.getMainWindow().getActiveWindow(), "getSceneGraph")
+
+        class BIM_BooleanTools:
+            def GetCommands(self):
+                # default: union (BIM_Fuse)
+                return ("BIM_Fuse", "BIM_Cut", "BIM_Common")
+
+            def GetResources(self):
+                label = QT_TRANSLATE_NOOP("BIM_BooleanTools", "Boolean Tools")
+                tooltip = label
+                return {"MenuText": label, "ToolTip": tooltip, "Icon": "BIM_Fuse"}
+
+            def IsActive(self):
+                return hasattr(FreeCADGui.getMainWindow().getActiveWindow(), "getSceneGraph")
+
+        class BIM_ExtrudeTools:
+            def GetCommands(self):
+                # default: face extrusion (BIM_ExtrudeFace)
+                return ("BIM_ExtrudeFace", "BIM_Extrude")
+
+            def GetResources(self):
+                label = QT_TRANSLATE_NOOP("BIM_ExtrudeTools", "Extrude Tools")
+                tooltip = label
+                return {"MenuText": label, "ToolTip": tooltip, "Icon": "BIM_ExtrudeFace"}
+
+            def IsActive(self):
+                return hasattr(FreeCADGui.getMainWindow().getActiveWindow(), "getSceneGraph")
+
+        class BIM_IfcManageTools:
+            def GetCommands(self):
+                return (
+                    "BIM_IfcElements",
+                    "BIM_IfcQuantities",
+                    "BIM_IfcProperties",
+                    "BIM_Classification",
+                )
+
+            def GetResources(self):
+                label = QT_TRANSLATE_NOOP("BIM_IfcManageTools", "IFC Management")
+                tooltip = label
+                return {"MenuText": label, "ToolTip": tooltip, "Icon": "BIM_IfcElements"}
+
+            def IsActive(self):
+                return True
+
+        class BIM_ReportTools:
+            def GetCommands(self):
+                return ("BIM_Report", "Arch_Schedule", "Arch_Survey")
+
+            def GetResources(self):
+                label = QT_TRANSLATE_NOOP("BIM_ReportTools", "Report Tools")
+                tooltip = label
+                return {"MenuText": label, "ToolTip": tooltip, "Icon": "BIM_Report"}
+
+            def IsActive(self):
+                return hasattr(FreeCADGui.getMainWindow().getActiveWindow(), "getSceneGraph")
+
+        class BIM_CloneTools:
+            def GetCommands(self):
+                return ("BIM_Clone", "BIM_LinkMake", "BIM_Unclone")
+
+            def GetResources(self):
+                label = QT_TRANSLATE_NOOP("BIM_CloneTools", "Cloning Tools")
+                tooltip = label
+                return {"MenuText": label, "ToolTip": tooltip, "Icon": "BIM_Clone"}
+
+            def IsActive(self):
+                return hasattr(FreeCADGui.getMainWindow().getActiveWindow(), "getSceneGraph")
+
         # create generic tools command
         class BIM_GenericTools:
             def GetCommands(self):
@@ -264,13 +385,15 @@ class BIMWorkbench(Workbench):
                 v = hasattr(FreeCADGui.getMainWindow().getActiveWindow(), "getSceneGraph")
                 return v
 
-        FreeCADGui.addCommand("BIM_GenericTools", BIM_GenericTools())
-        self.bimtools.append("BIM_GenericTools")
-
-        # create create 2D views command
+        # create 2D views command
         class BIM_Create2DViews:
             def GetCommands(self):
-                return ("BIM_DrawingView", "BIM_Shape2DView", "BIM_Shape2DCut")
+                return (
+                    "BIM_DrawingView",
+                    "BIM_Shape2DView",
+                    "BIM_Shape2DCut",
+                    "Draft_UpdateShape2DView",
+                )
 
             def GetResources(self):
                 t = QT_TRANSLATE_NOOP("BIM_Create2DViews", "Create 2D Views")
@@ -280,12 +403,21 @@ class BIMWorkbench(Workbench):
                 v = hasattr(FreeCADGui.getMainWindow().getActiveWindow(), "getSceneGraph")
                 return v
 
+        # Register grouped commands
+        FreeCADGui.addCommand("BIM_ArcTools", BIM_ArcTools())
+        FreeCADGui.addCommand("BIM_SplineTools", BIM_SplineTools())
+        FreeCADGui.addCommand("BIM_AxisTools", BIM_AxisTools())
+        FreeCADGui.addCommand("BIM_OffsetTools", BIM_OffsetTools())
+        FreeCADGui.addCommand("BIM_ArrayTools", BIM_ArrayTools())
+        FreeCADGui.addCommand("BIM_BooleanTools", BIM_BooleanTools())
+        FreeCADGui.addCommand("BIM_ExtrudeTools", BIM_ExtrudeTools())
+        FreeCADGui.addCommand("BIM_IfcManageTools", BIM_IfcManageTools())
+        FreeCADGui.addCommand("BIM_ReportTools", BIM_ReportTools())
+        FreeCADGui.addCommand("BIM_GenericTools", BIM_GenericTools())
         FreeCADGui.addCommand("BIM_Create2DViews", BIM_Create2DViews())
-        insert_at_index = self.annotationtools.index("BIM_TDPage")
-        self.annotationtools.insert(insert_at_index, "BIM_Create2DViews")
+        FreeCADGui.addCommand("BIM_CloneTools", BIM_CloneTools())
 
         # load rebar tools (Reinforcement addon)
-
         try:
             import RebarTools
         except ImportError:
@@ -314,16 +446,6 @@ class BIMWorkbench(Workbench):
             if hasattr(RebarTools, "updateLocale"):
                 RebarTools.updateLocale()
             # self.rebar = RebarTools.RebarCommands + ["Arch_Rebar"]
-
-        # load Reporting
-
-        try:
-            import report
-        except ImportError:
-            pass
-        else:
-            if "Report_Create" in Gui.listCommands():
-                self.manage[self.manage.index("Arch_Schedule")] = "Report_Create"
 
         # load webtools
 
@@ -424,14 +546,14 @@ class BIMWorkbench(Workbench):
 
         t1 = QT_TRANSLATE_NOOP("Workbench", "&2D Drafting")
         t2 = QT_TRANSLATE_NOOP("Workbench", "&3D/BIM")
-        t3 = QT_TRANSLATE_NOOP("Workbench", "Reinforcement Tools")
+        t3 = QT_TRANSLATE_NOOP("Workbench", "&Reinforcement Tools")
         t4 = QT_TRANSLATE_NOOP("Workbench", "&Annotation")
         t5 = QT_TRANSLATE_NOOP("Workbench", "&Snapping")
-        t6 = QT_TRANSLATE_NOOP("Workbench", "&Modify")
-        t7 = QT_TRANSLATE_NOOP("Workbench", "&Manage")
+        t6 = QT_TRANSLATE_NOOP("Workbench", "M&odify")
+        t7 = QT_TRANSLATE_NOOP("Workbench", "Ma&nage")
         # t8 =  QT_TRANSLATE_NOOP("Workbench", "&IFC")
         t9 = QT_TRANSLATE_NOOP("Workbench", "&Flamingo")
-        t10 = QT_TRANSLATE_NOOP("Workbench", "&Fasteners")
+        t10 = QT_TRANSLATE_NOOP("Workbench", "Fas&teners")
         t11 = QT_TRANSLATE_NOOP("Workbench", "&Utils")
         t12 = QT_TRANSLATE_NOOP("Workbench", "Nudge")
 
@@ -461,8 +583,18 @@ class BIMWorkbench(Workbench):
         # https://github.com/FreeCAD/FreeCAD/issues/27984
         chk = (
             ("Arch_RebarTools", RebarGroupCommand),
+            ("BIM_ArcTools", BIM_ArcTools),
+            ("BIM_ArrayTools", BIM_ArrayTools),
+            ("BIM_AxisTools", BIM_AxisTools),
+            ("BIM_BooleanTools", BIM_BooleanTools),
+            ("BIM_CloneTools", BIM_CloneTools),
             ("BIM_Create2DViews", BIM_Create2DViews),
+            ("BIM_ExtrudeTools", BIM_ExtrudeTools),
             ("BIM_GenericTools", BIM_GenericTools),
+            ("BIM_IfcManageTools", BIM_IfcManageTools),
+            ("BIM_OffsetTools", BIM_OffsetTools),
+            ("BIM_ReportTools", BIM_ReportTools),
+            ("BIM_SplineTools", BIM_SplineTools),
         )
         for attr in ("draftingtools", "annotationtools", "bimtools", "modify"):
             lst = getattr(self, attr)
@@ -514,14 +646,28 @@ class BIMWorkbench(Workbench):
         from nativeifc import ifc_observer
         from draftutils import grid_observer
 
+        translate = FreeCAD.Qt.translate
+
         PARAMS = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/BIM")
 
         if hasattr(FreeCADGui, "draftToolBar"):
             FreeCADGui.draftToolBar.Activated()
         if hasattr(FreeCADGui, "Snapper"):
             FreeCADGui.Snapper.show()
-        WorkingPlane._view_observer_start()
-        grid_observer._view_observer_setup()
+        if hasattr(WorkingPlane, "_view_observer_start"):
+            WorkingPlane._view_observer_start()
+        else:
+            FreeCAD.Console.PrintWarning(
+                "Improper loading of WorkingPlane code. "
+                "The BIM Workbench will not work correctly.\n"
+            )
+        if hasattr(grid_observer, "_view_observer_setup"):
+            grid_observer._view_observer_setup()
+        else:
+            FreeCAD.Console.PrintWarning(
+                "Improper loading of grid_observer code. "
+                "The BIM Workbench will not work correctly.\n"
+            )
 
         if PARAMS.GetBool("FirstTime", True) and (not hasattr(FreeCAD, "TestEnvironment")):
             todo.ToDo.delay(FreeCADGui.runCommand, "BIM_Welcome")
@@ -546,9 +692,11 @@ class BIMWorkbench(Workbench):
 
         FreeCADGui.Control.addTaskWatcher(
             [
-                BimWatcher(self.draftingtools + self.annotationtools, "2D geometry"),
-                BimWatcher(self.bimtools, "3D/BIM geometry"),
-                BimWatcher(self.modify, "Modify", invert=True),
+                BimWatcher(
+                    self.draftingtools + self.annotationtools, translate("BIM", "2D Drafting")
+                ),
+                BimWatcher(self.bimtools, translate("BIM", "3D/BIM Geometry")),
+                BimWatcher(self.modify, translate("BIM", "Modify"), invert=True),
             ]
         )
 
@@ -607,8 +755,10 @@ class BIMWorkbench(Workbench):
             FreeCADGui.draftToolBar.Deactivated()
         if hasattr(FreeCADGui, "Snapper"):
             FreeCADGui.Snapper.hide()
-        WorkingPlane._view_observer_stop()
-        grid_observer._view_observer_setup()
+        if hasattr(WorkingPlane, "_view_observer_stop"):
+            WorkingPlane._view_observer_stop()
+        if hasattr(grid_observer, "_view_observer_setup"):
+            grid_observer._view_observer_setup()
 
         # print("Deactivating status icon")
         todo.ToDo.delay(BimStatus.setStatusIcons, False)
@@ -644,8 +794,19 @@ class BIMWorkbench(Workbench):
     def ContextMenu(self, recipient):
 
         import DraftTools
+        from draftutils import utils
 
         translate = FreeCAD.Qt.translate
+
+        if recipient == "View":
+            self.appendContextMenu(translate("BIM", "Snapping"), self.snapmenu)
+
+        if FreeCADGui.Selection.getSelection():
+            for obj in FreeCADGui.Selection.getSelection():
+                if utils.get_type(obj) != "Shape2DView":
+                    break
+            else:
+                self.appendContextMenu("", ["Draft_UpdateShape2DView"])
 
         if recipient == "Tree":
             groups = False
@@ -676,8 +837,7 @@ class BIMWorkbench(Workbench):
                 FreeCADGui.Selection.getSelection()[0].Name == "Trash"
             ):
                 self.appendContextMenu("", ["BIM_EmptyTrash"])
-        elif recipient == "View":
-            self.appendContextMenu(translate("BIM", "Snapping"), self.snapmenu)
+
         if FreeCADGui.Selection.getSelection():
             if FreeCADGui.Selection.getSelection()[0].Name != "Trash":
                 self.appendContextMenu("", ["BIM_Trash"])

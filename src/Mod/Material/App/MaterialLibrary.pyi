@@ -1,6 +1,8 @@
-from Base.Metadata import export, constmethod
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+from Base.Metadata import export
 from Base.BaseClass import BaseClass
-from typing import Final
+
 
 @export(
     Include="Mod/Material/App/MaterialLibrary.h",

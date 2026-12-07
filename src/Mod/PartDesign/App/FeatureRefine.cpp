@@ -50,7 +50,7 @@ FeatureRefine::FeatureRefine()
     );
     ADD_PROPERTY_TYPE(
         FuzzyTolerance,
-        (-1.0),
+        (0.0),
         "Part Design",
         (App::PropertyType)(App::Prop_None),
         "Fuzzy tolerance:\n"
@@ -105,7 +105,7 @@ TopoShape FeatureRefine::refineShapeIfActive(
     }
     catch (Standard_Failure& err) {
         if (onError == RefineErrorPolicy::Warn) {
-            Base::Console().warning(fmt::format("Refine failed: {}", err.GetMessageString()).c_str());
+            Base::Console().warning("Refine failed: {}", err.GetMessageString());
         }
         else {
             throw;

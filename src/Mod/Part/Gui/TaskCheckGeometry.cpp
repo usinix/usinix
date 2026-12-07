@@ -25,6 +25,7 @@
 #include <QCheckBox>
 #include <QCoreApplication>
 #include <QHeaderView>
+#include <QLabel>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QTextEdit>
@@ -38,7 +39,7 @@
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepCheck_Analyzer.hxx>
-#include <BRepCheck_ListIteratorOfListOfStatus.hxx>
+#include <BRepCheck_ListOfStatus.hxx>
 #include <BRepCheck_Result.hxx>
 #include <BRepTools_ShapeSet.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
@@ -453,8 +454,8 @@ void TaskCheckGeometryResults::goCheck()
 
     std::string scopeName {tr("Boolean operation check…").toStdString()};
 
-    Handle(Message_ProgressIndicator) theProgress
-        = new BOPProgressIndicator(tr("Check geometry"), Gui::getMainWindow());
+    Handle(Message_ProgressIndicator)
+        theProgress = new BOPProgressIndicator(tr("Check geometry"), Gui::getMainWindow());
     Message_ProgressRange theRange(theProgress->Start());
     Message_ProgressScope theScope(
         theRange,
@@ -597,7 +598,7 @@ void TaskCheckGeometryResults::goCheck()
 void TaskCheckGeometryResults::generateReport()
 {
     QString reportString = reportViewStrings.join(QLatin1String("\n"));
-    Base::Console().message(reportString.toStdString().c_str());
+    Base::Console().message("{}", reportString.toStdString());
 }
 
 
@@ -759,7 +760,7 @@ void TaskCheckGeometryResults::buildShapeContent(
     catch (Py::Exception&) {
         Base::PyException e;
         e.reportException();
-        stream << baseName.toLatin1().data() << std::endl;
+        stream << baseName.toUtf8().data() << std::endl;
         BRepTools_ShapeSet set;
         set.Add(shape);
         set.DumpExtent(stream);
@@ -984,7 +985,7 @@ void TaskCheckGeometryResults::currentRowChanged(const QModelIndex& current, con
                 // object might be "name (label)", so trim if necessary
                 int idx = object.indexOf(QLatin1String(" ("));
                 QString trimmed = (idx != -1) ? object.left(idx) : object;
-                Gui::Selection().addSelection(doc.toLatin1(), trimmed.toLatin1(), sub.toLatin1());
+                Gui::Selection().addSelection(doc.toUtf8(), trimmed.toUtf8(), sub.toUtf8());
             }
         }
     }
@@ -1451,7 +1452,7 @@ void TaskCheckGeometryDialog::onClicked(QAbstractButton* btn)
 void TaskCheckGeometryDialog::modifyStandardButtons(QDialogButtonBox* box)
 {
     okBtn = box->button(QDialogButtonBox::Ok);
-    okBtn->setText(tr("Run check"));
+    okBtn->setText(tr("Run Check"));
     settingsBtn = box->addButton(tr("Settings"), QDialogButtonBox::ActionRole);
     ParameterGrp::handle group = App::GetApplication()
                                      .GetUserParameter()

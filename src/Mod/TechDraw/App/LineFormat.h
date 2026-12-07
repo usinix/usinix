@@ -22,8 +22,7 @@
  *                                                                         *
  ***************************************************************************/
 
-#ifndef TECHDRAW_LINEFORMAT_H
-#define TECHDRAW_LINEFORMAT_H
+#pragma once
 
 #include <Mod/TechDraw/TechDrawGlobal.h>
 
@@ -46,6 +45,7 @@ public:
                const Base::Color& color,
                const bool visible,
                const int lineNumber);
+
    // TODO: phase out the old 4 parameter constructor
    LineFormat(const int style,
                const double weight,
@@ -92,6 +92,3 @@ private:
 };
 
 } //end namespace TechDraw
-
-#endif //TECHDRAW_LINEFORMAT_H
-

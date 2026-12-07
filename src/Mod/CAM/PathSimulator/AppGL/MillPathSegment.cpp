@@ -22,44 +22,43 @@
  *                                                                         *
  ***************************************************************************/
 
-#include "OpenGlWrapper.h"
 #include "MillPathSegment.h"
-#include "SimShapes.h"
-#include "linmath.h"
+
 #include "GlUtils.h"
+#include <cmath>
 #include <iostream>
+#include <numbers>
 
 constexpr auto pi = std::numbers::pi_v<float>;
 
 #define N_MILL_SLICES 8
 #define MAX_SEG_DEG (pi / 2.0f)   // 90 deg
-#define NIN_SEG_DEG (pi / 90.0f)  // 2 deg
+#define MIN_SEG_DEG (pi / 90.0f)  // 2 deg
 #define SWEEP_ARC_PAD 1.05f
 #define PX 0
 #define PY 1
 #define PZ 2
 
-
-namespace MillSim
+namespace CAMSimulator
 {
 
-bool IsVerticalMotion(MillMotion* m1, MillMotion* m2)
+bool IsVerticalMotion(const MillMotion& m1, const MillMotion& m2)
 {
-    return (m1->z != m2->z && EQ_FLOAT(m1->x, m2->x) && EQ_FLOAT(m1->y, m2->y));
+    return (m1.z != m2.z && EQ_FLOAT(m1.x, m2.x) && EQ_FLOAT(m1.y, m2.y));
 }
 
-bool IsArcMotion(MillMotion* m)
+bool IsArcMotion(const MillMotion& m)
 {
-    if (m->cmd != eRotateCCW && m->cmd != eRotateCW) {
+    if (m.cmd != eRotateCCW && m.cmd != eRotateCW) {
         return false;
     }
-    return fabs(m->i) > EPSILON || fabs(m->j) > EPSILON;
+    return fabs(m.i) > EPSILON || fabs(m.j) > EPSILON;
 }
 
 float MillPathSegment::mResolution = 1;
 float MillPathSegment::mSmallRadStep = (pi / 8);
 
-MillPathSegment::MillPathSegment(EndMill* _endmill, MillMotion* from, MillMotion* to)
+MillPathSegment::MillPathSegment(const EndMill& _endmill, const MillMotion& from, const MillMotion& to)
 {
     mat4x4_identity(mShearMat);
     MotionPosToVec(mStartPos, from);
@@ -69,11 +68,11 @@ MillPathSegment::MillPathSegment(EndMill* _endmill, MillMotion* from, MillMotion
     mZDistance = fabsf(mDiff[PY]);
     mXYZDistance = sqrtf(mXYDistance * mXYDistance + mDiff[PZ] * mDiff[PZ]);
     mXYAngle = atan2f(mDiff[PY], mDiff[PX]);
-    endmill = _endmill;
+    endmill = &_endmill;
     mStartAngRad = mStepAngRad = 0;
     if (IsArcMotion(to)) {
         mMotionType = MTCurved;
-        mRadius = sqrtf(to->j * to->j + to->i * to->i);
+        mRadius = sqrtf(to.j * to.j + to.i * to.i);
         mSmallRad = mRadius <= endmill->radius;
 
         if (mSmallRad) {
@@ -81,20 +80,15 @@ MillPathSegment::MillPathSegment(EndMill* _endmill, MillMotion* from, MillMotion
         }
         else {
             mStepAngRad = asinf(mResolution / mRadius);
-            if (mStepAngRad > MAX_SEG_DEG) {
-                mStepAngRad = MAX_SEG_DEG;
-            }
-            else if (mStepAngRad < NIN_SEG_DEG) {
-                mStepAngRad = NIN_SEG_DEG;
-            }
+            mStepAngRad = std::max(std::fmin(mStepAngRad, MAX_SEG_DEG), MIN_SEG_DEG);
         }
 
         MotionPosToVec(mCenter, from);
-        mCenter[PX] += to->i;
-        mCenter[PY] += to->j;
-        mArcDir = to->cmd == eRotateCCW ? -1.f : 1.f;
-        mStartAngRad = atan2f(mCenter[PX] - from->x, from->y - mCenter[PY]);
-        float endAng = atan2f(mCenter[PX] - to->x, to->y - mCenter[PY]);
+        mCenter[PX] += to.i;
+        mCenter[PY] += to.j;
+        mArcDir = to.cmd == eRotateCCW ? -1.f : 1.f;
+        mStartAngRad = atan2f(mCenter[PX] - from.x, from.y - mCenter[PY]);
+        float endAng = atan2f(mCenter[PX] - to.x, to.y - mCenter[PY]);
         mSweepAng = (mStartAngRad - endAng) * mArcDir;
         if (mSweepAng < EPSILON) {
             mSweepAng += pi * 2;
@@ -112,7 +106,6 @@ MillPathSegment::MillPathSegment(EndMill* _endmill, MillMotion* from, MillMotion
                 mDiff[PZ] / numSimSteps,
                 &mShape
             );
-            numSimSteps++;
         }
 
         isMultyPart = true;
@@ -137,13 +130,14 @@ MillPathSegment::MillPathSegment(EndMill* _endmill, MillMotion* from, MillMotion
             mShearMat[0][2] = mDiff[PZ] / mXYDistance;
         }
     }
+
+    assert(numSimSteps >= 0);
 }
 
 MillPathSegment::~MillPathSegment()
 {
     mShape.FreeResources();
 }
-
 
 void MillPathSegment::AppendPathPoints(std::vector<MillPathPosition>& pointsBuffer)
 {
@@ -152,7 +146,7 @@ void MillPathSegment::AppendPathPoints(std::vector<MillPathPosition>& pointsBuff
         float ang = mStartAngRad;
         float z = mStartPos[PZ];
         float zStep = mDiff[PZ] / numSimSteps;
-        for (int i = 1; i < numSimSteps; i++) {
+        for (int i = 1; i <= numSimSteps; i++) {
             ang -= mStepAngRad;
             z += zStep;
             mpPos.X = mCenter[PX] - sinf(ang) * mRadius;
@@ -187,12 +181,15 @@ void MillPathSegment::render(int step)
         mat4x4_rotate_Z(mat, mat, mStartAngRad - (step - 1) * mStepAngRad);
         mat4x4_rotate_Z(rmat, rmat, mStartAngRad - (step - 1) * mStepAngRad);
 
-        if (mSmallRad || step == numSimSteps) {
-            mat4x4_translate_in_place(mat, 0, mRadius, 0);
-            endmill->toolShape.Render(mat, rmat);
-        }
-        else {
+        if (!mSmallRad) {
             mShape.Render(mat, rmat);
+        }
+        // a tight arc stamps the whole tool at each step's end; a wide one only at its last
+        if (mSmallRad || step == numSimSteps) {
+            mat4x4_rotate_Z(mat, mat, -mStepAngRad);
+            mat4x4_rotate_Z(rmat, rmat, -mStepAngRad);
+            mat4x4_translate_in_place(mat, 0, mRadius, mDiff[PZ] / numSimSteps);
+            endmill->toolShape.Render(mat, rmat);
         }
     }
     else {
@@ -231,7 +228,12 @@ void MillPathSegment::GetHeadPosition(vec3 headPos)
 {
     if (mMotionType == MTCurved) {
         float angRad = mStartAngRad - mStepNumber * mStepAngRad;
-        vec3_set(mHeadPos, -mRadius * sinf(angRad), mRadius * cosf(angRad), 0);
+        vec3_set(
+            mHeadPos,
+            -mRadius * sinf(angRad),
+            mRadius * cosf(angRad),
+            mDiff[PZ] * mStepNumber / numSimSteps
+        );
         vec3_add(mHeadPos, mHeadPos, mCenter);
     }
     else {
@@ -241,6 +243,7 @@ void MillPathSegment::GetHeadPosition(vec3 headPos)
     }
     vec3_dup(headPos, mHeadPos);
 }
+
 float MillPathSegment::SetQuality(float quality, float maxStockDimension)
 {
     mResolution = maxStockDimension * 0.05 / quality;
@@ -259,4 +262,5 @@ float MillPathSegment::SetQuality(float quality, float maxStockDimension)
     }
     return mResolution;
 }
-}  // namespace MillSim
+
+}  // namespace CAMSimulator

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2002 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -32,22 +34,24 @@
 #  define WINVER 0x502 // needed for SetDllDirectory
 #  include <Windows.h>
 # endif
+
 # include <boost/algorithm/string.hpp>
 # include <boost/program_options.hpp>
 # include <boost/date_time/posix_time/posix_time.hpp>
 # include <boost/scope_exit.hpp>
 # include <chrono>
-# include <random>
+#include <format>
+# include <optional>
 # include <memory>
 # include <utility>
 # include <set>
+# include <string>
 # include <list>
 # include <algorithm>
 # include <iostream>
 # include <map>
 # include <tuple>
 # include <vector>
-# include <fmt/format.h>
 
 #ifdef FC_OS_WIN32
 # include <Shlobj.h>
@@ -63,17 +67,18 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QProcessEnvironment>
-#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <LibraryVersions.h>
 
 #include <App/MaterialPy.h>
 #include <App/MetadataPy.h>
-// FreeCAD Base header
+// FreeCAD Base headers
 #include <Base/AxisPy.h>
 #include <Base/BaseClass.h>
 #include <Base/BoundBoxPy.h>
+#include <Base/CrashReporter/Manager.h>
+#include <Base/CrashReporter/Writer.h>
 #include <Base/ConsoleObserver.h>
 #include <Base/ServiceProvider.h>
 #include <Base/CoordinateSystemPy.h>
@@ -81,36 +86,48 @@
 #include <Base/ExceptionFactory.h>
 #include <Base/FileInfo.h>
 #include <Base/GeometryPyCXX.h>
+#include <Base/CrashReporter/CrashFramePy.h>
+#include <Base/CrashReporter/CrashReportPy.h>
 #include <Base/Interpreter.h>
 #include <Base/MatrixPy.h>
+#include <Base/NumericFormatting.h>
 #include <Base/QuantityPy.h>
-#include <Base/Parameter.h>
+#include <Base/ParameterPy.h>
 #include <Base/Persistence.h>
 #include <Base/PlacementPy.h>
 #include <Base/PrecisionPy.h>
 #include <Base/ProgressIndicatorPy.h>
 #include <Base/RotationPy.h>
+#include <Base/ConsoleModulePy.h>
 #include <Base/UniqueNameManager.h>
+#include <Base/TimeInfo.h>
+#include <Base/SystemHandler.h>
 #include <Base/Tools.h>
 #include <Base/Translate.h>
 #include <Base/Type.h>
 #include <Base/TypePy.h>
 #include <Base/UnitPy.h>
 #include <Base/UnitsApi.h>
+#include <Base/UnitsModulePy.h>
 #include <Base/VectorPy.h>
 
 #include "Annotation.h"
 #include "Application.h"
 #include "ApplicationDirectories.h"
 #include "ApplicationDirectoriesPy.h"
+#include "ApplicationPy.h"
+#include "FreeCADModulePy.h"
 #include "CleanupProcess.h"
 #include "ComplexGeoData.h"
+#include "ConsoleQtBridge.h"
+#include "TranslationQtBridge.h"
 #include "Services.h"
 #include "DocumentObjectFileIncluded.h"
 #include "DocumentObjectGroup.h"
 #include "DocumentObjectGroupPy.h"
 #include "DocumentObserver.h"
 #include "DocumentPy.h"
+#include "DocumentSettingsPy.h"
 #include "ExpressionParser.h"
 #include "FeatureTest.h"
 #include "FeaturePython.h"
@@ -127,6 +144,7 @@
 #include "Datums.h"
 #include "OriginGroupExtension.h"
 #include "OriginGroupExtensionPy.h"
+#include "ProgramInformation.h"
 #include "SuppressibleExtension.h"
 #include "Part.h"
 #include "GeoFeaturePy.h"
@@ -144,10 +162,7 @@
 #include "Transactions.h"
 #include "VRMLObject.h"
 
-// If you stumble here, run the target "BuildExtractRevision" on Windows systems
-// or the Python script "SubWCRev.py" on Linux based systems which builds
-// src/Build/Version.h. Or create your own from src/Build/Version.h.in!
-#include <Build/Version.h>
+#include <Base/Version.h>
 #include "Branding.h"
 
 
@@ -158,23 +173,120 @@
 
 #include "SafeMode.h"
 
-#ifdef _MSC_VER // New handler for Microsoft Visual C++ compiler
-# pragma warning( disable : 4535 )
-# if !defined(_DEBUG) && defined(HAVE_SEH)
-# define FC_SE_TRANSLATOR
-# endif
-
-# include <new.h>
-# include <eh.h> // VC exception handling
-#else // Ansi C/C++ new handler
-# include <new>
+#ifdef FC_OS_WIN32
+#include <windows.h>
 #endif
+
+std::optional<std::string> getenvUTF8(const char* name) {
+#ifdef FC_OS_WIN32
+    int wideLength = MultiByteToWideChar(CP_UTF8, 0, name, -1, nullptr, 0);
+    std::wstring wideName(wideLength ? wideLength - 1 : 0, L'\0');
+    if (wideLength) {
+        MultiByteToWideChar(CP_UTF8, 0, name, -1, wideName.data(), wideLength);
+    }
+
+    DWORD needed = GetEnvironmentVariableW(wideName.c_str(), nullptr, 0);
+    if (needed == 0) {
+        return std::nullopt;
+    }
+
+    std::wstring wideValue(needed, L'\0');
+    DWORD written = GetEnvironmentVariableW(wideName.c_str(), wideValue.data(), needed);
+    if (written == 0) {
+        return std::nullopt;
+    }
+    wideValue.resize(written);
+    return Base::Tools::wstringToString(wideValue);
+#else
+    if (const char* v = std::getenv(name)) {
+        return std::string(v);
+    }
+    return std::nullopt;
+#endif
+}
 
 FC_LOG_LEVEL_INIT("App", true, true)
 
 using namespace App;
 namespace sp = std::placeholders;
 namespace fs = std::filesystem;
+
+namespace
+{
+
+RecomputeRequest takeNextRecomputeRequest(std::deque<RecomputeRequest>& requests)
+{
+    RecomputeRequest request = std::move(requests.front());
+    requests.pop_front();
+    return request;
+}
+
+bool requestTargetsDocument(const RecomputeRequest& request, const std::string& documentName)
+{
+    return request.documentName == documentName;
+}
+
+bool documentCanRecomputeOnWorker(const Document& document)
+{
+    try {
+        const auto& objects = document.getObjects();
+        std::vector<DocumentObject*> recomputeRoots(objects.begin(), objects.end());
+        const auto recomputeObjects = Document::getDependencyList(recomputeRoots, Document::DepSort);
+
+        return std::ranges::all_of(recomputeObjects, [](const DocumentObject* object) {
+            return object && object->canRecomputeOnWorker();
+        });
+    }
+    catch (const Base::BadGraphError&) {
+        return false;
+    }
+}
+
+void reportRecomputeException(const Base::Exception& exception)
+{
+    if (App::MainThreadSignalConfig::hasHooks()) {
+        if (auto* app = QCoreApplication::instance()) {
+            QMetaObject::invokeMethod(
+                app,
+                [exception]() mutable { exception.reportException(); },
+                Qt::QueuedConnection
+            );
+            return;
+        }
+    }
+
+    exception.reportException();
+}
+
+RecomputeResult processRecomputeRequest(RecomputeRequest& request)
+{
+    RecomputeResult result;
+
+    try {
+        if (Document* document = request.resolveDocument()) {
+            document->recompute({}, request.force, nullptr, request.options);
+        }
+
+        if (DocumentObject* documentObject = request.resolveDocumentObject()) {
+            documentObject->recomputeFeature(request.recursive);
+        }
+    }
+    catch (Base::BadGraphError& exception) {
+        result.exception = std::make_unique<Base::BadGraphError>(std::move(exception));
+        result.failure = RecomputeFailure::DependencyCycle;
+        result.success = false;
+    }
+    catch (Base::Exception& exception) {
+        reportRecomputeException(exception);
+        result.exception = std::make_unique<Base::Exception>(std::move(exception));
+        result.failure = RecomputeFailure::Exception;
+        result.success = false;
+    }
+
+    return result;
+}
+
+}  // namespace
 
 //==========================================================================
 // Application
@@ -188,28 +300,55 @@ Base::ConsoleObserverFile *Application::_pConsoleObserverFile = nullptr;
 AppExport std::map<std::string, std::string> Application::mConfig;
 std::unique_ptr<ApplicationDirectories> Application::_appDirs;
 
+RecomputeRequest RecomputeRequest::fromDocument(const Document& document, bool force, int options)
+{
+    RecomputeRequest request;
+    request.documentName = document.getName();
+    request.force = force;
+    request.options = options;
+    return request;
+}
+
+RecomputeRequest RecomputeRequest::fromDocumentObject(const DocumentObject& documentObject, bool recursive)
+{
+    RecomputeRequest request;
+
+    if (const Document* document = documentObject.getDocument()) {
+        request.documentName = document->getName();
+    }
+
+    request.documentObjectName = documentObject.getNameInDocument();
+    request.recursive = recursive;
+    return request;
+}
+
+Document* RecomputeRequest::resolveDocument() const
+{
+    if (documentName.empty()) {
+        return nullptr;
+    }
+
+    return GetApplication().getDocument(documentName.c_str());
+}
+
+DocumentObject* RecomputeRequest::resolveDocumentObject() const
+{
+    if (documentObjectName.empty()) {
+        return nullptr;
+    }
+
+    if (Document* document = resolveDocument()) {
+        return document->getObject(documentObjectName.c_str());
+    }
+
+    return nullptr;
+}
+
 
 //**************************************************************************
 // Construction and destruction
 
 // clang-format off
-PyDoc_STRVAR(FreeCAD_doc,
-     "The functions in the FreeCAD module allow working with documents.\n"
-     "The FreeCAD instance provides a list of references of documents which\n"
-     "can be addressed by a string. Hence the document name must be unique.\n"
-     "\n"
-     "The document has the read-only attribute FileName which points to the\n"
-     "file the document should be stored to.\n"
-    );
-
-PyDoc_STRVAR(Console_doc,
-    "FreeCAD Console module.\n\n"
-    "The Console module contains functions to manage log entries, messages,\n"
-    "warnings and errors.\n"
-    "There are also functions to get/set the status of the observers used as\n"
-    "logging interfaces."
-    );
-
 PyDoc_STRVAR(Base_doc,
     "The Base module contains the classes for the geometric basics\n"
     "like vector, matrix, bounding box, placement, rotation, axis, ...\n"
@@ -229,19 +368,18 @@ init_freecad_base_module(void)
     return PyModule_Create(&BaseModuleDef);
 }
 
-// Set in inside Application
-static PyMethodDef* ApplicationMethods = nullptr;
-
 PyMODINIT_FUNC
 init_freecad_module(void)
 {
     static struct PyModuleDef FreeCADModuleDef = {
         PyModuleDef_HEAD_INIT,
-        "FreeCAD", FreeCAD_doc, -1,
-        ApplicationMethods,
+        "FreeCAD", App::FreeCADModulePy::moduleDocumentation(), -1,
+        nullptr,
         nullptr, nullptr, nullptr, nullptr
     };
-    return PyModule_Create(&FreeCADModuleDef);
+    PyObject* module = PyModule_Create(&FreeCADModuleDef);
+    App::FreeCADModulePy::addModuleMethods(module);
+    return module;
 }
 
 PyMODINIT_FUNC
@@ -263,10 +401,22 @@ Application::Application(std::map<std::string,std::string> &mConfig)
     mpcPramManager["System parameter"] = _pcSysParamMngr;
     mpcPramManager["User parameter"] = _pcUserParamMngr;
 
+    _stopRecomputeThread = false;
+    _recomputeThread = std::thread(&Application::recomputeWorker, this);
+
     setupPythonTypes();
 }
 
-Application::~Application() = default;
+Application::~Application()
+{
+    // Signal the recompute worker thread to stop and join it.
+    _stopRecomputeThread = true;
+    _recomputeRequestAvailable.notify_all();
+
+    if (_recomputeThread.joinable()) {
+        _recomputeThread.join();
+    }
+}
 
 void Application::setupPythonTypes()
 {
@@ -274,7 +424,6 @@ void Application::setupPythonTypes()
     Base::PyGILStateLocker lock;
     PyObject* modules = PyImport_GetModuleDict();
 
-    ApplicationMethods = Application::Methods;
     PyObject* pAppModule = PyImport_ImportModule ("FreeCAD");
     if (!pAppModule) {
         PyErr_Clear();
@@ -286,11 +435,12 @@ void Application::setupPythonTypes()
     // clang-format off
     static struct PyModuleDef ConsoleModuleDef = {
         PyModuleDef_HEAD_INIT,
-        "__FreeCADConsole__", Console_doc, -1,
-        Base::ConsoleSingleton::Methods,
+        "__FreeCADConsole__", Base::ConsoleModulePy::moduleDocumentation(), -1,
+        nullptr,
         nullptr, nullptr, nullptr, nullptr
     };
     PyObject* pConsoleModule = PyModule_Create(&ConsoleModuleDef);
+    Base::ConsoleModulePy::addModuleMethods(pConsoleModule);
 
     // fake Image module
     PyObject* imageModule = init_image_module();
@@ -307,6 +457,8 @@ void Application::setupPythonTypes()
     Base::InterpreterSingleton::addType(&Base::PlacementPy::Type, pAppModule, "Placement");
     Base::InterpreterSingleton::addType(&Base::RotationPy::Type, pAppModule, "Rotation");
     Base::InterpreterSingleton::addType(&Base::AxisPy::Type, pAppModule, "Axis");
+    Base::InterpreterSingleton::addType(&Base::CrashReportPy::Type, pAppModule, "CrashReport");
+    Base::InterpreterSingleton::addType(&Base::CrashFramePy::Type, pAppModule, "CrashFrame");
 
     // Note: Create an own module 'Base' which should provide the python
     // binding classes from the base module. At a later stage we should
@@ -346,6 +498,7 @@ void Application::setupPythonTypes()
     Base::InterpreterSingleton::addType(&PropertyContainerPy::Type, pAppModule, "PropertyContainer");
     Base::InterpreterSingleton::addType(&ExtensionContainerPy::Type, pAppModule, "ExtensionContainer");
     Base::InterpreterSingleton::addType(&DocumentPy::Type, pAppModule, "Document");
+    Base::InterpreterSingleton::addType(&DocumentSettingsPy::Type, pAppModule, "DocumentSettings");
     Base::InterpreterSingleton::addType(&DocumentObjectPy::Type, pAppModule, "DocumentObject");
     Base::InterpreterSingleton::addType(&DocumentObjectGroupPy::Type, pAppModule, "DocumentObjectGroup");
     Base::InterpreterSingleton::addType(&GeoFeaturePy::Type, pAppModule, "GeoFeature");
@@ -357,6 +510,10 @@ void Application::setupPythonTypes()
     Base::InterpreterSingleton::addType(&GeoFeatureGroupExtensionPy::Type, pAppModule, "GeoFeatureGroupExtension");
     Base::InterpreterSingleton::addType(&OriginGroupExtensionPy::Type, pAppModule, "OriginGroupExtension");
     Base::InterpreterSingleton::addType(&LinkBaseExtensionPy::Type, pAppModule, "LinkBaseExtension");
+
+    Base::ParameterGrpPy::init_type();
+    Base::InterpreterSingleton::addType(Base::ParameterGrpPy::type_object(),
+        pAppModule, "ParameterGrp");
 
     //insert Base and Console
     Py_INCREF(pBaseModule);
@@ -372,11 +529,12 @@ void Application::setupPythonTypes()
     //insert Units module
     static struct PyModuleDef UnitsModuleDef = {
         PyModuleDef_HEAD_INIT,
-        "Units", "The Unit API", -1,
-        Base::UnitsApi::Methods,
+        "Units", Base::UnitsModulePy::moduleDocumentation(), -1,
+        nullptr,
         nullptr, nullptr, nullptr, nullptr
     };
     PyObject* pUnitsModule = PyModule_Create(&UnitsModuleDef);
+    Base::UnitsModulePy::addModuleMethods(pUnitsModule);
     Base::InterpreterSingleton::addType(&Base::QuantityPy  ::Type,pUnitsModule,"Quantity");
     // make sure to set the 'nb_true_divide' slot
     Base::InterpreterSingleton::addType(&Base::UnitPy      ::Type,pUnitsModule,"Unit");
@@ -391,6 +549,7 @@ void Application::setupPythonTypes()
     Base::Vector2dPy::init_type();
     Base::InterpreterSingleton::addType(Base::Vector2dPy::type_object(),
         pBaseModule,"Vector2d");
+
     // clang-format on
 }
 
@@ -423,14 +582,6 @@ void Application::setupPythonException(PyObject* module)
 
 //**************************************************************************
 // Interface
-
-/// get called by the document when the name is changing
-void Application::renameDocument(const char *OldName, const char *NewName)
-{
-    (void)OldName;
-    (void)NewName;
-    throw Base::RuntimeError("Renaming document internal name is no longer allowed!");
-}
 
 Document* Application::newDocument(const char * proposedName, const char * proposedLabel, DocumentInitFlags CreateFlags)
 {
@@ -517,8 +668,17 @@ Document* Application::newDocument(const char * proposedName, const char * propo
     return doc;
 }
 
+bool Application::closeDocument(const Document* doc)
+{
+    return closeDocument(doc->getName());
+}
+
 bool Application::closeDocument(const char* name)
 {
+    const std::string documentName(name);
+
+    cancelRecomputeRequestsForDocument(documentName);
+
     const auto pos = DocMap.find( name );
     if (pos == DocMap.end()) // no such document
         return false;
@@ -562,6 +722,10 @@ Document* Application::getDocument(const char *Name) const
         return nullptr;
 
     return pos->second;
+}
+Document* Application::getDocumentOrActive(const char *Name) const
+{
+    return !Base::Tools::isNullOrEmpty(Name) ? getDocument(Name) : getActiveDocument();
 }
 
 const char * Application::getDocumentName(const Document* doc) const
@@ -638,20 +802,99 @@ bool Application::isClosingAll() const {
     return _isClosingAll;
 }
 
-struct DocTiming {
-    FC_DURATION_DECLARE(d1);
-    FC_DURATION_DECLARE(d2);
-    DocTiming() {
-        FC_DURATION_INIT(d1);
-        FC_DURATION_INIT(d2);
+bool Application::isAsyncRecomputeEnabled()
+{
+    static const ParameterGrp::handle hGrp = GetParameterGroupByPath(
+        "User parameter:BaseApp/Preferences/Document"
+    );
+    bool enableAsyncRecompute = hGrp->GetBool("EnableAsyncRecompute", true);
+    return enableAsyncRecompute;
+}
+
+bool Application::isFineGrainedRecomputeEnabled()
+{
+    static const ParameterGrp::handle hGrp = GetParameterGroupByPath(
+        "User parameter:BaseApp/Preferences/General"
+    );
+    bool enableFineGrainedRecompute = hGrp->GetBool("FineGrainedRecompute", true);
+    return enableFineGrainedRecompute;
+}
+
+bool Application::canRecomputeRequestOnWorker(const RecomputeRequest& req) const
+{
+    if (DocumentObject* documentObject = req.resolveDocumentObject()) {
+        return documentObject->canRecomputeOnWorker();
     }
+
+    Document* document = req.resolveDocument();
+    return !document || documentCanRecomputeOnWorker(*document);
+}
+
+void Application::queueRecomputeRequest(RecomputeRequest req)
+{
+    if (!canRecomputeRequestOnWorker(req)) {
+        RecomputeResult result;
+
+        // Requests that are not worker-safe stay on the caller thread unless a
+        // GUI main-thread hop is required. In App-only/headless mode there are
+        // no GUI hooks, so processing inline preserves the "stay off the
+        // worker" guarantee without inventing a synthetic main thread.
+        if (App::MainThreadSignalConfig::hasHooks()
+            && !App::MainThreadSignalConfig::isMainThread()) {
+            App::MainThreadSignalConfig::invoke(
+                [&req, &result]() { result = processRecomputeRequest(req); },
+                /*blocking=*/true
+            );
+        }
+        else {
+            result = processRecomputeRequest(req);
+        }
+
+        if (req.callback) {
+            req.callback(req, result);
+        }
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(_recomputeMutex);
+        _recomputeRequests.push_back(std::move(req));
+    }
+    notifyRecomputeWorker();
+}
+
+void Application::cancelRecomputeRequestsForDocument(const std::string& documentName)
+{
+    if (documentName.empty()) {
+        return;
+    }
+
+    std::unique_lock<std::mutex> lock(_recomputeMutex);
+    _recomputeStateChanged.wait(lock, [this, &documentName] {
+        return !_recomputeDocumentsInProgress.contains(documentName);
+    });
+
+    // Cancellation runs on document-close boundaries, so a linear scan keeps
+    // the queue simple without affecting the steady-state worker path.
+    std::erase_if(_recomputeRequests, [&documentName](const RecomputeRequest& request) {
+        return requestTargetsDocument(request, documentName);
+    });
+}
+
+struct DocTiming {
+    std::chrono::duration<double> d1;
+    std::chrono::duration<double> d2;
+    DocTiming()
+        : d1(std::chrono::duration<double>(0))
+        , d2(std::chrono::duration<double>(0))
+    {}
 };
 
 class DocOpenGuard {
 public:
     bool &flag;
-    boost::signals2::signal<void ()> &signal;
-    DocOpenGuard(bool &f, boost::signals2::signal<void ()> &s)
+    fastsignals::signal<void ()> &signal;
+    DocOpenGuard(bool &f, fastsignals::signal<void ()> &s)
         :flag(f),signal(s)
     {
         flag = true;
@@ -744,7 +987,7 @@ std::vector<Document*> Application::openDocuments(const std::vector<std::string>
 
     std::map<DocumentT, DocTiming> timings;
 
-    FC_TIME_INIT(t);
+    Base::TimeTracker tracker("Application::openDocuments");
 
     std::vector<DocumentT> openedDocs;
 
@@ -770,8 +1013,8 @@ std::vector<Document*> Application::openDocuments(const std::vector<std::string>
                     }
                 }
 
-                FC_TIME_INIT(t1);
                 DocTiming timing;
+                std::chrono::high_resolution_clock::time_point startTime = std::chrono::high_resolution_clock::now();
 
                 const char *path = name.c_str();
                 const char *label = nullptr;
@@ -784,7 +1027,7 @@ std::vector<Document*> Application::openDocuments(const std::vector<std::string>
                 }
 
                 auto doc = openDocumentPrivate(path, name.c_str(), label, isMainDoc, initFlags, std::move(objNames));
-                FC_DURATION_PLUS(timing.d1,t1);
+                timing.d1 += std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::high_resolution_clock::now() - startTime);
                 if (doc) {
                     timings[doc].d1 += timing.d1;
                     newDocs.emplace(doc);
@@ -801,7 +1044,7 @@ std::vector<Document*> Application::openDocuments(const std::vector<std::string>
                 if (errs && isMainDoc)
                     (*errs)[count] = e.what();
                 else
-                    Base::Console().error("Exception opening file: %s [%s]\n", name.c_str(), e.what());
+                    Base::Console().error("Exception opening file: {} [{}]\n", name, e.what());
             }
             catch (const std::exception &e) {
                 if (!errs && isMainDoc)
@@ -809,7 +1052,7 @@ std::vector<Document*> Application::openDocuments(const std::vector<std::string>
                 if (errs && isMainDoc)
                     (*errs)[count] = e.what();
                 else
-                    Base::Console().error("Exception opening file: %s [%s]\n", name.c_str(), e.what());
+                    Base::Console().error("Exception opening file: {} [{}]\n", name, e.what());
             }
             catch (...) {
                 if (errs) {
@@ -873,7 +1116,8 @@ std::vector<Document*> Application::openDocuments(const std::vector<std::string>
             }
 
             auto &timing = timings[doc];
-            FC_TIME_INIT(t1);
+            std::chrono::high_resolution_clock::time_point startTime = std::chrono::high_resolution_clock::now();
+
             // Finalize document restoring with the correct order
             if(doc->afterRestore(true)) {
                 openedDocs.emplace_back(doc);
@@ -890,7 +1134,7 @@ std::vector<Document*> Application::openDocuments(const std::vector<std::string>
                 _pendingDocs.emplace_back(doc->FileName.getValue());
                 _pendingDocMap.erase(doc->FileName.getValue());
             }
-            FC_DURATION_PLUS(timing.d2,t1);
+            timing.d2 += std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::high_resolution_clock::now() - startTime);
             seq.next();
         }
         // Close the document for reloading
@@ -910,11 +1154,10 @@ std::vector<Document*> Application::openDocuments(const std::vector<std::string>
 
     for (auto &doc : openedDocs) {
         auto &timing = timings[doc];
-        FC_DURATION_LOG(timing.d1, doc.getDocumentName() << " restore");
-        FC_DURATION_LOG(timing.d2, doc.getDocumentName() << " postprocess");
+        Base::Console().log("{} restore time: {}\n", doc.getDocumentName(), timing.d1.count());
+        Base::Console().log("{} postprocess time: {}\n", doc.getDocumentName(), timing.d2.count());
     }
-    FC_TIME_LOG(t,"total");
-    PropertyLinkBase::updateAllElementReferences();
+    PropertyLinkBase::updateAllElementReferences(openedDocs);
     _isRestoring = false;
 
     signalFinishOpenDocument();
@@ -962,7 +1205,7 @@ Document* Application::openDocumentPrivate(const char * FileName,
                         // add it to _pendingDocsReopen to delay reloading.
                         for(auto obj2 : doc->getObjects())
                             objNames.emplace_back(obj2->getNameInDocument());
-                        _pendingDocMap[doc->FileName.getValue()] = std::move(objNames);
+                        _pendingDocMap[doc->FileName.getValue()] = objNames;
                         break;
                     }
                 }
@@ -1099,19 +1342,18 @@ Application::TransactionSignaller::~TransactionSignaller() {
     }
 }
 
-int64_t Application::applicationPid()
+int64_t Application::uniqueInstanceId()
 {
-    static int64_t randomNumber = []() {
+    static int64_t uniqueId = []() {
         const auto tp = std::chrono::high_resolution_clock::now();
         const auto dur = tp.time_since_epoch();
-        const auto seed = dur.count();
-        std::mt19937 generator(static_cast<unsigned>(seed));
-        constexpr int64_t minValue {1};
-        constexpr int64_t maxValue {1000000};
-        std::uniform_int_distribution<int64_t> distribution(minValue, maxValue);
-        return distribution(generator);
+        // Mix up the bits. Smallest implementation of a xorshift64 there is.
+        auto hash = static_cast<int64_t>(dur.count());
+        hash ^= hash << 7;
+        hash ^= hash >> 9;
+        return hash & 0x7FFFFFFFFFFFFFFFULL;
     }();
-    return randomNumber;
+    return uniqueId;
 }
 
 std::string Application::getHomePath()
@@ -1132,15 +1374,12 @@ std::string Application::getNameWithVersion()
     auto minor = config["BuildVersionMinor"];
     auto point = config["BuildVersionPoint"];
     auto suffix = config["BuildVersionSuffix"];
-    return fmt::format("{} {}.{}.{}{}", appname, major, minor, point, suffix);
+    return std::format("{} {}.{}.{}{}", appname, major, minor, point, suffix);
 }
 
 bool Application::isDevelopmentVersion()
 {
-    static std::string suffix = []() constexpr {
-        return FCVersionSuffix;
-    }();
-    return suffix == "dev";
+    return Base::FCVersionInfo::IsDevelopmentVersion();
 }
 
 const std::unique_ptr<ApplicationDirectories>& Application::directories() {
@@ -1307,11 +1546,11 @@ Base::Reference<ParameterGrp>  Application::GetParameterGroupByPath(const char* 
     return It->second->GetGroup(cName.c_str());
 }
 
-void Application::addImportType(const char* Type, const char* ModuleName)
+void Application::addImportType(const char* filter, const char* moduleName)
 {
     FileTypeItem item;
-    item.filter = Type;
-    item.module = ModuleName;
+    item.filter = filter;
+    item.module = moduleName;
 
     // Extract each filetype from 'Type' literal
     std::string::size_type pos = item.filter.find("*.");
@@ -1324,8 +1563,8 @@ void Application::addImportType(const char* Type, const char* ModuleName)
     }
 
     // Due to branding stuff replace "FreeCAD" with the branded application name
-    if (strncmp(Type, "FreeCAD", 7) == 0) {
-        std::string AppName = Config()["ExeName"];
+    if (strncmp(filter, "FreeCAD", 7) == 0) {
+        std::string AppName = getExecutableName();
         AppName += item.filter.substr(7);
         item.filter = std::move(AppName);
         // put to the front of the array
@@ -1336,11 +1575,11 @@ void Application::addImportType(const char* Type, const char* ModuleName)
     }
 }
 
-void Application::changeImportModule(const char* Type, const char* OldModuleName, const char* NewModuleName)
+void Application::changeImportModule(const char* filter, const char* oldModuleName, const char* newModuleName)
 {
     for (auto& it : _mImportTypes) {
-        if (it.filter == Type && it.module == OldModuleName) {
-            it.module = NewModuleName;
+        if (it.filter == filter && it.module == oldModuleName) {
+            it.module = newModuleName;
             break;
         }
     }
@@ -1423,11 +1662,11 @@ std::map<std::string, std::string> Application::getImportFilters() const
     return filter;
 }
 
-void Application::addExportType(const char* Type, const char* ModuleName)
+void Application::addExportType(const char* filter, const char* moduleName)
 {
     FileTypeItem item;
-    item.filter = Type;
-    item.module = ModuleName;
+    item.filter = filter;
+    item.module = moduleName;
 
     // Extract each filetype from 'Type' literal
     std::string::size_type pos = item.filter.find("*.");
@@ -1440,8 +1679,8 @@ void Application::addExportType(const char* Type, const char* ModuleName)
     }
 
     // Due to branding stuff replace "FreeCAD" with the branded application name
-    if (strncmp(Type, "FreeCAD", 7) == 0) {
-        std::string AppName = Config()["ExeName"];
+    if (strncmp(filter, "FreeCAD", 7) == 0) {
+        std::string AppName = getExecutableName();
         AppName += item.filter.substr(7);
         item.filter = std::move(AppName);
         // put to the front of the array
@@ -1452,11 +1691,122 @@ void Application::addExportType(const char* Type, const char* ModuleName)
     }
 }
 
-void Application::changeExportModule(const char* Type, const char* OldModuleName, const char* NewModuleName)
+namespace {
+    // To enable changing languages while the program is running, cache the translatable export type
+    // entries so that their addition can be "replayed" when the language changes (after removing
+    // the originals).
+
+    // Given a description string and a list of extensions, construct a type string that Qt's file
+    // dialogs will recognize
+    void appendTypeString(std::string &description, const std::vector<std::string> &extensions) {
+        description = std::format("{} (*.{})", description, Base::Tools::joinFormatted(extensions, " *."));
+    }
+
+    struct TranslatableTypeCacheEntry {
+        std::string description;
+        const std::vector<std::string> extensions;
+        std::string moduleName;
+        std::string filter;  // the translated filter as it was registered
+    };
+
+    class TranslatableTypeCache {
+    public:
+        TranslatableTypeCache() = default;
+        void addCacheEntry(TranslatableTypeCacheEntry entry) {
+            _cache.push_back(std::move(entry));
+        }
+        std::vector<TranslatableTypeCacheEntry> getCache() const {
+            return _cache;
+        }
+        void clear()
+        {
+            _cache.clear();
+        }
+        // Change the module of the entry with the given filter, which may be either translated or
+        // untranslated, so that replaying the entry keeps the change. Returns the translated filter
+        // of the changed entry, or an empty string if there is no such entry.
+        std::string changeModule(const std::string &filter,
+                                 const std::string &oldModuleName,
+                                 const std::string &newModuleName)
+        {
+            for (auto &entry : _cache) {
+                std::string untranslatedFilter = entry.description;
+                appendTypeString(untranslatedFilter, entry.extensions);
+                if ((entry.filter == filter || untranslatedFilter == filter)
+                    && entry.moduleName == oldModuleName) {
+                    entry.moduleName = newModuleName;
+                    return entry.filter;
+                }
+            }
+            return {};
+        }
+    private:
+        std::vector<TranslatableTypeCacheEntry> _cache;
+    };
+
+    TranslatableTypeCache translatableExportTypeCache;
+}
+
+void Application::addTranslatableExportType(const std::string &description,
+                                            const std::vector<std::string> &extensions,
+                                            const std::string &moduleName)
 {
+    assert(!extensions.empty());  // Programming error, there must be extensions
+
+    // Branding: replace "FreeCAD" in a file type description with the branded application name
+    auto replaceFreeCAD =
+    [](std::string& s)
+    {
+        constexpr std::string_view freecad = "FreeCAD";
+        if (auto pos = s.find(freecad); pos != std::string::npos) {
+            s.replace(pos, freecad.size(), getExecutableName());
+            return true;  // Contained the app name
+        }
+        return false;  // Did NOT contain the app name
+    };
+
+    auto translatedDescription = QCoreApplication::translate("FileFormat", description.c_str()).toStdString();
+    bool containsAppName = replaceFreeCAD(translatedDescription);  // Run *AFTER* translation
+    appendTypeString(translatedDescription, extensions);
+    translatableExportTypeCache.addCacheEntry({description, extensions, moduleName, translatedDescription});
+
+    FileTypeItem item;
+    item.filter = translatedDescription;
+    item.module = moduleName;
+    item.types = extensions;
+    item.translatable = true;
+
+    if (containsAppName) {
+        // put to the front of the array
+        _mExportTypes.insert(_mExportTypes.begin(),std::move(item));
+    }
+    else {
+        _mExportTypes.push_back(std::move(item));
+    }
+}
+
+void Application::retranslateExportTypes()
+{
+    auto cache = translatableExportTypeCache.getCache();
+    translatableExportTypeCache.clear();
+    std::erase_if(_mExportTypes, [](const FileTypeItem& item) {
+        return item.translatable;
+    });
+    for (const auto &cacheEntry : cache) {
+        addTranslatableExportType(cacheEntry.description, cacheEntry.extensions, cacheEntry.moduleName);
+    }
+}
+
+void Application::changeExportModule(const char* filter, const char* oldModuleName, const char* newModuleName)
+{
+    // A translatable type is re-added from the cache when the language changes, so change the
+    // module there as well. This also finds the type by its untranslated filter, which callers pass
+    // regardless of the current language.
+    std::string translatedFilter = translatableExportTypeCache.changeModule(filter, oldModuleName, newModuleName);
     for (auto& it : _mExportTypes) {
-        if (it.filter == Type && it.module == OldModuleName) {
-            it.module = NewModuleName;
+        if ((it.filter == filter || (!translatedFilter.empty() && it.filter == translatedFilter))
+            && it.module == oldModuleName) {
+            it.module = newModuleName;
             break;
         }
     }
@@ -1691,9 +2041,9 @@ void Application::destruct()
     for (const auto &it : paramMgr) {
         if ((it.second != _pcSysParamMngr) && (it.second != _pcUserParamMngr)) {
             if (it.second->HasSerializer() && !it.second->IgnoreSave()) {
-                Base::Console().log("Saving %s...\n", it.first.c_str());
+                Base::Console().log("Saving {}...\n", it.first);
                 it.second->SaveDocument();
-                Base::Console().log("Saving %s...done\n", it.first.c_str());
+                Base::Console().log("Saving {}...done\n", it.first);
             }
         }
     }
@@ -1739,175 +2089,77 @@ void Application::destructObserver()
     }
 }
 
-/** freecadNewHandler()
- * prints an error message and throws an exception
- */
-#ifdef _MSC_VER // New handler for Microsoft Visual C++ compiler
-int __cdecl freecadNewHandler(size_t size )
+namespace
 {
-    // throw an exception
-    throw Base::MemoryException();
-    return 0;
-}
-#else // Ansi C/C++ new handler
-static void freecadNewHandler ()
+void initExceptions()
 {
-    // throw an exception
-    throw Base::MemoryException();
+    // register exception producer types
+    // NOLINTBEGIN
+    new Base::ExceptionProducer<Base::AbortException>;
+    new Base::ExceptionProducer<Base::XMLBaseException>;
+    new Base::ExceptionProducer<Base::XMLParseException>;
+    new Base::ExceptionProducer<Base::XMLAttributeError>;
+    new Base::ExceptionProducer<Base::FileException>;
+    new Base::ExceptionProducer<Base::FileSystemError>;
+    new Base::ExceptionProducer<Base::BadFormatError>;
+    new Base::ExceptionProducer<Base::MemoryException>;
+    new Base::ExceptionProducer<Base::AccessViolation>;
+    new Base::ExceptionProducer<Base::AbnormalProgramTermination>;
+    new Base::ExceptionProducer<Base::UnknownProgramOption>;
+    new Base::ExceptionProducer<Base::ProgramInformation>;
+    new Base::ExceptionProducer<Base::TypeError>;
+    new Base::ExceptionProducer<Base::ValueError>;
+    new Base::ExceptionProducer<Base::IndexError>;
+    new Base::ExceptionProducer<Base::NameError>;
+    new Base::ExceptionProducer<Base::ImportError>;
+    new Base::ExceptionProducer<Base::AttributeError>;
+    new Base::ExceptionProducer<Base::RuntimeError>;
+    new Base::ExceptionProducer<Base::BadGraphError>;
+    new Base::ExceptionProducer<Base::NotImplementedError>;
+    new Base::ExceptionProducer<Base::ZeroDivisionError>;
+    new Base::ExceptionProducer<Base::ReferenceError>;
+    new Base::ExceptionProducer<Base::ExpressionError>;
+    new Base::ExceptionProducer<Base::ParserError>;
+    new Base::ExceptionProducer<Base::UnicodeError>;
+    new Base::ExceptionProducer<Base::OverflowError>;
+    new Base::ExceptionProducer<Base::UnderflowError>;
+    new Base::ExceptionProducer<Base::UnitsMismatchError>;
+    new Base::ExceptionProducer<Base::CADKernelError>;
+    new Base::ExceptionProducer<Base::RestoreError>;
+    new Base::ExceptionProducer<Base::PropertyError>;
+    // NOLINTEND
 }
-#endif
-
-#if defined(FC_OS_LINUX)
-#include <execinfo.h>
-#include <dlfcn.h>
-#include <cxxabi.h>
-
-#include <cstdio>
-#include <cstdlib>
-#include <string>
-#include <sstream>
-
-#if HAVE_CONFIG_H
-#include <config.h>
-#endif // HAVE_CONFIG_H
-
-// This function produces a stack backtrace with demangled function & method names.
-void printBacktrace(size_t skip=0)
-{
-#if defined HAVE_BACKTRACE_SYMBOLS
-    void *callstack[128];
-    size_t nMaxFrames = sizeof(callstack) / sizeof(callstack[0]);
-    size_t nFrames = backtrace(callstack, nMaxFrames);
-    char **symbols = backtrace_symbols(callstack, nFrames);
-
-    for (size_t i = skip; i < nFrames; i++) {
-        char *demangled = nullptr;
-        int status = -1;
-        Dl_info info;
-        if (dladdr(callstack[i], &info) && info.dli_sname && info.dli_fname) {
-            if (info.dli_sname[0] == '_') {
-                demangled = abi::__cxa_demangle(info.dli_sname, nullptr, nullptr, &status);
-            }
-        }
-
-        std::stringstream str;
-        if (status == 0) {
-            void* offset = (void*)((char*)callstack[i] - (char*)info.dli_saddr);
-            str << "#" << (i-skip) << "  " << callstack[i] << " in " << demangled << " from " << info.dli_fname << "+" << offset << '\n';
-            free(demangled);
-        }
-        else {
-            str << "#" << (i-skip) << "  " << symbols[i] << '\n';
-        }
-
-        // cannot directly print to cerr when using --write-log
-        std::cerr << str.str();
-    }
-
-    free(symbols);
-#else //HAVE_BACKTRACE_SYMBOLS
-    (void)skip;
-    std::cerr << "Cannot print the stacktrace because the C runtime library doesn't provide backtrace or backtrace_symbols\n";
-#endif
 }
-#endif
-
-void segmentation_fault_handler(int sig)
-{
-#if defined(FC_OS_LINUX)
-    (void)sig;
-    std::cerr << "Program received signal SIGSEGV, Segmentation fault.\n";
-    printBacktrace(2);
-#if defined(FC_DEBUG)
-    abort();
-#else
-    _exit(1);
-#endif
-#else
-    switch (sig) {
-        case SIGSEGV:
-            std::cerr << "Illegal storage access..." << '\n';
-#if !defined(_DEBUG)
-            throw Base::AccessViolation("Illegal storage access! Please save your work under a new file name and restart the application!");
-#endif
-            break;
-        case SIGABRT:
-            std::cerr << "Abnormal program termination..." << '\n';
-#if !defined(_DEBUG)
-            throw Base::AbnormalProgramTermination("Break signal occurred");
-#endif
-            break;
-        default:
-            std::cerr << "Unknown error occurred..." << '\n';
-            break;
-    }
-#endif // FC_OS_LINUX
-}
-
-void unhandled_exception_handler()
-{
-    std::cerr << "Terminating..." << '\n';
-}
-
-void unexpection_error_handler()
-{
-    std::cerr << "Unexpected error occurred..." << '\n';
-    // try to throw an exception and give the user chance to save their work
-#if !defined(_DEBUG)
-    throw Base::AbnormalProgramTermination("Unexpected error occurred! Please save your work under a new file name and restart the application!");
-#else
-    terminate();
-#endif
-}
-
-#if defined(FC_SE_TRANSLATOR) // Microsoft compiler
-void my_se_translator_filter(unsigned int code, EXCEPTION_POINTERS* pExp)
-{
-    Q_UNUSED(pExp)
-    switch (code)
-    {
-    case EXCEPTION_ACCESS_VIOLATION:
-        throw Base::AccessViolation();
-    case EXCEPTION_FLT_DIVIDE_BY_ZERO:
-    case EXCEPTION_INT_DIVIDE_BY_ZERO:
-        Base::Console().error("SEH exception (%u): Division by zero\n", code);
-        return;
-    }
-
-    std::stringstream str;
-    str << "SEH exception of type: " << code;
-    // general C++ SEH exception for things we don't need to handle separately....
-    throw Base::RuntimeError(str.str());
-}
-#endif
 
 void Application::init(int argc, char ** argv)
 {
+    const bool isPythonModule = Py_IsInitialized() != 0;
     try {
-        // install our own new handler
-#ifdef _MSC_VER // Microsoft compiler
-        _set_new_handler ( freecadNewHandler ); // Setup new handler
-        _set_new_mode( 1 ); // Re-route malloc failures to new handler !
-#else   // Ansi compiler
-        std::set_new_handler (freecadNewHandler); // ANSI new handler
-#endif
-        // if an unexpected crash occurs we can install a handler function to
-        // write some additional information
-#if defined (_MSC_VER) // Microsoft compiler
-        std::signal(SIGSEGV,segmentation_fault_handler);
-        std::signal(SIGABRT,segmentation_fault_handler);
-        std::set_terminate(unhandled_exception_handler);
-           ::set_unexpected(unexpection_error_handler);
-#elif defined(FC_OS_LINUX)
-        std::signal(SIGSEGV,segmentation_fault_handler);
-#endif
-#if defined(FC_SE_TRANSLATOR)
-        _set_se_translator(my_se_translator_filter);
-#endif
+        // Establish the initial Base snapshot before application or GUI preferences can override it.
+        Base::publishNumericLocaleContext(
+            Base::createNumericLocaleContext()
+        );
+
+        Base::SystemHandler::installNewHandler();
+        if (!isPythonModule) {
+            Base::SystemHandler::installSegfaultHandler();
+        }
+        else {
+            Base::SystemHandler::installExceptionTranslator();
+        }
+
         initTypes();
 
         initConfig(argc,argv);
+
+        // Set up our crash reporting AFTER the call to initConfig, but BEFORE we start doing
+        // things that might crash...
+        // An external Python interpreter owns its process-wide signal handlers,
+        // but can still inspect reports from previous runs.
+        initCrashReporter(!isPythonModule);
+
         initApplication();
+        initExceptions();
     }
     catch (...) {
         // force the log to flush
@@ -1948,6 +2200,7 @@ void Application::initTypes()
     App::PropertyPercent            ::init();
     App::PropertyEnumeration        ::init();
     App::PropertyIntegerList        ::init();
+    App::PropertyIntPairList        ::init();
     App::PropertyIntegerSet         ::init();
     App::PropertyMap                ::init();
     App::PropertyString             ::init();
@@ -2026,6 +2279,8 @@ void Application::initTypes()
     App::PropertyFrequency                  ::init();
     App::PropertyForce                      ::init();
     App::PropertyHeatFlux                   ::init();
+    App::PropertyMassMomentOfInertia        ::init();
+    App::PropertyAreaMomentOfInertia        ::init();
     App::PropertyInverseArea                ::init();
     App::PropertyInverseLength              ::init();
     App::PropertyInverseVolume              ::init();
@@ -2092,6 +2347,7 @@ void Application::initTypes()
     App::FeatureTestAbsAddress     ::init();
     App::FeatureTestPlacement      ::init();
     App::FeatureTestAttribute      ::init();
+    App::FeatureTestAsyncBlocker   ::init();
 
     // Feature class
     App::FeaturePython             ::init();
@@ -2147,6 +2403,7 @@ void Application::initTypes()
             (DocumentObject::getClassTypeId());
 
     // register exception producer types
+    // NOLINTBEGIN
     new Base::ExceptionProducer<Base::AbortException>;
     new Base::ExceptionProducer<Base::XMLBaseException>;
     new Base::ExceptionProducer<Base::XMLParseException>;
@@ -2179,6 +2436,7 @@ void Application::initTypes()
     new Base::ExceptionProducer<Base::CADKernelError>;
     new Base::ExceptionProducer<Base::RestoreError>;
     new Base::ExceptionProducer<Base::PropertyError>;
+    // NOLINTEND
 
     Base::registerServiceImplementation<CenterOfMassProvider>(new NullCenterOfMass);
 }
@@ -2213,8 +2471,8 @@ void parseProgramOptions(int ac, char ** av, const std::string& exe, boost::prog
     ("log-file", boost::program_options::value<std::string>(), "Unlike --write-log this allows logging to an arbitrary file")
     ("user-cfg,u", boost::program_options::value<std::string>(),"User config file to load/save user settings")
     ("system-cfg,s", boost::program_options::value<std::string>(),"System config file to load/save system settings")
-    ("run-test,t", boost::program_options::value<std::string>()->implicit_value(""),"Run a given test case (use 0 (zero) to run all tests). If no argument is provided then return list of all available tests.")
-    ("run-open,r", boost::program_options::value<std::string>()->implicit_value(""),"Run a given test case (use 0 (zero) to run all tests). If no argument is provided then return list of all available tests.  Keeps UI open after test(s) complete.")
+    ("run-test,t", boost::program_options::value<std::vector<std::string>>()->composing()->implicit_value(std::vector<std::string>{""}, ""),"Run one or more test cases (repeat -t for multiple). Use 0 (zero) to run all tests. If no argument is provided then return list of all available tests.")
+    ("run-open,r", boost::program_options::value<std::vector<std::string>>()->composing()->implicit_value(std::vector<std::string>{""}, ""),"Run one or more test cases (repeat -r for multiple). Use 0 (zero) to run all tests. If no argument is provided then return list of all available tests.  Keeps UI open after test(s) complete.")
     ("module-path,M", boost::program_options::value< std::vector<std::string> >()->composing(),"Additional module paths")
     ("macro-path,E", boost::program_options::value< std::vector<std::string> >()->composing(),"Additional macro paths")
     ("python-path,P", boost::program_options::value< std::vector<std::string> >()->composing(),"Additional python paths")
@@ -2323,7 +2581,7 @@ void parseProgramOptions(int ac, char ** av, const std::string& exe, boost::prog
     if (vm.contains("help")) {
         std::stringstream str;
         str << exe << '\n' << '\n';
-        str << "For a detailed description see https://www.freecad.org/wiki/Start_up_and_Configuration" << '\n'<<'\n';
+        str << "For a detailed description see https://wiki.freecad.org/Start_up_and_Configuration" << '\n'<<'\n';
         str << "Usage: " << exe << " [options] File1 File2 ..." << '\n' << '\n';
         str << visible << '\n';
         throw Base::ProgramInformation(str.str());
@@ -2359,6 +2617,9 @@ void processProgramOptions(const boost::program_options::variables_map& vm, std:
         std::stringstream str;
         str << mConfig["ExeName"] << " " << mConfig["ExeVersion"]
             << " Revision: " << mConfig["BuildRevision"] << '\n';
+        if (vm.count("verbose")) {
+            App::ProgramInformation::getVerboseCommonInfo(str, mConfig);
+        }
         throw Base::ProgramInformation(str.str());
     }
 
@@ -2438,15 +2699,32 @@ void processProgramOptions(const boost::program_options::variables_map& vm, std:
     }
 
     if (vm.contains("run-test") || vm.contains("run-open")) {
-        std::string testCase = vm.contains("run-open") ? vm["run-open"].as<std::string>() : vm["run-test"].as<std::string>();
+        std::vector<std::string> testCases;
+        bool runAll = false;
+        bool printAll = false;
+        for (const char* key : {"run-open", "run-test"}) {
+            if (vm.contains(key)) {
+                auto v = vm[key].as<std::vector<std::string>>();
+                for (const auto& s : v) {
+                    if (s == "0") {
+                        runAll = true;
+                    }
+                    else if (s.empty()) {
+                        printAll = true;
+                    }
+                }
+                testCases.insert(testCases.end(), v.begin(), v.end());
+            }
+        }
 
-        if ( "0" == testCase) {
-            testCase = "TestApp.All";
+        if (printAll) {
+            testCases = {"TestApp.PrintAll"};
         }
-        else if (testCase.empty()) {
-            testCase = "TestApp.PrintAll";
+        else if (runAll) {
+            testCases = {"TestApp.All"};
         }
-        mConfig["TestCase"] = std::move(testCase);
+
+        mConfig["TestCase"] = boost::join(testCases, ",");
         mConfig["RunMode"] = "Internal";
         mConfig["ScriptFileName"] = "FreeCADTest";
         mConfig["ExitTests"] = vm.contains("run-open") ? "no" : "yes";
@@ -2504,23 +2782,26 @@ void Application::initConfig(int argc, char ** argv)
     // only for 'BuildVersionMajor'.
     if (Application::Config().find("BuildVersionMajor") == Application::Config().end()) {
         std::stringstream str;
-        str << FCVersionMajor
-            << "." << FCVersionMinor
-            << "." << FCVersionPoint;
+        str << Base::FCVersionInfo::VersionMajor()
+            << "." << Base::FCVersionInfo::VersionMinor()
+            << "." << Base::FCVersionInfo::VersionPoint();
         Application::Config()["ExeVersion"         ] = str.str();
-        Application::Config()["BuildVersionMajor"  ] = FCVersionMajor;
-        Application::Config()["BuildVersionMinor"  ] = FCVersionMinor;
-        Application::Config()["BuildVersionPoint"  ] = FCVersionPoint;
-        Application::Config()["BuildVersionSuffix" ] = FCVersionSuffix;
-        Application::Config()["BuildRevision"      ] = FCRevision;
-        Application::Config()["BuildRepositoryURL" ] = FCRepositoryURL;
-        Application::Config()["BuildRevisionDate"  ] = FCRevisionDate;
-#if defined(FCRepositoryHash)
-        Application::Config()["BuildRevisionHash"  ] = FCRepositoryHash;
-#endif
-#if defined(FCRepositoryBranch)
-        Application::Config()["BuildRevisionBranch"] = FCRepositoryBranch;
-#endif
+        Application::Config()["BuildVersionMajor"  ] = Base::FCVersionInfo::VersionMajor();
+        Application::Config()["BuildVersionMinor"  ] = Base::FCVersionInfo::VersionMinor();
+        Application::Config()["BuildVersionPoint"  ] = Base::FCVersionInfo::VersionPoint();
+        Application::Config()["BuildVersionSuffix" ] = Base::FCVersionInfo::VersionSuffix();
+        Application::Config()["BuildRevision"      ] = Base::FCVersionInfo::Revision();
+        Application::Config()["BuildRepositoryURL" ] = Base::FCVersionInfo::RepositoryURL();
+        Application::Config()["BuildRevisionDate"  ] = Base::FCVersionInfo::RevisionDate();
+        if (auto hash = Base::FCVersionInfo::RepositoryHash(); !hash.empty()) {
+            Application::Config()["BuildRevisionHash"] = hash;
+        }
+        if (auto branch = Base::FCVersionInfo::RepositoryBranch(); !branch.empty()) {
+            Application::Config()["BuildRevisionBranch"] = branch;
+        }
+        if (auto type = Base::FCVersionInfo::BuildType(); !type.empty()) {
+            Application::Config()["BuildType"] = type;
+        }
     }
 
     _argc = argc;
@@ -2583,7 +2864,6 @@ void Application::initConfig(int argc, char ** argv)
 
         auto moduleName = "FreeCAD";
         PyImport_AddModule(moduleName);
-        ApplicationMethods = Application::Methods;
         PyObject *pyModule = init_freecad_module();
         PyDict_SetItemString(sysModules, moduleName, pyModule);
         Py_DECREF(pyModule);
@@ -2623,29 +2903,32 @@ void Application::initConfig(int argc, char ** argv)
     else
         _pConsoleObserverFile = nullptr;
 
+    App::installConsoleQtBridge();
+    App::installTranslationQtBridge();
+
     // Banner ===========================================================
     if (mConfig["RunMode"] != "Cmd" && !(vm.contains("verbose") && vm.contains("version"))) {
         // Remove banner if FreeCAD is invoked via the -c command as regular
         // Python interpreter
         if (mConfig["Verbose"] != "Strict")
-            Base::Console().message("%s %s, Libs: %s.%s.%s%sR%s\n%s",
-                              mConfig["ExeName"].c_str(),
-                              mConfig["ExeVersion"].c_str(),
-                              mConfig["BuildVersionMajor"].c_str(),
-                              mConfig["BuildVersionMinor"].c_str(),
-                              mConfig["BuildVersionPoint"].c_str(),
-                              mConfig["BuildVersionSuffix"].c_str(),
-                              mConfig["BuildRevision"].c_str(),
-                              mConfig["CopyrightInfo"].c_str());
+            Base::Console().message("{} {}, Libs: {}.{}.{}{}R{}\n{}",
+                              mConfig["ExeName"],
+                              mConfig["ExeVersion"],
+                              mConfig["BuildVersionMajor"],
+                              mConfig["BuildVersionMinor"],
+                              mConfig["BuildVersionPoint"],
+                              mConfig["BuildVersionSuffix"],
+                              mConfig["BuildRevision"],
+                              mConfig["CopyrightInfo"]);
         else
-            Base::Console().message("%s %s, Libs: %s.%s.%s%sR%s\n",
-                              mConfig["ExeName"].c_str(),
-                              mConfig["ExeVersion"].c_str(),
-                              mConfig["BuildVersionMajor"].c_str(),
-                              mConfig["BuildVersionMinor"].c_str(),
-                              mConfig["BuildVersionPoint"].c_str(),
-                              mConfig["BuildVersionSuffix"].c_str(),
-                              mConfig["BuildRevision"].c_str());
+            Base::Console().message("{} {}, Libs: {}.{}.{}{}R{}\n",
+                              mConfig["ExeName"],
+                              mConfig["ExeVersion"],
+                              mConfig["BuildVersionMajor"],
+                              mConfig["BuildVersionMinor"],
+                              mConfig["BuildVersionPoint"],
+                              mConfig["BuildVersionSuffix"],
+                              mConfig["BuildRevision"]);
 
         if (SafeMode::SafeModeEnabled()) {
             Base::Console().message("FreeCAD is running in _SAFE_MODE_.\n"
@@ -2726,27 +3009,54 @@ void Application::initConfig(int argc, char ** argv)
     mConfig["BOOST_VERSION"] = BOOST_LIB_VERSION;
     mConfig["PYTHON_VERSION"] = PY_VERSION;
     mConfig["QT_VERSION"] = QT_VERSION_STR;
+    mConfig["COIN3D_VERSION"] = fcCoin3dVersion;
+    mConfig["COIN3D_SOURCE"] = fcCoin3dSource;
+    mConfig["PIVY_VERSION"] = fcPivyVersion;
+    mConfig["PIVY_SOURCE"] = fcPivySource;
     mConfig["EIGEN_VERSION"] = fcEigen3Version;
     mConfig["PYSIDE_VERSION"] = fcPysideVersion;
 #ifdef SMESH_VERSION_STR
     mConfig["SMESH_VERSION"] = SMESH_VERSION_STR;
 #endif
     mConfig["XERCESC_VERSION"] = fcXercescVersion;
+    mConfig["CLIPPER2_VERSION"] = fcClipper2Version;
 
 
     logStatus();
 
     if (vm.contains("verbose") && vm.contains("version")) {
         Application::_pcSingleton = new Application(mConfig);
-        throw Base::ProgramInformation(Application::verboseVersionEmitMessage);
+        throw Base::ProgramInformation(ProgramInformation::verboseVersionEmitMessage);
     }
 }
 
 void Application::SaveEnv(const char* s)
 {
-    const char *c = getenv(s);
-    if (c)
-        mConfig[s] = c;
+    if (auto c = getenvUTF8(s)) {
+        mConfig[s] = c.value();
+    }
+}
+
+void Application::initCrashReporter(bool installHandlers)
+{
+    // Make sure anything that escapes doesn't abort startup: this is non-fatal
+    try {
+        const std::string crashReportsDirectory {getUserAppDataDir() + "CrashReports"};
+        if (installHandlers) {
+            Base::CrashReporter::Writer::prewarm();
+            Base::CrashReporter::Writer::install(crashReportsDirectory);
+        }
+        Base::CrashReporter::Manager::scan(
+            crashReportsDirectory,
+            {},
+            App::ProgramInformation::prettyProductInfoWrapper());
+    } catch (Base::Exception &e) {
+        Base::Console().warning("Crash reporting failed during startup:\n{}\n", e.getMessage());
+    } catch (std::exception &e) {
+        Base::Console().warning("Crash reporting failed during startup:\n{}\n", e.what());
+    } catch (...) {
+        Base::Console().warning("Crash reporting failed during startup\n");
+    }
 }
 
 void Application::initApplication()
@@ -2811,7 +3121,6 @@ std::list<std::string> Application::processFiles(const std::list<std::string>& f
     std::list<std::string> processed;
     Base::Console().log("Init: Processing command line files\n");
     for (const auto & it : files) {
-
         Base::FileInfo file(it);
         // Can we safely remove the isSymlink check and directly query the canonical
         // path for every string? The reason for avoiding it currently is that
@@ -2820,14 +3129,15 @@ std::list<std::string> Application::processFiles(const std::list<std::string>& f
             if (auto cannonicalPath = file.getCannonicalPath()) {
                 file = Base::FileInfo(*cannonicalPath);
             } else {
-                Base::Console().error("Failed to process symlink file: %s\n", file.filePath());
+                Base::Console().error("Failed to process symlink file: {}\n", file.filePath());
             }
         }
 
-        Base::Console().log("Init:     Processing file: %s\n",file.filePath().c_str());
+        Base::Console().log("Init:     Processing file: {}\n",file.filePath());
 
         try {
-            if (file.hasExtension("fcstd") || file.hasExtension("std")) {
+            if (file.hasExtension("fcstd") || file.hasExtension("fcbak")
+                || file.hasExtension("std")) {
                 // try to open
                 Application::_pcSingleton->openDocument(file.filePath().c_str());
                 processed.push_back(it);
@@ -2859,10 +3169,10 @@ std::list<std::string> Application::processFiles(const std::list<std::string>& f
                     Base::Interpreter().runStringArg("%s.open(u\"%s\")",mods.front().c_str(),
                             escapedstr.c_str());
                     processed.push_back(it);
-                    Base::Console().log("Command line open: %s.open(u\"%s\")\n",mods.front().c_str(),escapedstr.c_str());
+                    Base::Console().log("Command line open: {}.open(u\"{}\")\n",mods.front(),escapedstr);
                 }
                 else if (file.exists()) {
-                    Base::Console().warning("File format not supported: %s \n", file.filePath().c_str());
+                    Base::Console().warning("File format not supported: {} \n", file.filePath());
                 }
             }
         }
@@ -2870,10 +3180,10 @@ std::list<std::string> Application::processFiles(const std::list<std::string>& f
             throw; // re-throw to main() function
         }
         catch (const Base::Exception& e) {
-            Base::Console().error("Exception while processing file: %s [%s]\n", file.filePath().c_str(), e.what());
+            Base::Console().error("Exception while processing file: {} [{}]\n", file.filePath(), e.what());
         }
         catch (...) {
-            Base::Console().error("Unknown exception while processing file: %s \n", file.filePath().c_str());
+            Base::Console().error("Unknown exception while processing file: {} \n", file.filePath());
         }
     }
 
@@ -2882,7 +3192,6 @@ std::list<std::string> Application::processFiles(const std::list<std::string>& f
 
 void Application::processCmdLineFiles()
 {
-    // process files passed to command line
     const std::list<std::string> files = getCmdLineFiles();
     const std::list<std::string> processed = processFiles(files);
 
@@ -2916,14 +3225,14 @@ void Application::processCmdLineFiles()
                     ,mods.front().c_str(),output.c_str());
             }
             else {
-                Base::Console().warning("File format not supported: %s \n", output.c_str());
+                Base::Console().warning("File format not supported: {} \n", output);
             }
         }
         catch (const Base::Exception& e) {
-            Base::Console().error("Exception while saving to file: %s [%s]\n", output.c_str(), e.what());
+            Base::Console().error("Exception while saving to file: {} [{}]\n", output, e.what());
         }
         catch (...) {
-            Base::Console().error("Unknown exception while saving to file: %s \n", output.c_str());
+            Base::Console().error("Unknown exception while saving to file: {} \n", output);
         }
     }
 }
@@ -2947,7 +3256,49 @@ void Application::runApplication()
         Base::Console().log("Exiting on purpose\n");
     }
     else {
-        Base::Console().log("Unknown Run mode (%d) in main()?!?\n\n", mConfig["RunMode"].c_str());
+        Base::Console().log("Unknown Run mode ({}) in main()?!?\n\n", mConfig["RunMode"]);
+    }
+}
+
+void Application::notifyRecomputeWorker()
+{
+    _recomputeRequestAvailable.notify_one();
+}
+
+void Application::recomputeWorker()
+{
+    while (!_stopRecomputeThread) {
+        std::unique_lock<std::mutex> lock(_recomputeMutex);
+        // Wait until either stop is signaled or there is at least one pending request.
+        _recomputeRequestAvailable.wait(lock, [this] {
+            return _stopRecomputeThread || !_recomputeRequests.empty();
+        });
+        if (_stopRecomputeThread) {
+            break;
+        }
+
+        // Process all pending recompute requests.
+        while (!_recomputeRequests.empty()) {
+            RecomputeRequest request = takeNextRecomputeRequest(_recomputeRequests);
+            if (!request.documentName.empty()) {
+                _recomputeDocumentsInProgress.insert(request.documentName);
+            }
+
+            // Unlock while processing to allow other threads to add new requests.
+            lock.unlock();
+
+            RecomputeResult result = processRecomputeRequest(request);
+
+            if (request.callback) {
+                request.callback(request, result);
+            }
+
+            lock.lock();
+            if (!request.documentName.empty()) {
+                _recomputeDocumentsInProgress.erase(request.documentName);
+                _recomputeStateChanged.notify_all();
+            }
+        }
     }
 }
 
@@ -2955,10 +3306,10 @@ void Application::logStatus()
 {
     const std::string time_str = boost::posix_time::to_simple_string(
         boost::posix_time::second_clock::local_time());
-    Base::Console().log("Time = %s\n", time_str.c_str());
+    Base::Console().log("Time = {}\n", time_str);
 
     for (const auto & It : mConfig) {
-        Base::Console().log("%s = %s\n", It.first.c_str(), It.second.c_str());
+        Base::Console().log("{} = {}\n", It.first, It.second);
     }
 }
 
@@ -2991,9 +3342,9 @@ void Application::LoadParameters()
     }
     catch (const Base::Exception& e) {
         // try to proceed with an empty XML document
-        Base::Console().error("%s in file %s.\n"
+        Base::Console().error("{} in file {}.\n"
                               "Continue with an empty configuration.\n",
-                              e.what(), mConfig["SystemParameter"].c_str());
+                              e.what(), mConfig["SystemParameter"]);
         _pcSysParamMngr->CreateDocument();
     }
 
@@ -3001,17 +3352,9 @@ void Application::LoadParameters()
         if (_pcUserParamMngr->LoadOrCreateDocument() && mConfig["Verbose"] != "Strict") {
             // The user parameter file doesn't exist. When an alternative parameter file is offered
             // this will be used.
-            const auto it = mConfig.find("UserParameterTemplate");
-            if (it != mConfig.end()) {
-                QString path = QString::fromUtf8(it->second.c_str());
-                if (QDir(path).isRelative()) {
-                    const QString home = QString::fromUtf8(mConfig["AppHomePath"].c_str());
-                    path = QFileInfo(QDir(home), path).absoluteFilePath();
-                }
-                const QFileInfo fi(path);
-                if (fi.exists()) {
-                    _pcUserParamMngr->LoadDocument(path.toUtf8().constData());
-                }
+            const char* userParamPath = getUserParameterTemplatePath();
+            if (userParamPath) {
+                _pcUserParamMngr->LoadDocument(userParamPath);
             }
 
             // Configuration file optional when using as Python module
@@ -3025,11 +3368,29 @@ void Application::LoadParameters()
     }
     catch (const Base::Exception& e) {
         // try to proceed with an empty XML document
-        Base::Console().error("%s in file %s.\n"
+        Base::Console().error("{} in file {}.\n"
                               "Continue with an empty configuration.\n",
-                              e.what(), mConfig["UserParameter"].c_str());
+                              e.what(), mConfig["UserParameter"]);
         _pcUserParamMngr->CreateDocument();
     }
+}
+
+const char* Application::getUserParameterTemplatePath()
+{
+    const auto it = mConfig.find("UserParameterTemplate");
+    if (it != mConfig.end()) {
+        QString path = QString::fromUtf8(it->second.c_str());
+        if (QDir(path).isRelative()) {
+            const QString home = QString::fromUtf8(mConfig["AppHomePath"].c_str());
+            path = QFileInfo(QDir(home), path).absoluteFilePath();
+        }
+        const QFileInfo fi(path);
+        if (fi.exists()) {
+            const char* templatePath = path.toUtf8().constData();
+            return templatePath;
+        }
+    }
+    return nullptr;
 }
 
 #if defined(_MSC_VER) && BOOST_VERSION < 108200
@@ -3424,9 +3785,9 @@ std::string Application::FindHomePath(const char* sCall)
     }
 
     // should be an absolute path now
-    std::string::size_type pos = absPath.find_last_of("/");
+    std::string::size_type pos = absPath.find_last_of('/');
     homePath.assign(absPath,0,pos);
-    pos = homePath.find_last_of("/");
+    pos = homePath.find_last_of('/');
     homePath.assign(homePath,0,pos+1);
 
     return homePath;
@@ -3514,283 +3875,3 @@ std::string Application::FindHomePath(const char* sCall)
 #else
 # error "std::string Application::FindHomePath(const char*) not implemented"
 #endif
-
-QString Application::prettyProductInfoWrapper()
-{
-    auto productName = QSysInfo::prettyProductName();
-#ifdef FC_OS_MACOSX
-    auto macosVersionFile =
-        QStringLiteral("/System/Library/CoreServices/.SystemVersionPlatform.plist");
-    auto fi = QFileInfo(macosVersionFile);
-    if (fi.exists() && fi.isReadable()) {
-        auto plistFile = QFile(macosVersionFile);
-        plistFile.open(QIODevice::ReadOnly);
-        while (!plistFile.atEnd()) {
-            auto line = plistFile.readLine();
-            if (line.contains("ProductUserVisibleVersion")) {
-                auto nextLine = plistFile.readLine();
-                if (nextLine.contains("<string>")) {
-                    QRegularExpression re(QStringLiteral("\\s*<string>(.*)</string>"));
-                    auto matches = re.match(QString::fromUtf8(nextLine));
-                    if (matches.hasMatch()) {
-                        productName = QStringLiteral("macOS ") + matches.captured(1);
-                        break;
-                    }
-                }
-            }
-        }
-    }
-#endif
-#ifdef FC_OS_WIN64
-    QSettings regKey {
-        QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"),
-        QSettings::NativeFormat};
-    if (regKey.contains(QStringLiteral("CurrentBuildNumber"))) {
-        auto buildNumber = regKey.value(QStringLiteral("CurrentBuildNumber")).toInt();
-        if (buildNumber > 0) {
-            if (buildNumber < 9200) {
-                productName = QStringLiteral("Windows 7 build %1").arg(buildNumber);
-            }
-            else if (buildNumber < 10240) {
-                productName = QStringLiteral("Windows 8 build %1").arg(buildNumber);
-            }
-            else if (buildNumber < 22000) {
-                productName = QStringLiteral("Windows 10 build %1").arg(buildNumber);
-            }
-            else {
-                productName = QStringLiteral("Windows 11 build %1").arg(buildNumber);
-            }
-        }
-    }
-#endif
-    return productName;
-}
-
-void Application::addModuleInfo(QTextStream& str, const QString& modPath, bool& firstMod)
-{
-    QFileInfo mod(modPath);
-    if (mod.isHidden()) {  // Ignore hidden directories
-        return;
-    }
-    if (firstMod) {
-        firstMod = false;
-        str << "Installed mods: \n";
-    }
-    QString addonName = mod.isDir() ? QDir(modPath).dirName() : mod.fileName();
-    QString versionString;
-    try {
-        auto metadataFile =
-            std::filesystem::path(mod.absoluteFilePath().toStdString()) / "package.xml";
-        if (std::filesystem::exists(metadataFile)) {
-            App::Metadata metadata(metadataFile);
-            if (!metadata.name().empty()) {
-                addonName = QString::fromStdString(metadata.name());
-            }
-            if (metadata.version() != App::Meta::Version()) {
-                versionString = QString::fromStdString(" " + metadata.version().str());
-            }
-        }
-    }
-    catch (const Base::Exception& e) {
-        auto what = QString::fromUtf8(e.what()).trimmed().replace(QChar::fromLatin1('\n'),
-                                                                  QChar::fromLatin1(' '));
-        str << " (Malformed metadata: " << what << ")";
-    }
-    str << "  * " << addonName << versionString;
-    QFileInfo disablingFile(mod.absoluteFilePath(), QStringLiteral("ADDON_DISABLED"));
-    if (disablingFile.exists()) {
-        str << " (Disabled)";
-    }
-
-    str << "\n";
-}
-
-QString Application::getValueOrEmpty(const std::map<std::string, std::string>& map, const std::string& key) {
-    auto it = map.find(key);
-    return (it != map.end()) ? QString::fromStdString(it->second) : QString();
-}
-
-void Application::getVerboseCommonInfo(QTextStream& str, const std::map<std::string,std::string>& mConfig)
-{
-    std::map<std::string, std::string>::iterator it;
-    const QString deskEnv =
-    QProcessEnvironment::systemEnvironment().value(QStringLiteral("XDG_CURRENT_DESKTOP"),
-                                                   QString());
-    const QString deskSess =
-        QProcessEnvironment::systemEnvironment().value(QStringLiteral("DESKTOP_SESSION"),
-                                                    QString());
-  
-    const QString major = getValueOrEmpty(mConfig, "BuildVersionMajor");
-    const QString minor = getValueOrEmpty(mConfig, "BuildVersionMinor");
-    const QString point = getValueOrEmpty(mConfig, "BuildVersionPoint");
-    const QString suffix = getValueOrEmpty(mConfig, "BuildVersionSuffix");
-    const QString build = getValueOrEmpty(mConfig, "BuildRevision");
-    const QString buildDate = getValueOrEmpty(mConfig, "BuildRevisionDate");
-
-    QStringList deskInfoList;
-    QString deskInfo;
-
-    if (!deskEnv.isEmpty()) {
-        deskInfoList.append(deskEnv);
-    }
-    if (!deskSess.isEmpty()) {
-        deskInfoList.append(deskSess);
-    }
-
-    const QString sysType = QSysInfo::productType();
-    if (sysType != QLatin1String("windows") && sysType != QLatin1String("macos")) {
-        QString sessionType = QProcessEnvironment::systemEnvironment().value(QStringLiteral("XDG_SESSION_TYPE"),
-             QString());
-        if (sessionType == QLatin1String("x11")) {
-            sessionType = QStringLiteral("xcb");
-        }
-        deskInfoList.append(sessionType);
-    }
-    if (!deskInfoList.isEmpty()) {
-        deskInfo = QLatin1String(" (") + deskInfoList.join(QLatin1String("/")) + QLatin1String(")");
-    }
-
-    str << "OS: " << prettyProductInfoWrapper() << deskInfo << '\n';
-    if (QSysInfo::buildCpuArchitecture() == QSysInfo::currentCpuArchitecture()) {
-        str << "Architecture: " << QSysInfo::buildCpuArchitecture() << "\n";
-    }
-    else {
-        str << "Architecture: " << QSysInfo::buildCpuArchitecture()
-            << "(running on: " << QSysInfo::currentCpuArchitecture() << ")\n";
-    }
-    str << "Version: " << major << "." << minor << "." << point << suffix << "." << build;
-
-#ifdef FC_CONDA
-    str << " Conda";
-#endif
-#ifdef FC_FLATPAK
-    str << " Flatpak";
-#endif
-    const char* appimage = getenv("APPIMAGE");
-    if (appimage) {
-        str << " AppImage";
-    }
-    const char* snap = getenv("SNAP_REVISION");
-    if (snap) {
-        str << " Snap " << snap;
-    }
-    str << '\n';
-    str << "Build date: " << buildDate << "\n";
-
-#if defined(_DEBUG) || defined(DEBUG)
-    str << "Build type: Debug\n";
-#elif defined(NDEBUG)
-    str << "Build type: Release\n";
-#elif defined(CMAKE_BUILD_TYPE)
-    str << "Build type: " << CMAKE_BUILD_TYPE << '\n';
-#else
-    str << "Build type: Unknown\n";
-#endif
-    const QString buildRevisionBranch = getValueOrEmpty(mConfig, "BuildRevisionBranch");
-    if (!buildRevisionBranch.isEmpty()) {
-        str << "Branch: " << buildRevisionBranch << '\n';
-    }
-    const QString buildRevisionHash = getValueOrEmpty(mConfig, "BuildRevisionHash");
-    if (!buildRevisionHash.isEmpty()) {
-        str << "Hash: " << buildRevisionHash << '\n';
-    }
-    // report also the version numbers of the most important libraries in FreeCAD
-    str << "Python " << PY_VERSION << ", ";
-    str << "Qt " << QT_VERSION_STR << ", ";
-    str << "Coin " << fcCoin3dVersion << ", ";
-    str << "Vtk " << fcVtkVersion << ", ";
-    str << "boost " << BOOST_LIB_VERSION << ", ";
-    str << "Eigen3 " << fcEigen3Version << ", ";
-    str << "PySide " << fcPysideVersion << '\n';
-    str << "shiboken " << fcShibokenVersion << ", ";
-#ifdef SMESH_VERSION_STR
-    str << "SMESH " << SMESH_VERSION_STR << ", ";
-#endif
-    str << "xerces-c " << fcXercescVersion << ", ";
-
-    try {
-        Base::PyGILStateLocker lock;
-        Py::Module module(PyImport_ImportModule("ifcopenshell"), true);
-        if (!module.isNull() && module.hasAttr("version")) {
-            Py::String version(module.getAttr("version"));
-            auto ver_str = static_cast<std::string>(version);
-            str << "IfcOpenShell " << ver_str.c_str() << ", ";
-        }
-        else {
-            Base::Console().log("Module 'ifcopenshell' not found (safe to ignore, unless using "
-                                "the BIM workbench and IFC).\n");
-        }
-    }
-    catch (const Py::Exception&) {
-        Base::PyGILStateLocker lock;
-        Base::PyException e;
-        Base::Console().log("%s\n", e.what());
-    }
-
-#if defined(HAVE_OCC_VERSION)
-    str << "OCC " << OCC_VERSION_MAJOR << "." << OCC_VERSION_MINOR << "." << OCC_VERSION_MAINTENANCE
-#ifdef OCC_VERSION_DEVELOPMENT
-        << "." OCC_VERSION_DEVELOPMENT
-#endif
-        << '\n';
-#endif
-    QLocale loc;
-    str << "Locale: " << QLocale::languageToString(loc.language()) << "/"
-#if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)
-        << QLocale::countryToString(loc.country())
-#else
-        << QLocale::territoryToString(loc.territory())
-#endif
-        << " (" << loc.name() << ")";
-    if (loc != QLocale::system()) {
-        loc = QLocale::system();
-        str << " [ OS: " << QLocale::languageToString(loc.language()) << "/"
-#if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)
-            << QLocale::countryToString(loc.country())
-#else
-            << QLocale::territoryToString(loc.territory())
-#endif
-            << " (" << loc.name() << ") ]";
-    }
-    str << "\n";
-
-    ParameterGrp::handle hGrp = App::GetApplication().GetParameterGroupByPath("User parameter:BaseApp/Preferences/View");
-
-    QString navStyle = QString::fromStdString(hGrp->GetASCII("NavigationStyle", "Gui::CADNavigationStyle"));
-    // All navigation styles are named on the format "Gui::<Name>NavigationStyle"
-    // so we remove the "Gui::" prefix and the "NavigationStyle" suffix before printing.
-    navStyle.replace(QRegularExpression(QLatin1String("^Gui::")), {});
-    navStyle.replace(QRegularExpression(QLatin1String("NavigationStyle$")), {});
-
-    const QString orbitStyle = QStringLiteral("Turntable,Trackball,Free Turntable,Trackball Classic,Rounded Arcball")
-                               .split(QLatin1Char(','))
-                               .at(hGrp->GetInt("OrbitStyle", 4));
-    const QString rotMode = QStringLiteral("Window center,Drag at cursor,Object center")
-                            .split(QLatin1Char(','))
-                            .at(hGrp->GetInt("RotationMode", 0));
-
-    str << QStringLiteral("Navigation Style/Orbit Style/Rotation Mode: %1/%2/%3\n").arg(navStyle, orbitStyle, rotMode);
-}
-
-void Application::getVerboseAddOnsInfo(QTextStream& str, const std::map<std::string,std::string>& mConfig) {
-    // Add installed module information:
-    const auto modDir = fs::path(Application::getUserAppDataDir()) / "Mod";
-    bool firstMod = true;
-    if (fs::exists(modDir) && fs::is_directory(modDir)) {
-        for (const auto& mod : fs::directory_iterator(modDir)) {
-            if (!fs::is_directory(mod)) {
-                continue; // Ignore files, only show directories
-            }
-            auto dirName = mod.path().string();
-            addModuleInfo(str, QString::fromStdString(dirName), firstMod);
-        }
-    }
-    const QString additionalModules = getValueOrEmpty(mConfig, "AdditionalModulePaths");
-
-    if (!additionalModules.isEmpty()) {
-        auto mods = additionalModules.split(QChar::fromLatin1(';'));
-        for (const auto& mod : mods) {
-            addModuleInfo(str, mod, firstMod);
-        }
-    }
-}

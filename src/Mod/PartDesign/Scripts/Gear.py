@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
 # Involute Gears Generation Script
 # by Marcin Wanczyk (dj_who)
 # (c) 2011 LGPL
@@ -188,7 +190,7 @@ def compute():
             involutee.insert(0, pointt)
         involute.extend(involutesav)
 
-    Gui.SendMsgToActiveView("ViewFit")
+    Gui.ActiveDocument.ActiveView.sendMessage("ViewFit")
 
     # ************ Forming teeth
 
@@ -254,7 +256,7 @@ def compute():
         App.ActiveDocument.removeObject(gearFlat.Name)
 
     App.ActiveDocument.recompute()
-    Gui.SendMsgToActiveView("ViewFit")
+    Gui.ActiveDocument.ActiveView.sendMessage("ViewFit")
 
     QtGui.QApplication.restoreOverrideCursor()
 

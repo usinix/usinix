@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 /***************************************************************************
  *   Copyright (c) 2005 Jürgen Riegel <juergen.riegel@web.de>              *
  *                                                                         *
@@ -328,7 +330,8 @@ App::Material Material::getDefaultAppearance()
         color.setPackedRGB(packed);
     };
     auto intRandom = [](int min, int max) -> int {
-        static std::mt19937 generator;
+        static std::random_device rd;
+        static std::mt19937 generator(rd());
         std::uniform_int_distribution<int> distribution(min, max);
         return distribution(generator);
     };

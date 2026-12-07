@@ -1,4 +1,6 @@
-from Base.Metadata import export, constmethod
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+from Base.Metadata import export
 from Part.GeometrySurface import GeometrySurface
 from Base.Vector import Vector
 from typing import Final
