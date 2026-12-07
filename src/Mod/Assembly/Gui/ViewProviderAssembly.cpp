@@ -1969,6 +1969,10 @@ void ViewProviderAssembly::updateTaskPanel(bool show)
     if (!taskView) {
         return;
     }
+    // Usinix: como no FreeCAD 1.1 (lá esse quadro estava desligado), a montagem não põe o quadro de mensagens do
+    // resolvedor no painel de tarefas: no 26.3 ele ficava solto por cima dos painéis do Usinix ("Montagem vazia"
+    // sobre Medir e Isolar). Só tira o que já estiver posto.
+    show = false;
 
     if (show && !taskSolver) {
         taskSolver = new TaskAssemblyMessages(this);

@@ -568,7 +568,21 @@ private:
     {
         createBodyOrThrow();
 
-        createSketchAndShowAttachment();
+        // Usinix: como no FreeCAD 1.1, sem seleção o esboço novo abre a lista de planos (com os nomes em
+        // português, os eixos e o enquadramento do Usinix); o editor de fixação fica para a preferência
+        // NewSketchUseAttachmentDialog ou para o Shift. O 26.3 abria sempre o editor de fixação.
+        bool useAttachment = App::GetApplication()
+                                 .GetParameterGroupByPath(
+                                     "User parameter:BaseApp/Preferences/Mod/PartDesign"
+                                 )
+                                 ->GetBool("NewSketchUseAttachmentDialog", false);
+        bool shiftHeld = QApplication::queryKeyboardModifiers() & Qt::ShiftModifier;
+        if (useAttachment || shiftHeld) {
+            createSketchAndShowAttachment();
+        }
+        else {
+            findAndSelectPlane();
+        }
     }
 
     void createBodyOrThrow()

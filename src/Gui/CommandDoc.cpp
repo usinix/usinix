@@ -2045,9 +2045,17 @@ void StdCmdPlacement::activated(int iMsg)
 bool StdCmdPlacement::isActive()
 {
     auto sel = getPlacementSelection();
-    return !(sel.empty() || std::ranges::any_of(sel, [](auto obj) {
+    // Usinix: preso por fixação, o Placement fica só leitura, mas o comando edita o AttachmentOffset (ver
+    // activated); sem esta exceção o comando ficava inativo justamente nas peças presas.
+    auto offsetEditable = [](App::DocumentObject* obj) {
+        auto offset = dynamic_cast<App::PropertyPlacement*>(obj->getPropertyByName("AttachmentOffset"));
+        auto mode = dynamic_cast<App::PropertyEnumeration*>(obj->getPropertyByName("MapMode"));
+        const char* value = mode ? mode->getValueAsString() : nullptr;
+        return offset && !offset->isReadOnly() && value && std::string(value) != "Deactivated";
+    };
+    return !(sel.empty() || std::ranges::any_of(sel, [&offsetEditable](auto obj) {
                  auto* prop = obj->getPlacementProperty();
-                 return obj->isFreezed() || !prop || prop->isReadOnly();
+                 return obj->isFreezed() || !prop || (prop->isReadOnly() && !offsetEditable(obj));
              }));
 }
 

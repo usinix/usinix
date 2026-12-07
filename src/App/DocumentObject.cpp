@@ -1145,11 +1145,11 @@ void DocumentObject::onEarlyChange(const Property* prop)
 /// get called by the container when a Property was changed
 void DocumentObject::onChanged(const Property* prop)
 {
-    // Usinix: Label.touch() (feito ao ligar uma vista em Python) não passa por onBeforeChange e deixa oldLabel
-    // velho; o rótulo era registrado duas vezes e, apagado o objeto, ficava ocupado ("Escada005" num documento
-    // novo depois da prévia). Só troca o registro se o rótulo antigo estava mesmo registrado.
-    if (prop == &Label && _pDoc && _pDoc->containsObject(this) && oldLabel != Label.getStrValue()
-        && _pDoc->containsLabel(oldLabel)) {
+    // Usinix: no FreeCAD 1.1 o Label.touch() (vista em Python) deixava oldLabel velho e o rótulo era registrado
+    // duas vezes; lá exigíamos o rótulo antigo registrado. O 26.3 já iguala oldLabel no fim desta função (abaixo),
+    // e aqui o rótulo do objeto novo é posto depois do registro (oldLabel vazio): com aquela exigência ele nunca
+    // entrava no registro e rótulos repetidos passavam ("Escada" e "Escada"). Fica o código original do 26.3.
+    if (prop == &Label && _pDoc && _pDoc->containsObject(this) && oldLabel != Label.getStrValue()) {
         _pDoc->unregisterLabel(oldLabel);
         _pDoc->registerLabel(Label.getStrValue());
     }

@@ -1142,6 +1142,30 @@ MODOS_HELICE = [("0", "Passo e altura", "medida"), ("1", "Passo e voltas", "padr
 class PainelHelice(_Base):
     """Hélice (aditiva e subtrativa): eixo, como medir e as medidas."""
 
+    def _remover_por_fora(self, cartao):
+        """FreeCAD 26: a caixa "Outside" saiu; a subtrativa escolhe a operação (Subtraction/Common) numa lista.
+        "Remover por fora" = Common (fica só o que está dentro da hélice)."""
+        cb = self.f.combo("comboOperation")
+        if cb is None or not cb.isVisibleTo(self.quadro):
+            return None
+        i_comum = cb.findText("Common")
+        if i_comum < 0:
+            i_comum = 1 if cb.count() > 1 else -1
+        if i_comum < 0:
+            return None
+        sw = UI.Interruptor(cb.currentIndex() == i_comum)
+        sw.setEnabled(cb.isEnabled())
+
+        def marcar(on, cb=cb, i_comum=i_comum):
+            i = i_comum if on else (0 if i_comum != 0 else 1)
+            if cb.currentIndex() != i:
+                cb.setCurrentIndex(i)
+                cb.activated.emit(i)
+        sw.toggled.connect(marcar)
+        cartao.linha("Remover por fora", sw)
+        self.campos["checkBoxOutside"] = sw
+        return sw
+
     def estado(self):
         f = self.f
         vis = tuple(f.visivel(n) for n in ("pitch", "height", "turns", "coneAngle", "growth", "checkBoxOutside"))
@@ -1149,7 +1173,8 @@ class PainelHelice(_Base):
                 "modo": f.indice("inputMode"), "vis": vis,
                 "vals": tuple(f.numero(n) for n in ("pitch", "height", "turns", "coneAngle", "growth")),
                 "chk": tuple(bool(f.check(n).isChecked()) if f.check(n) else False
-                             for n in ("checkBoxLeftHanded", "checkBoxReversed", "checkBoxOutside"))}
+                             for n in ("checkBoxLeftHanded", "checkBoxReversed", "checkBoxOutside")),
+                "oper": (f.visivel("comboOperation"), f.indice("comboOperation"))}
 
     def montar(self):
         e = self.estado()
@@ -1195,7 +1220,8 @@ class PainelHelice(_Base):
         c = UI.Cartao("Sentido", "seta_cima")
         self._chave("checkBoxLeftHanded", "Rosca à esquerda", c)
         self._chave("checkBoxReversed", "Inverter", c)
-        self._chave("checkBoxOutside", "Remover por fora", c)
+        if self._chave("checkBoxOutside", "Remover por fora", c) is None:
+            self._remover_por_fora(c)
         self.lay.addWidget(c)
         self._acabamento()
         self._fim()
