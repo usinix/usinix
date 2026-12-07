@@ -35,7 +35,11 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.32.4** (06/12/2026): Linha de construção deixa círculo, retângulo e arco em
+**Versão atual: 1.33.0** (07/12/2026): o Usinix passa a ter como base o FreeCAD 26.3. As preferências,
+o Usinix Pro e as macros da versão anterior são copiados sozinhos na primeira abertura; instalador e tela
+de abertura com a marca Usinix.
+
+Na 1.32.4: Linha de construção deixa círculo, retângulo e arco em
 construção; sem queda ao fechar o documento durante o giro da câmera do novo esboço.
 
 Na 1.32.3: correção na Simulação ao fechar o documento e preparação dos
@@ -330,7 +334,7 @@ Cada área tem a sua aba na faixa de ferramentas: não há menu de bancadas para
 | Materiais | Aços e ligas usados no Brasil, com norma e fonte em cada um |
 | Componentes | Motores, compressores, válvulas, caldeira, reservatórios, torres de resfriamento, içamento, combate a incêndio, pessoas e mais, em escala real |
 | IA | Conectar IA: o Claude Desktop e outros assistentes MCP comandam o Usinix |
-| Base | FreeCAD 1.1: OpenCASCADE, Coin3D, Qt e Python, com tudo o que o FreeCAD oferece |
+| Base | FreeCAD 26.3: OpenCASCADE, Coin3D, Qt e Python, com tudo o que o FreeCAD oferece |
 
 > [!IMPORTANT]
 > Os cálculos ajudam no projeto, mas não substituem a análise e a
@@ -507,7 +511,7 @@ Código
 | [`package/`](package/) | Instalador Windows e empacotamento (Windows e AppImage) |
 | [`.github/workflows/publicar.yml`](.github/workflows/publicar.yml) | Geração e publicação automática das versões |
 
-O ramo `main` tem como base o FreeCAD 1.1.4 (estável).
+O ramo `main` tem como base o FreeCAD 26.3.0 (estável).
 
 Compilação
 ----------

@@ -94,7 +94,8 @@ def apply_window_branding():
 
 
 # Versões anteriores da splash Usinix (podem ser substituídas sem perguntar)
-OLD_SPLASH_MD5 = {"abaffad5496ffefc6199d1d0254842e1", "61d0f7d3152991b3dac6b8989051b9f8"}
+OLD_SPLASH_MD5 = {"abaffad5496ffefc6199d1d0254842e1", "61d0f7d3152991b3dac6b8989051b9f8",
+                  "773d048c6127e686e4f238cdb80a3856"}  # a da 1.20.0 a 1.32.4 (com "1.20.0" fixo)
 
 
 def _is_old_usinix_splash(path):

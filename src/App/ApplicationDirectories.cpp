@@ -185,6 +185,24 @@ void ApplicationDirectories::appendVersionIfPossible(const fs::path& basePath,
         }
     } else if (fs::exists(pathToCheck)) {
         std::string version = mostRecentAvailableConfigVersion(pathToCheck);
+        // Usinix: a configuração da versão anterior (preferências, Usinix Pro, macros) é copiada para a pasta
+        // da versão atual sem perguntar, como a opção recomendada da janela do FreeCAD ("Bem-vindo ao Usinix
+        // 26.3", que citava a versão do FreeCAD e não a do Usinix). A anterior fica intacta. Quem recusou a
+        // migração numa versão anterior do FreeCAD (arquivo ".do_not_migrate") continua sem cópia.
+        auto [major, minor] = _currentVersion;
+        auto current = versionStringForPath(major, minor);
+        if (!_usingCustomDirectories && !version.empty() && version != current
+            && !fs::exists(pathToCheck / (current + ".do_not_migrate"))) {
+            auto result = migrateConfig(pathToCheck / version, pathToCheck / current);
+            if (result.failedPaths.empty()) {
+                version = current;
+            }
+            else {
+                // cópia incompleta: segue na anterior (a janela do FreeCAD oferece de novo)
+                std::error_code ec;
+                fs::remove_all(pathToCheck / current, ec);
+            }
+        }
         if (!version.empty()) {
             subdirs.emplace_back(std::move(version));
         }

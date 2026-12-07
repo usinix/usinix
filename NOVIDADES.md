@@ -15,6 +15,26 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.33.0 — 07/12/2026
+
+![Nova tela de abertura do Usinix](.github/images/novidades/1.33.0.webp)
+
+### Nova base: FreeCAD 26.3
+
+- **O Usinix passa a ser construído sobre o FreeCAD 26.3** (antes, 1.1). É uma versão completa: a atualização
+  baixa o instalador inteiro, não só o complemento.
+- **Suas configurações vêm junto:** na primeira abertura, as preferências, o Usinix Pro, as macros e os demais
+  dados da versão anterior são copiados para a pasta da versão nova, sem perguntar. A pasta antiga fica como
+  estava (serve para voltar à 1.32.4, se precisar).
+- **Tudo funciona como antes:** nomes únicos para peças e esboços, Posicionamento de peça presa a um plano,
+  painel da montagem, esboço novo sem seleção e "Remover por fora" da hélice foram ajustados para se
+  comportar como na base anterior.
+
+### Identidade
+
+- **Instalador do Windows com a marca Usinix:** as imagens do instalador ainda traziam o Prumo 3D.
+- **Tela de abertura:** sem o número de versão fixo (mostrava 1.20.0) e com a base atual (FreeCAD 26.3).
+
 ## 1.32.4 — 06/12/2026
 
 ### Esboço

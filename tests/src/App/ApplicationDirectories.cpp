@@ -726,8 +726,11 @@ TEST_F(ApplicationDirectoriesTest, appendVecPicksHighestLowerMinorInSameMajor)
 
     appDirs->wrapAppendVersionIfPossible(base, sub);
 
+    // Usinix: a mais nova anterior (5.3) é copiada para a atual, que passa a ser a usada
     ASSERT_EQ(sub.size(), 2u);
-    EXPECT_EQ(sub.back(), App::ApplicationDirectories::versionStringForPath(5, 3));
+    EXPECT_EQ(sub.back(), App::ApplicationDirectories::versionStringForPath(5, 4));
+    EXPECT_TRUE(fs::is_directory(versionedPath(base / "configs", 5, 4)));
+    EXPECT_TRUE(fs::is_directory(versionedPath(base / "configs", 5, 3)));
 }
 
 // Base exists, nothing in current major; lower major exists -> append highest available lower major
@@ -742,8 +745,10 @@ TEST_F(ApplicationDirectoriesTest, appendVecFallsBackToLowerMajor)
 
     appDirs->wrapAppendVersionIfPossible(base, sub);
 
+    // Usinix: copiada para a atual (5.4)
     ASSERT_EQ(sub.size(), 2u);
-    EXPECT_EQ(sub.back(), App::ApplicationDirectories::versionStringForPath(4, 90));
+    EXPECT_EQ(sub.back(), App::ApplicationDirectories::versionStringForPath(5, 4));
+    EXPECT_TRUE(fs::is_directory(versionedPath(base / "configs", 4, 90)));
 }
 
 // Base exists but contains no versioned subdirs -> append nothing (vector unchanged)
