@@ -9473,6 +9473,9 @@ class T65MaisPaineisDeComando(unittest.TestCase):
         self.doc = None
         obj, p = self._abrir("SubtractiveHelix", "PainelHelice")
         self.assertIn("checkBoxOutside", p.campos, "a subtrativa tem a opção de remover por fora")
+        p.campos["checkBoxOutside"].setChecked(True)
+        self._esp(0.3)
+        self.assertTrue(obj.Outside)            # no 26.3 vem da operação "Common" (Outside fica de reflexo)
 
     def test_loft(self):
         obj, p = self._abrir("AdditiveLoft", "PainelLoft")
@@ -9803,6 +9806,15 @@ class T68CotaBalaoHachura(unittest.TestCase):
             p = self.C.painel()
             if p is not None:
                 break
+        from PySide import QtWidgets
+        mw = FreeCADGui.getMainWindow()
+        if p is None and mw.findChild(QtWidgets.QGroupBox, "gbFrame") is not None \
+                and mw.findChild(QtWidgets.QTextEdit, "teAnnoText") is None:
+            # FreeCAD 26: o texto se escreve direto na folha, com barra de formatação no painel nativo (sem a
+            # caixa de texto que o nosso painel espelhava); fica o painel do FreeCAD, que cobrir esconderia a barra
+            self.assertTrue(mw.findChild(QtWidgets.QGroupBox, "gbFrame").isVisible(), "o painel nativo não abriu")
+            FreeCADGui.Control.closeDialog()
+            return
         self.assertIsNotNone(p, "o painel do texto formatado não apareceu")
         self.assertEqual(type(p).__name__, "PainelTextoFormatado")
         self.assertFalse(p.quadro.isVisible())
