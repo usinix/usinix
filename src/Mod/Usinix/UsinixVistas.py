@@ -1698,8 +1698,9 @@ if P is not None:
 
     class CmdExportarDXF:
         def GetResources(self):
-            return {"Pixmap": UsinixUtil.icone("exportar_dxf.svg"), "MenuText": "Exportar DXF",
-                    "ToolTip": "Salva a folha aberta em DXF (para CAD 2D, corte a laser e plasma)."}
+            return {"Pixmap": UsinixUtil.icone("exportar_dxf.svg"), "MenuText": "Exportar DXF/DWG",
+                    "ToolTip": "Salva a folha aberta em DXF (para CAD 2D, corte a laser e plasma) ou em DWG "
+                               "(pelo ODA File Converter, instalado à parte)."}
 
         def IsActive(self):
             return FreeCAD.ActiveDocument is not None and bool(folhas(FreeCAD.ActiveDocument))
@@ -1708,12 +1709,41 @@ if P is not None:
             page = _folha_ou_aviso()
             if page is None:
                 return None
-            caminho, _f = QtWidgets.QFileDialog.getSaveFileName(
-                FreeCADGui.getMainWindow(), "Exportar DXF", nome_do_arquivo(page, "dxf"), "DXF (*.dxf)")
+            caminho, filtro = QtWidgets.QFileDialog.getSaveFileName(
+                FreeCADGui.getMainWindow(), "Exportar DXF/DWG", nome_do_arquivo(page, "dxf"),
+                "DXF (*.dxf);;DWG (*.dwg)")
             if not caminho:
                 return None
+            return exportar_com_formato(page, caminho, filtro)
+
+
+def exportar_com_formato(page, caminho, filtro=""):
+    """Grava a folha em DXF ou DWG pela extensão (ou pelo filtro escolhido, se o nome veio sem
+    extensão). Sem o ODA, explica o que falta e oferece o DXF."""
+    import os
+    import UsinixDWG
+    ext = os.path.splitext(caminho)[1].lower()
+    if ext not in (".dxf", ".dwg"):
+        ext = ".dwg" if "dwg" in (filtro or "").lower() else ".dxf"
+        caminho += ext
+    if ext == ".dxf":
+        exportar_dxf(page, caminho)
+        return _avisar_arquivo("Exportar DXF", caminho)
+    if UsinixDWG.localizar_oda() is None:
+        escolha = UsinixDWG.aviso_sem_conversor()
+        if escolha == "dxf":
+            caminho = os.path.splitext(caminho)[0] + ".dxf"
             exportar_dxf(page, caminho)
             return _avisar_arquivo("Exportar DXF", caminho)
+        if escolha != "localizado":
+            return None
+    try:
+        UsinixDWG.exportar_folha_dwg(page, caminho)
+    except Exception as exc:
+        QtWidgets.QMessageBox.warning(FreeCADGui.getMainWindow(), "Exportar DWG",
+                                      "Não foi possível gerar o DWG: %s" % exc)
+        return None
+    return _avisar_arquivo("Exportar DWG", caminho)
 
 
 def registrar_comandos():

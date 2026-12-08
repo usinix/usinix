@@ -255,7 +255,7 @@ TABS = [
             ("TechDraw_WeldSymbol", S, "Solda (FreeCAD)"), ("TechDraw_SurfaceFinishSymbols", S, "Rugosidade (FreeCAD)"),
         ]),
         ("Entregar", [
-            ("Usinix_SalvarPDF", L, "Salvar\nPDF"), ("Usinix_ExportarDXF", S, "Exportar DXF"),
+            ("Usinix_SalvarPDF", L, "Salvar\nPDF"), ("Usinix_ExportarDXF", S, "Exportar DXF/DWG"),
             ("Usinix_ExportarExcel", S, "Exportar para Excel"), ("Usinix_DXFLote", S, "DXF de todas as chapas"),
             ("TechDraw_PrintAll", S, "Imprimir"),
         ]),

@@ -192,8 +192,10 @@ CARTOES = {
         ("especial", "dxf_modo"),
         ("float", "Mod/Draft", "dxfScaling", 1.0, "Escala ao importar DXF", 0.001, 1000.0, 3, ""),
         ("bool", "Mod/Draft", "dxfShowDialog", True, "Perguntar como importar a cada arquivo DXF"),
-        ("lista", "Mod/Draft", "DWGConversion", 0, "Conversor de DWG",
-         [(0, "Automático"), (1, "LibreDWG"), (2, "ODA File Converter"), (3, "QCAD pro")], "int")], None),
+        ("lista", "Mod/Draft", "DWGConversion", 2, "Conversor de DWG",
+         [(2, "ODA File Converter (recomendado)"), (0, "Automático (tenta o LibreDWG primeiro)"),
+          (1, "LibreDWG (gravação experimental)"), (3, "QCAD pro")], "int"),
+        ("especial", "oda_caminho")], None),
     "iges": ("IGES", "importar", [
         ("lista", "Mod/Part/IGES", "Unit", 0, "Unidade ao exportar",
          [(0, "Milímetro"), (1, "Metro"), (2, "Polegada")], "int")], None),
@@ -398,6 +400,45 @@ class PaginaUsinix(QtWidgets.QWidget):
         cb.currentIndexChanged.connect(mudar)
         c.linha("Importar DXF como", cb)
         self.campos["Mod/Draft/DxfImportMode"] = cb
+
+    def _esp_oda_caminho(self, c):
+        """Onde está o ODA File Converter: achado sozinho nas pastas de instalação ou escolhido à mão."""
+        import UsinixDWG
+        g = _par("Mod/Draft")
+        linha = QtWidgets.QWidget()
+        h = QtWidgets.QHBoxLayout(linha)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(6)
+        ed = QtWidgets.QLineEdit(UsinixDWG.localizar_oda() or "")
+        ed.setObjectName("UsinixCampo")
+        ed.setPlaceholderText("Não encontrado neste computador")
+        ed.setMinimumWidth(220)
+
+        def gravar():
+            t = ed.text().strip()
+            g.SetString("TeighaFileConverter", t)
+        ed.editingFinished.connect(gravar)
+        bt = QtWidgets.QPushButton("Localizar…")
+        bt.setObjectName("UsinixLocalizarODA")
+        bt.setAutoDefault(False)
+
+        def escolher():
+            arq = UsinixDWG.pedir_caminho(self)
+            if arq:
+                ed.setText(arq)
+                cb = self.campos.get("Mod/Draft/DWGConversion")
+                if cb is not None:
+                    cb.setCurrentIndex(0)       # o ODA é o primeiro da lista
+        bt.clicked.connect(escolher)
+        baixar = QtWidgets.QPushButton("Baixar…")
+        baixar.setAutoDefault(False)
+        baixar.setToolTip("Abre a página do ODA File Converter no site da Open Design Alliance")
+        baixar.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(UsinixDWG.URL_ODA)))
+        h.addWidget(ed, 1)
+        h.addWidget(bt)
+        h.addWidget(baixar)
+        c.linha("ODA File Converter", linha)
+        self.campos["Mod/Draft/TeighaFileConverter"] = ed
 
     def _esp_processadores(self, c):
         import os

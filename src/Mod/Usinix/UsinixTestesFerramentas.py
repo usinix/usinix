@@ -25077,3 +25077,165 @@ class T195Achados1331(unittest.TestCase):
         self.assertEqual(_restaurar_visibilidades(vis), 1)
         self.assertEqual(origem.ViewObject.Visibility, antes)
 
+
+
+class T196ExportarDWG(unittest.TestCase):
+    """1.33.2: DWG pelo ODA File Converter — padrão do conversor, localizar o programa, folha em DWG pelo
+    Exportar DXF/DWG e aviso em português (com a saída em DXF) quando o ODA não está instalado. O ODA de verdade
+    não pode vir junto; aqui um conversor de mentira faz o papel dele (mesmos argumentos)."""
+
+    CHAVES = (("Mod/Draft", "DWGConversion", "int"), ("Mod/Draft", "TeighaFileConverter", "str"),
+              ("Mod/Usinix", "ConversorDWGPadrao", "int"))
+
+    def setUp(self):
+        import tempfile
+        self.guardado = []
+        for cam, k, t in self.CHAVES:
+            g = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/" + cam)
+            tem = k in (g.GetInts() if t == "int" else g.GetStrings())
+            self.guardado.append((g, k, t, tem, g.GetInt(k) if t == "int" else g.GetString(k)))
+        self.pasta = tempfile.mkdtemp()
+        self.doc = None
+
+    def tearDown(self):
+        import shutil
+        for g, k, t, tem, v in self.guardado:
+            if not tem:
+                (g.RemInt if t == "int" else g.RemString)(k)
+            elif t == "int":
+                g.SetInt(k, v)
+            else:
+                g.SetString(k, v)
+        if self.doc is not None:
+            fechar(self.doc)
+        shutil.rmtree(self.pasta, ignore_errors=True)
+
+    def _oda_falso(self):
+        """ODAFileConverter <entrada> <saída> <versão> DWG 0 1 <arquivo>: grava o .dwg e anota os argumentos."""
+        import stat
+        cam = os.path.join(self.pasta, "ODAFileConverter")
+        self.args = os.path.join(self.pasta, "args.txt")
+        with open(cam, "w") as f:
+            f.write('#!/bin/sh\necho "$@" > "%s"\nb=$(basename "$7" .dxf)\nprintf AC1015 > "$2/$b.dwg"\n'
+                    'cat "$1/$7" >> "$2/$b.dwg"\n' % self.args)
+        os.chmod(cam, os.stat(cam).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        return cam
+
+    def _sem_oda(self):
+        import UsinixDWG
+        FreeCAD.ParamGet(UsinixDWG.PARAM_DRAFT).SetString("TeighaFileConverter", os.path.join(self.pasta, "nada"))
+        if UsinixDWG.localizar_oda() is not None:
+            self.skipTest("há um ODA File Converter instalado nesta máquina")
+
+    def _folha(self):
+        import UsinixFolhas
+        self.doc = novo_doc("UsinixT196")
+        b = self.doc.addObject("Part::Box", "Caixa")
+        b.Length, b.Width, b.Height = 80, 40, 20
+        self.doc.recompute()
+        page = UsinixFolhas.nova_folha(self.doc, "A4", "NBR16752", False, {"numero": "DES-196"}, [b],
+                                      arranjo="3vistas_iso")
+        self.doc.recompute()
+        return page
+
+    def test_padrao_passa_para_o_oda_uma_vez(self):
+        import UsinixDWG
+        g = FreeCAD.ParamGet(UsinixDWG.PARAM_DRAFT)
+        u = FreeCAD.ParamGet(UsinixDWG.PARAM_USINIX)
+        g.SetInt("DWGConversion", 0)
+        u.SetInt("ConversorDWGPadrao", 0)
+        self.assertTrue(UsinixDWG.aplicar_padrao())
+        self.assertEqual(g.GetInt("DWGConversion"), UsinixDWG.ODA)
+        g.SetInt("DWGConversion", 0)                       # o usuário voltou para o Automático: fica
+        self.assertFalse(UsinixDWG.aplicar_padrao())
+        self.assertEqual(g.GetInt("DWGConversion"), 0)
+        u.SetInt("ConversorDWGPadrao", 0)
+        g.SetInt("DWGConversion", 3)                       # quem escolheu o QCAD não perde a escolha
+        UsinixDWG.aplicar_padrao()
+        self.assertEqual(g.GetInt("DWGConversion"), 3)
+
+    def test_localiza_o_caminho_escolhido(self):
+        import UsinixDWG
+        oda = self._oda_falso()
+        UsinixDWG.escolher_oda(oda)
+        self.assertEqual(UsinixDWG.localizar_oda(), oda)
+        self.assertEqual(FreeCAD.ParamGet(UsinixDWG.PARAM_DRAFT).GetInt("DWGConversion"), UsinixDWG.ODA)
+        self._sem_oda()
+        self.assertIsNone(UsinixDWG.localizar_oda())
+
+    def test_folha_em_dwg_pelo_oda(self):
+        import UsinixDWG
+        UsinixDWG.escolher_oda(self._oda_falso())
+        page = self._folha()
+        dwg = os.path.join(self.pasta, "saida", "DES-196.dwg")
+        self.assertEqual(UsinixDWG.exportar_folha_dwg(page, dwg), dwg)
+        with open(dwg, "rb") as f:
+            conteudo = f.read()
+        self.assertTrue(conteudo.startswith(b"AC1015"))
+        self.assertIn(b"SECTION", conteudo, "o DXF da folha chegou ao conversor")
+        with open(self.args) as f:
+            args = f.read().split()
+        self.assertEqual(args[2:7], ["ACAD2000", "DWG", "0", "1", "DES-196.dxf"])
+
+    def test_sem_oda_explica_e_salva_em_dxf(self):
+        from PySide import QtCore, QtWidgets
+        import UsinixVistas as V
+        self._sem_oda()
+        page = self._folha()
+        visto = {}
+
+        def responder(tent=[0]):
+            mb = QtWidgets.QApplication.activeModalWidget()
+            if mb is None or mb.objectName() != "UsinixAvisoDWG":
+                if tent[0] < 50:
+                    tent[0] += 1
+                    QtCore.QTimer.singleShot(100, responder)
+                return
+            visto["texto"] = mb.text()
+            visto["botoes"] = [b.text() for b in mb.buttons()]
+            next(b for b in mb.buttons() if b.text() == "Salvar em DXF").click()
+        QtCore.QTimer.singleShot(100, responder)
+        aviso = V.exportar_com_formato(page, os.path.join(self.pasta, "DES-196.dwg"))
+        self.assertIn("ODA File Converter", visto.get("texto", ""))
+        self.assertIn("não comercial", visto["texto"])
+        self.assertIn("Já instalei: localizar…", visto["botoes"])
+        self.assertIn("Abrir a página de download", visto["botoes"])
+        dxf = os.path.join(self.pasta, "DES-196.dxf")
+        self.assertTrue(os.path.isfile(dxf), "sem o ODA, o DXF sai no lugar")
+        self.assertFalse(os.path.exists(os.path.join(self.pasta, "DES-196.dwg")))
+        if aviso is not None:
+            aviso.close()
+
+    def test_arquivo_exportar_dwg_usa_o_oda(self):
+        """Arquivo → Exportar → DWG passa pelo mesmo conversor (o importDWG do Draft chama convertToDwg)."""
+        import importDWG
+        import UsinixDWG
+        import UsinixVistas as V
+        UsinixDWG.instalar()
+        self.assertTrue(getattr(importDWG, "_usinix_dwg", False))
+        UsinixDWG.escolher_oda(self._oda_falso())
+        page = self._folha()
+        dxf = V.exportar_dxf(page, os.path.join(self.pasta, "base.dxf"))
+        dwg = os.path.join(self.pasta, "Arquivo.dwg")
+        self.assertEqual(importDWG.convertToDwg(dxf, dwg), dwg)
+        self.assertTrue(os.path.isfile(dwg))
+
+    def test_preferencias_com_o_oda_e_localizar(self):
+        import UsinixDWG
+        FreeCAD.ParamGet(UsinixDWG.PARAM_DRAFT).SetInt("DWGConversion", UsinixDWG.ODA)
+
+        def olhar(_d, campos):
+            cb = campos["Mod/Draft/DWGConversion"]
+            return cb.currentText(), "Mod/Draft/TeighaFileConverter" in campos
+        texto, tem = com_preferencias(olhar)
+        self.assertTrue(texto.startswith("ODA File Converter"), texto)
+        self.assertTrue(tem, "falta a linha do caminho do ODA com o Localizar…")
+
+    def test_comando_oferece_dxf_e_dwg(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        import UsinixRibbon
+        cmd = FreeCADGui.Command.get("Usinix_ExportarDXF")
+        self.assertEqual(cmd.getInfo()["menuText"].replace("&", ""), "Exportar DXF/DWG")
+        self.assertIn("Exportar DXF/DWG", repr(UsinixRibbon.ABAS if hasattr(UsinixRibbon, "ABAS") else
+                                               open(UsinixRibbon.__file__, encoding="utf-8").read()))

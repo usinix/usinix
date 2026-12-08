@@ -35,8 +35,11 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.33.1** (07/12/2026): campos numéricos dos painéis voltam a mostrar o valor; Casca com
-o nome de cada face, aviso de face curva e botão "Abrir as pontas"; busca sem "Casca" repetida.
+**Versão atual: 1.33.2** (08/12/2026): a folha sai também em DWG pelo botão Exportar DXF/DWG, com o
+ODA File Converter como conversor padrão e aviso em português quando ele não está instalado.
+
+Na 1.33.1: campos numéricos dos painéis voltam a mostrar o valor; Casca com o nome de cada face, aviso
+de face curva e botão "Abrir as pontas"; busca sem "Casca" repetida.
 
 Na 1.33.0: o Usinix passa a ter como base o FreeCAD 26.3. As preferências, os complementos e as macros da
 versão anterior são copiados sozinhos na primeira abertura; instalador e tela de abertura com a marca

@@ -1276,6 +1276,11 @@ def _start_ferramentas():
         aplicar_bancadas_padrao()
     except Exception as exc:
         FreeCAD.Console.PrintWarning("Usinix: bancadas padrão: {}\n".format(exc))
+    try:
+        import UsinixDWG
+        UsinixDWG.instalar()                    # ODA como conversor de DWG e aviso em português
+    except Exception as exc:
+        FreeCAD.Console.PrintWarning("Usinix: conversor de DWG: {}\n".format(exc))
 
 
 class _ManipuladorMenu:

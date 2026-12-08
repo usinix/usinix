@@ -15,6 +15,21 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.33.2 — 08/12/2026
+
+### DWG
+
+- **Exportar DXF/DWG:** o botão da folha agora salva também em DWG. Basta escolher "DWG" no tipo de
+  arquivo.
+- **ODA File Converter como conversor padrão:** quem estava no "Automático" (que tentava primeiro o
+  LibreDWG, cuja gravação de DWG ainda é experimental) passa para o ODA. Quem escolheu outro conversor
+  continua com ele.
+- **Sem o ODA instalado, o Usinix explica o que fazer:** em vez do erro em inglês no relatório, aparece um
+  aviso com o link da página de download, o botão "Já instalei: localizar…" e a opção de salvar em DXF.
+  A licença do ODA não permite que ele venha junto com o Usinix: cada computador instala uma vez.
+- **Preferências → DXF e DWG:** mostra onde o ODA foi encontrado, com os botões "Localizar…" e
+  "Baixar…".
+
 ## 1.33.1 — 07/12/2026
 
 ### Correções da base nova
