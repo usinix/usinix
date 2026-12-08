@@ -154,6 +154,23 @@ TITULOS = {"Input error": "Erro de entrada", "Error": "Erro", "Warning": "Aviso"
            "Selection error": "Erro de seleção"}
 
 
+# trechos que vêm no meio de uma mensagem maior: o esboço monta "Sketch with redundant constraints\n
+# Remove the following redundant constraints:3, 5" com os números das restrições no meio (achado 57)
+FRASES = [
+    ("Remove at least one of the following conflicting constraints:",
+     "Apague pelo menos uma destas restrições em conflito: "),
+    ("Remove the following conflicting constraint:", "Apague esta restrição em conflito: "),
+    ("Remove the following redundant constraints:", "Apague estas restrições repetidas (redundantes): "),
+    ("Remove the following redundant constraint:", "Apague esta restrição repetida (redundante): "),
+    ("Remove the following malformed constraints:", "Apague estas restrições malformadas: "),
+    ("Remove the following malformed constraint:", "Apague esta restrição malformada: "),
+    ("Over-constrained sketch", "Esboço com restrições demais"),
+    ("Sketch with conflicting constraints", "Esboço com restrições em conflito"),
+    ("Sketch with redundant constraints", "Esboço com restrições repetidas (redundantes)"),
+    ("Sketch with malformed constraints", "Esboço com restrições malformadas"),
+]
+
+
 def traduzir(texto):
     """Texto em português, ou None se não houver tradução."""
     if not texto:
@@ -165,6 +182,11 @@ def traduzir(texto):
     m = re.match(r"^([\w :]+?):\s+(.+)$", t, re.S)
     if m and m.group(2).strip() in ERROS:
         return ERROS[m.group(2).strip()]
+    novo = t
+    for en, pt in FRASES:
+        novo = novo.replace(en, pt)
+    if novo != t:
+        return re.sub(r": +\n", ":\n", re.sub(r" +", " ", novo)).strip()
     return None
 
 

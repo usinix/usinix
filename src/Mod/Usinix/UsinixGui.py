@@ -1235,6 +1235,12 @@ def _start_ribbon():
     except Exception as exc:
         FreeCAD.Console.PrintWarning("Usinix: roda do mouse nos campos: {}\n".format(exc))
     try:
+        import UsinixCampoSemSetas
+
+        UsinixCampoSemSetas.instalar()
+    except Exception as exc:
+        FreeCAD.Console.PrintWarning("Usinix: campos numéricos sem setas: {}\n".format(exc))
+    try:
         import UsinixTitulo
 
         UsinixTitulo.instalar()

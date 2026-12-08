@@ -37,6 +37,7 @@ def proteger_documentos():
     if _PROTECAO["orig"] is not None:
         return
     _PROTECAO["nomes"] = set(FreeCAD.listDocuments())
+    _PROTECAO["vis"] = _visibilidades(_PROTECAO["nomes"])
     orig = FreeCAD.closeDocument
 
     def closeDocument(name):
@@ -51,12 +52,45 @@ def proteger_documentos():
     _PROTECAO["orig"] = orig
 
 
+def _visibilidades(nomes):
+    """{(documento, objeto): visível} dos documentos do usuário."""
+    vis = {}
+    if not FreeCAD.GuiUp:
+        return vis
+    for dn in nomes:
+        try:
+            for o in FreeCAD.getDocument(dn).Objects:
+                vo = getattr(o, "ViewObject", None)
+                if vo is not None:
+                    vis[(dn, o.Name)] = bool(vo.Visibility)
+        except Exception:
+            pass
+    return vis
+
+
+def _restaurar_visibilidades(vis):
+    """Achado 62: depois da bateria, a origem do Corpo do documento do usuário apareceu sozinha (eixos e planos).
+    O que um teste mostrou ou escondeu num documento do usuário volta como estava."""
+    mudou = 0
+    for (dn, on), v in vis.items():
+        try:
+            vo = FreeCAD.getDocument(dn).getObject(on).ViewObject
+            if bool(vo.Visibility) != v:
+                vo.Visibility = v
+                mudou += 1
+        except Exception:
+            pass
+    return mudou
+
+
 def liberar_documentos():
     orig = _PROTECAO["orig"]
     if orig is not None:
         FreeCAD.closeDocument = orig
+    _restaurar_visibilidades(_PROTECAO.get("vis") or {})
     _PROTECAO["orig"] = None
     _PROTECAO["nomes"] = set()
+    _PROTECAO["vis"] = {}
 
 
 def documentos_protegidos():
@@ -92,6 +126,23 @@ def liberar_navegador():
 # O bloqueio vale só enquanto a bateria roda (o executor liga e desliga). Antes ele era ligado ao importar este
 # módulo: carregado por fora do executor (ex.: pela conexão de IA), nenhum link abria mais até fechar o programa
 # ("Enviar sugestão" não fazia nada).
+
+
+def guardar_ia(caso):
+    """Teste que desliga a conexão de IA a religa no fim se ela estava ligada (achado 60): a bateria rodada pela
+    própria conexão deixava o Usinix com a IA desligada."""
+    import UsinixIA
+    if UsinixIA._estado.get("servidor") is None:
+        return
+    porta = UsinixIA._estado.get("porta")
+
+    def religar():
+        if UsinixIA._estado.get("servidor") is None:
+            try:
+                UsinixIA.ligar(porta)
+            except Exception:
+                UsinixIA.ligar(0)
+    caso.addCleanup(religar)
 
 
 def novo_doc(nome):
@@ -16596,6 +16647,7 @@ class T120ConectarIA(unittest.TestCase):
     def setUp(self):
         import UsinixIA
         self.IA = UsinixIA
+        guardar_ia(self)
         self.doc = novo_doc("UsinixTesteIA")
         g = FreeCAD.ParamGet(UsinixIA.PARAM)
         self._cod = g.GetBool("IAPermitirCodigo", False)
@@ -16671,7 +16723,7 @@ class T120ConectarIA(unittest.TestCase):
         import json
         import subprocess
         import shutil as sh
-        py = sh.which("python3") or sh.which("python")
+        py = _python_externo()
         if py is None:
             self.skipTest("sem python externo")
         FreeCAD.setActiveDocument(self.doc.Name)
@@ -16721,7 +16773,7 @@ class T120ConectarIA(unittest.TestCase):
         import json
         import subprocess
         import shutil as sh
-        py = sh.which("python3") or sh.which("python")
+        py = _python_externo()
         if py is None:
             self.skipTest("sem python externo")
         self.IA.desligar()
@@ -16733,6 +16785,18 @@ class T120ConectarIA(unittest.TestCase):
         r = json.loads(p.stdout.decode().splitlines()[0])
         self.assertTrue(r["result"]["isError"])
         self.assertIn("Conectar IA", r["result"]["content"][0]["text"])
+
+def _python_externo():
+    """Python de fora que roda o servidor MCP, o mesmo que o Usinix passa ao assistente. No Windows o "python" do
+    PATH pode ser o atalho da Microsoft Store, que não responde nada (T151 falhou com KeyError: 1)."""
+    import shutil as sh
+    import sys
+    import UsinixIA
+    if sys.platform.startswith("win"):
+        py = UsinixIA.python_do_usinix()
+        return py if os.path.isfile(py) else None
+    return sh.which("python3") or sh.which("python")
+
 
 def _ambiente_limpo():
     """Ambiente de um programa de fora (o assistente inicia o servidor MCP fora do Usinix): sem as variáveis do
@@ -19696,6 +19760,7 @@ class T151RelatorioMEFDaBancadaEIA(unittest.TestCase):
     captura da IA com simulação e folha abertas; lista de ferramentas guardada para o servidor MCP."""
 
     def setUp(self):
+        guardar_ia(self)
         self.doc = novo_doc("UsinixTesteRelMEF")
 
     def tearDown(self):
@@ -19882,7 +19947,7 @@ class T151RelatorioMEFDaBancadaEIA(unittest.TestCase):
         import subprocess
         import shutil as sh
         import UsinixIA
-        py = sh.which("python3") or sh.which("python")
+        py = _python_externo()
         if py is None:
             self.skipTest("sem python externo")
         pasta = tempfile.mkdtemp()
@@ -19897,6 +19962,7 @@ class T151RelatorioMEFDaBancadaEIA(unittest.TestCase):
                            input=("\n".join(json.dumps(m) for m in msgs) + "\n").encode(), capture_output=True,
                            timeout=30, env=_ambiente_limpo())
         resp = {r["id"]: r for r in (json.loads(l) for l in p.stdout.decode("utf-8").splitlines() if l.strip())}
+        self.assertIn(1, resp, "o servidor MCP não respondeu (%s): %s" % (py, p.stderr.decode("utf-8", "replace")[-500:]))
         self.assertTrue(resp[1]["result"]["capabilities"]["tools"]["listChanged"])
         self.assertEqual([t["name"] for t in resp[2]["result"]["tools"]], ["estado", "trabalho_em_altura"])
 
@@ -22465,6 +22531,7 @@ class T171TesteDeInterface1293(unittest.TestCase):
     pasta dos relatórios e peça da simulação escolhida pela face."""
 
     def setUp(self):
+        guardar_ia(self)
         self.doc = novo_doc("UsinixT171")
         FreeCAD.setActiveDocument(self.doc.Name)
 
@@ -22869,6 +22936,22 @@ class T175DocumentoNovoSemUnnamed(unittest.TestCase):
         self.assertEqual(d2.Label, "Rótulo dado")
         d3 = FreeCAD.newDocument(name="UsinixT175c", hidden=True)
         self.assertEqual(d3.Name, "UsinixT175c")
+
+    def test_numero_no_fim_do_nome_fica_no_rotulo(self):
+        """1.33.1 (achado 58): com outro documento aberto, o FreeCAD tirava o número do fim do rótulo
+        ("Curva90" virava "Curva", "Teste123" virava "Teste"). O rótulo agora é o nome; repetido, o número sobe."""
+        import UsinixDocumentoNovo
+        UsinixDocumentoNovo.instalar()
+        FreeCAD.newDocument("UsinixT175Outro")                 # garante que não é o primeiro documento
+        d = FreeCAD.newDocument("Curva90")
+        self.assertEqual(d.Label, "Curva90")
+        d2 = FreeCAD.newDocument("Teste123")
+        self.assertEqual(d2.Label, "Teste123")
+        d3 = FreeCAD.newDocument("Curva90")                    # mesmo nome: nome interno e rótulo novos
+        self.assertNotEqual(d3.Name, "Curva90")
+        self.assertEqual(d3.Label, "Curva91")
+        d4 = FreeCAD.newDocument("Obra", "Obra 2026")
+        self.assertEqual(d4.Label, "Obra 2026")
 
     def test_sem_nome(self):
         import UsinixDocumentoNovo
@@ -24747,6 +24830,12 @@ class T194MenuDaArvoreEnxuto(unittest.TestCase):
         T62PainelDeComando._esp(self, 0.4)
         item = next(iter(tree.selectedItems()), None)
         self.assertIsNotNone(item, "objeto selecionado na árvore")
+        # árvore grande (documento de teste aberto ao lado): o item podia estar fora da área visível e o clique
+        # caía fora dele; com o Usinix atrás de outra janela (bateria pela conexão de IA) o menu não aparecia
+        tree.scrollToItem(item)
+        mw.raise_()
+        mw.activateWindow()
+        T62PainelDeComando._esp(self, 0.3)
         pos = tree.visualItemRect(item).center()
         res = {}
         tent = [0]
@@ -24812,3 +24901,179 @@ class T194MenuDaArvoreEnxuto(unittest.TestCase):
         nomes = [n for _t, n, _m in r["topo"]]
         self.assertIn("Std_Placement", nomes)
         self.assertNotIn("Mais opções", [t for t, _n, _m in r["topo"]])
+
+
+class T195Achados1331(unittest.TestCase):
+    """1.33.1: achados 52 a 62 do teste da 1.32.4 conferidos na base 26.3 — campo numérico em branco (Qt 6.11),
+    casca na curva (pontas, face curva, modo Tubular), busca sem "Casca" repetida, mensagens do esboço e do corpo
+    ativo em português e visibilidade dos documentos do usuário depois da bateria."""
+
+    def setUp(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        import UsinixPainelComando as C
+        C.instalar()
+        self.C = C
+        self.doc = None
+
+    def tearDown(self):
+        try:
+            if FreeCADGui.Control.activeDialog():
+                FreeCADGui.Control.closeDialog()
+        except Exception:
+            pass
+        if self.doc is not None:
+            fechar(self.doc)
+
+    _esp = T62PainelDeComando._esp
+
+    def _largura_do_texto(self, campo):
+        from PySide import QtWidgets
+        pai = QtWidgets.QWidget()
+        QtWidgets.QVBoxLayout(pai).addWidget(campo)
+        pai.show()
+        self._esp(0.2)
+        w = campo.lineEdit().geometry().width()
+        self._marcado = bool(campo.property("usinixSemSetas"))
+        pai.close()
+        return w
+
+    def test_campo_sem_setas_mostra_o_numero(self):
+        """No Qt 6.11, campo sem setas com folha de estilo ficava com a caixa de texto de 1 px (Espessura da Casca
+        em branco na 1.33.0). Vale para os campos do Usinix e para os do FreeCAD (medidas na vista do esboço)."""
+        from PySide import QtWidgets
+        import UsinixCampoSemSetas
+        import UsinixUI
+        UsinixCampoSemSetas.instalar()
+        c = UsinixUI.CampoNumero(1.0, "mm")
+        self.assertGreater(self._largura_do_texto(c), 60)
+        self.assertTrue(self._marcado)
+        q = FreeCADGui.UiLoader().createWidget("Gui::QuantitySpinBox")
+        q.setButtonSymbols(QtWidgets.QAbstractSpinBox.NoButtons)
+        self.assertGreater(self._largura_do_texto(q), 60)
+        s = QtWidgets.QSpinBox()
+        s.setButtonSymbols(QtWidgets.QAbstractSpinBox.NoButtons)
+        s.setMinimumWidth(100)
+        self.assertGreater(self._largura_do_texto(s), 60)
+
+    def _tubo(self):
+        import math
+        import Part
+        V = FreeCAD.Vector
+        self.doc = novo_doc("UsinixT195Tubo")
+        FreeCAD.setActiveDocument(self.doc.Name)
+        body = self.doc.addObject("PartDesign::Body", "Body")
+        pl = {o.Role: o for o in body.Origin.OriginFeatures}
+        cam = body.newObject("Sketcher::SketchObject", "Caminho")
+        cam.AttachmentSupport = [(pl["XZ_Plane"], "")]
+        cam.MapMode = "FlatFace"
+        cam.addGeometry(Part.LineSegment(V(0, 0, 0), V(0, 300, 0)))
+        cam.addGeometry(Part.ArcOfCircle(Part.Circle(V(150, 300, 0), V(0, 0, 1), 150), math.pi / 2, math.pi))
+        cam.addGeometry(Part.LineSegment(V(150, 450, 0), V(450, 450, 0)))
+        perfil = body.newObject("Sketcher::SketchObject", "Perfil")
+        perfil.AttachmentSupport = [(pl["XY_Plane"], "")]
+        perfil.MapMode = "FlatFace"
+        perfil.addGeometry(Part.Circle(V(0, 0, 0), V(0, 0, 1), 30))
+        pipe = body.newObject("PartDesign::AdditivePipe", "Varredura")
+        pipe.Profile = perfil
+        pipe.Spine = (cam, ["Edge1", "Edge2", "Edge3"])
+        self.doc.recompute()
+        planas = ["Face%d" % (i + 1) for i, f in enumerate(pipe.Shape.Faces) if f.Surface.TypeId == "Part::GeomPlane"]
+        curvas = ["Face%d" % (i + 1) for i, f in enumerate(pipe.Shape.Faces) if f.Surface.TypeId != "Part::GeomPlane"]
+        return body, pipe, planas, curvas
+
+    def test_casca_na_curva_abre_as_duas_pontas(self):
+        import math
+        body, pipe, planas, curvas = self._tubo()
+        self.assertEqual(len(planas), 2)
+        t = body.newObject("PartDesign::Thickness", "Casca")
+        t.Base = (pipe, [curvas[0]])          # o clique que pegou a lateral do tubo (achado 54)
+        t.Value = 2
+        self.doc.recompute()
+        FreeCADGui.ActiveDocument.setEdit(t, 0)
+        self._esp(1.2)
+        p = self.C.painel()
+        self.assertEqual(type(p).__name__, "PainelCasca")
+        self.assertEqual(sorted(p.pontas()), sorted(planas))
+        self.assertIn("(lateral cilíndrica)", p.campos["faces"].text())
+        self.assertIn("não é plana", p.dica_extra())
+        self.assertIn("pontas", p.campos)
+        # a espessura aparece (campo em branco na 1.33.0)
+        self.assertGreater(p.campos["esp"].lineEdit().geometry().width(), 40)
+        # sem a lateral, abre as pontas pelo botão
+        FreeCADGui.Control.closeDialog()
+        self._esp(0.3)
+        t.Base = (pipe, [])
+        self.doc.recompute()
+        FreeCADGui.ActiveDocument.setEdit(t, 0)
+        self._esp(1.2)
+        p = self.C.painel()
+        self.assertTrue(p.abrir_pontas())
+        self._esp(0.6)
+        p = self.C.painel()
+        self.assertEqual(sorted(p._lista()), sorted(planas))
+        self.assertIn("ponta plana", p.campos["faces"].text())
+        self.assertNotIn("pontas", p.campos, "as duas já escolhidas: o botão some")
+        self.assertTrue(T62PainelDeComando._ok(self))
+        self.doc.recompute()
+        self.assertTrue(t.Shape.isValid())
+        r = 30.0
+        comp = 300 + 300 + math.pi / 2 * 150
+        self.assertAlmostEqual(t.Shape.Volume, math.pi * (r ** 2 - (r - 2) ** 2) * comp, delta=5.0)
+
+    def test_modo_tubular_explica_que_nao_abre_as_pontas(self):
+        import UsinixPainelComando as C
+        rot = {k: (txt, dica) for k, txt, _ic, dica in C.MODOS_CASCA}
+        self.assertEqual(rot["1"][0], "Tubular")
+        self.assertIn("Não abre as pontas", rot["1"][1])
+
+    def test_busca_sem_casca_repetida(self):
+        import UsinixBuscaComandos as B
+        itens = B.indice()
+        rotulos = {it[0].split("|")[0]: it[1] for it in itens}
+        self.assertEqual(rotulos.get("PartDesign_Thickness"), "Casca na peça (corpo)")
+        self.assertEqual(rotulos.get("Part_Thickness"), "Casca de sólido solto")
+        achados = [it[1] for it in B.procurar("casca", itens, limite=20)]
+        self.assertEqual(len(achados), len(set(achados)), achados)
+
+    def test_mensagens_em_portugues(self):
+        import UsinixErros
+        msg = ("Sketch with redundant constraints\nRemove the following redundant constraints:3\n, 5\n")
+        pt = UsinixErros.traduzir(msg)
+        self.assertIsNotNone(pt)
+        self.assertNotIn("Remove", pt)
+        self.assertIn("restrições repetidas", pt)
+        self.assertIn("3", pt)
+        self.assertIn("Esboço com restrições em conflito",
+                      UsinixErros.traduzir("Sketch with conflicting constraints\n"))
+        from PySide import QtCore
+        txt = QtCore.QCoreApplication.translate("QObject", "Active body changed to \"%1\" (the body of the selection)")
+        self.assertEqual(txt, "Corpo ativo trocado para \"%1\" (o corpo da seleção)")
+
+    def test_bateria_nao_deixa_a_conexao_de_ia_desligada(self):
+        """Achado 60: rodando a bateria pela própria conexão, T151 e T171 desligavam a IA e ela ficava assim."""
+        import UsinixIA
+        estava = UsinixIA._estado.get("servidor") is not None
+        UsinixIA.ligar(0)
+        try:
+            r = unittest.TestResult()
+            unittest.TestSuite([T171TesteDeInterface1293("test_conexao_conferida")]).run(r)
+            self.assertEqual(r.errors + r.failures, [])
+            self.assertIsNotNone(UsinixIA._estado.get("servidor"), "a conexão ficou desligada depois do teste")
+            ok, txt = UsinixIA.conferir_conexao()
+            self.assertTrue(ok, txt)
+        finally:
+            if not estava:
+                UsinixIA.desligar()
+
+    def test_bateria_devolve_a_visibilidade_do_documento_do_usuario(self):
+        self.doc = novo_doc("UsinixT195Usuario")
+        body = self.doc.addObject("PartDesign::Body", "Body")
+        self.doc.recompute()
+        origem = body.Origin
+        vis = _visibilidades([self.doc.Name])
+        antes = origem.ViewObject.Visibility
+        origem.ViewObject.Visibility = not antes             # o que um teste fazia no documento do usuário
+        self.assertEqual(_restaurar_visibilidades(vis), 1)
+        self.assertEqual(origem.ViewObject.Visibility, antes)
+

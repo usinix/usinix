@@ -641,6 +641,18 @@ GLOSSARIO = {
     ("SprocketParameter", "Sprocket Parameters"): "Roda dentada",
     # Novo corpo com um sólido selecionado (CommandBody.cpp): pergunta antes de usá-lo como base
     ("QObject", "New body"): "Novo corpo",
+    # Corpo da seleção ativado sozinho (Utils.cpp do PartDesign, mudança do Usinix): aviso na barra de status
+    ("QObject", "Active body changed to \"%1\" (the body of the selection)"):
+        "Corpo ativo trocado para \"%1\" (o corpo da seleção)",
+    # Mensagens do esboço em edição (ViewProviderSketch)
+    ("SketcherGui::ViewProviderSketch", "Remove the following redundant constraint:"):
+        "Apague esta restrição repetida (redundante):",
+    ("SketcherGui::ViewProviderSketch", "Remove the following redundant constraints:"):
+        "Apague estas restrições repetidas (redundantes):",
+    ("SketcherGui::ViewProviderSketch", "The following constraint is partially redundant:"):
+        "Esta restrição é parcialmente repetida:",
+    ("SketcherGui::ViewProviderSketch", "The following constraints are partially redundant:"):
+        "Estas restrições são parcialmente repetidas:",
     ("QObject", "Use \"%1\" as the base of the new body?\n\nYes: the new body starts from this solid.\n"
                 "No: the new body starts empty."):
         "Usar \"%1\" como base do corpo novo?\n\nSim: o corpo novo começa por este sólido.\n"

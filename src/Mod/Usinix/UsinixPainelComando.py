@@ -1088,7 +1088,15 @@ class PainelAngulo(_Escolhas):
         self._fim()
 
 
-MODOS_CASCA = [("0", "Casca", "solido"), ("1", "Tubo", "atraves"), ("2", "Frente e verso", "dois_lados")]
+MODOS_CASCA = [("0", "Casca", "solido", "Parede com a espessura escolhida; as faces abertas ficam sem parede."),
+               # "Pipe" do núcleo: não abre as pontas sozinho, apesar do nome (achado 55)
+               ("1", "Tubular", "atraves", "Modo de deslocamento \"Pipe\" do núcleo geométrico. Não abre as "
+                                           "pontas: para um tubo aberto, use \"Casca\" e escolha as faces das pontas."),
+               ("2", "Frente e verso", "dois_lados", "A parede cresce para os dois lados da superfície.")]
+TIPOS_FACE = {"Part::GeomPlane": "plana", "Part::GeomCylinder": "lateral cilíndrica", "Part::GeomCone": "cônica",
+              "Part::GeomSphere": "esférica", "Part::GeomToroid": "curva (dobra)"}
+# operações em que as pontas são as faces do perfil (varredura, loft, hélice)
+PONTAS_DE = ("PartDesign::AdditivePipe", "PartDesign::AdditiveLoft", "PartDesign::AdditiveHelix")
 JUNCOES = [("0", "Arredondada", "raio"), ("1", "Canto vivo", "chanfro")]
 
 
@@ -1104,13 +1112,117 @@ class PainelCasca(_Escolhas):
                 "dentro": bool(f.check("checkReverse").isChecked()) if f.check("checkReverse") else False,
                 "inter": bool(f.check("checkIntersection").isChecked()) if f.check("checkIntersection") else False}
 
+    # ---------------------------------------------------------------- faces (achados 53 e 54)
+    def _base(self):
+        try:
+            b = self.obj.Base[0] if self.obj.Base else None
+        except Exception:
+            b = None
+        if b is None:
+            b = getattr(self.obj, "BaseFeature", None)
+        return b
+
+    def _face(self, nome):
+        b = self._base()
+        try:
+            return b.Shape.getElement(nome) if b is not None else None
+        except Exception:
+            return None
+
+    def tipo_face(self, nome):
+        f = self._face(nome)
+        if f is None:
+            return ""
+        try:
+            return TIPOS_FACE.get(f.Surface.TypeId, "curva")
+        except Exception:
+            return ""
+
+    def descrever(self, nome):
+        """"Face4 (ponta plana)" / "Face1 (lateral cilíndrica)": diz o que é cada face escolhida."""
+        t = self.tipo_face(nome)
+        if not t:
+            return nome
+        if nome in self.pontas():
+            t = "ponta " + t
+        return "%s (%s)" % (nome, t)
+
+    def pontas(self):
+        """Faces das pontas de uma varredura (ou loft/hélice): planas e com a área do perfil."""
+        if getattr(self, "_pontas", None) is not None:
+            return self._pontas
+        self._pontas = []
+        b = self._base()
+        if b is None or getattr(b, "TypeId", "") not in PONTAS_DE:
+            return self._pontas
+        try:
+            import Part
+            faces = b.Shape.Faces
+            planas = [i for i, f in enumerate(faces) if f.Surface.TypeId == "Part::GeomPlane"]
+            area = None
+            perfil = getattr(b, "Profile", None)
+            if perfil and perfil[0] is not None:
+                try:
+                    area = Part.makeFace(perfil[0].Shape.Wires, "Part::FaceMakerBullseye").Area
+                except Exception:
+                    area = None
+            if area:
+                planas = [i for i in planas if abs(faces[i].Area - area) <= 0.02 * area]
+            if len(planas) == 2:
+                self._pontas = ["Face%d" % (i + 1) for i in planas]
+        except Exception:
+            self._pontas = []
+        return self._pontas
+
+    def abrir_pontas(self):
+        """Põe as faces das pontas nas faces abertas (só as que faltam), pela própria escolha do FreeCAD."""
+        import FreeCADGui
+        faltam = [f for f in self.pontas() if f not in self._lista()]
+        b = self._base()
+        fb = self.f.w("buttonRefSel", QtWidgets.QAbstractButton)
+        if not faltam or b is None or fb is None:
+            return False
+        ligou = False
+        if fb.isCheckable() and not fb.isChecked():
+            fb.click()
+            ligou = True
+        for nome in faltam:
+            FreeCADGui.Selection.addSelection(b.Document.Name, b.Name, nome)
+        if ligou and fb.isChecked():
+            fb.click()
+        QtCore.QTimer.singleShot(50, self.montar)
+        return True
+
+    def dica_extra(self):
+        curvas = [n for n in self._lista() if self.tipo_face(n) and self.tipo_face(n) != "plana"]
+        if curvas:
+            return ("%s não é plana: a casca abre a %s, não a ponta. Para abrir a ponta de um tubo, gire a vista "
+                    "até ver a tampa de frente e clique nela%s." % (
+                        curvas[0], self.tipo_face(curvas[0]),
+                        ", ou use \"Abrir as pontas\"" if self.pontas() else ""))
+        try:
+            if self.f.indice("modeComboBox") == 1:
+                return MODOS_CASCA[1][3]
+        except Exception:
+            pass
+        return super().dica_extra()
+
     def montar(self):
         e = self.estado()
         self.assinatura = tuple(sorted(e.items()))
         self._limpar()
         self.campos = {}
-        self._selecao("Faces abertas", "selecao", list(e["refs"]), "Nenhuma face escolhida (casca fechada)",
-                      [("buttonRefSel", "Escolher faces na vista", "Concluir a escolha")], "faces")
+        c = self._selecao("Faces abertas", "selecao", [self.descrever(n) for n in e["refs"]],
+                          "Nenhuma face escolhida (casca fechada)",
+                          [("buttonRefSel", "Escolher faces na vista", "Concluir a escolha")], "faces")
+        faltam = [f for f in self.pontas() if f not in e["refs"]]
+        if faltam:
+            b = QtWidgets.QPushButton("Abrir as pontas" if len(faltam) == 2 else "Abrir a outra ponta")
+            b.setToolTip("Escolhe as faces das duas pontas da varredura (%s), mesmo a que fica de costas na vista."
+                         % " e ".join(self.pontas()))
+            b.clicked.connect(lambda _=False: self.abrir_pontas())
+            c.widget(b)
+            self.campos["pontas"] = b
         c = UI.Cartao("Parede", "medida")
         self._num("Value", "Espessura", "mm", c, minimo=0.0, chave="esp")
         self._chave("checkReverse", "Para dentro", c, "dentro")

@@ -193,7 +193,7 @@ QSS = """
 #UsinixCartao { background: #FFFFFF; border: 1px solid #DCE4EC; border-radius: 10px; }
 #UsinixCartao QLabel#UsinixCartaoTitulo { color: #003A70; font-weight: 600; }
 #UsinixCartao QLabel#UsinixRotulo { color: #1F2A36; }
-QLabel#UsinixSub { color: #5B6876; font-size: 8pt; }
+QLabel#UsinixSub { color: #46525F; font-size: 8pt; }
 QLabel#UsinixChip { background: #F0F4F8; color: #1F2A36; border-radius: 12px; padding: 3px 10px; }
 QLabel#UsinixDica { background: #FFF8DC; color: #4D3B00; border-radius: 8px; padding: 8px 10px; }
 QLabel#UsinixDica[tipo="erro"] { background: #FBE9E5; color: #7A2615; }
@@ -207,6 +207,11 @@ QDoubleSpinBox#UsinixNum, QSpinBox#UsinixNum, QLineEdit#UsinixCampo, QComboBox#U
     min-height: 22px; }
 QDoubleSpinBox#UsinixNum:focus, QSpinBox#UsinixNum:focus, QLineEdit#UsinixCampo:focus { border-color: #003A70; }
 QDoubleSpinBox#UsinixNum[expressao="true"] { background: #F0F4F8; color: #3B4A59; }
+QDoubleSpinBox#UsinixNum::up-button, QDoubleSpinBox#UsinixNum::down-button,
+QSpinBox#UsinixNum::up-button, QSpinBox#UsinixNum::down-button {
+    width: 0px; height: 0px; border: none; margin: 0px; padding: 0px; background: transparent; }
+QDoubleSpinBox#UsinixNum::up-arrow, QDoubleSpinBox#UsinixNum::down-arrow,
+QSpinBox#UsinixNum::up-arrow, QSpinBox#UsinixNum::down-arrow { image: none; width: 0px; height: 0px; }
 QPushButton#UsinixPrimario { background: #003A70; color: #FFFFFF; border: 0; border-radius: 8px;
                             padding: 6px 12px; font-weight: 600; }
 QPushButton#UsinixPrimario:hover { background: #0B4F8F; }

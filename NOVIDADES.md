@@ -15,6 +15,36 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.33.1 — 07/12/2026
+
+### Correções da base nova
+
+- **Campos numéricos voltam a mostrar o valor:** na 1.33.0, a Espessura da Casca e os campos de medida dos
+  painéis (e os da vista do esboço) apareciam em branco. O valor estava lá, mas o campo ficava sem espaço
+  para o texto.
+- **Documento com número no fim do nome:** criado por script ou pela IA, "Curva90" virava "Curva" quando
+  havia outro documento aberto. Agora o nome fica como foi dado.
+- **Mensagens em português:** troca automática do corpo ativo e avisos de restrições repetidas ou em
+  conflito no esboço.
+
+### Casca
+
+- **Cada face escolhida diz o que é:** "Face4 (ponta plana)", "Face1 (lateral cilíndrica)".
+- **Aviso quando a face não é plana:** clicar na lateral de um tubo abre a lateral, não a ponta; o painel
+  agora explica e diz como escolher a tampa.
+- **Botão "Abrir as pontas"** em varredura, loft e hélice: escolhe as duas pontas, mesmo a que fica de
+  costas na vista.
+- **Modo "Tubo" passa a "Tubular"**, com a explicação de que ele não abre as pontas.
+
+### Interface
+
+- **Busca de comandos:** "Casca" não aparece mais duas vezes; são "Casca na peça (corpo)" e "Casca de
+  sólido solto".
+- **Mais contraste no tema claro:** nomes dos grupos da faixa e textos de apoio dos painéis mais escuros, e
+  menu do botão direito com borda visível.
+- **Testes automáticos:** não deixam mais a conexão de IA desligada nem mudam o que está visível nos
+  documentos que já estavam abertos.
+
 ## 1.33.0 — 07/12/2026
 
 ![Nova tela de abertura do Usinix](.github/images/novidades/1.33.0.webp)
@@ -23,7 +53,7 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
 
 - **O Usinix passa a ser construído sobre o FreeCAD 26.3** (antes, 1.1). É uma versão completa: a atualização
   baixa o instalador inteiro, não só o complemento.
-- **Suas configurações vêm junto:** na primeira abertura, as preferências, o Usinix Pro, as macros e os demais
+- **Suas configurações vêm junto:** na primeira abertura, as preferências, os complementos, as macros e os demais
   dados da versão anterior são copiados para a pasta da versão nova, sem perguntar. A pasta antiga fica como
   estava (serve para voltar à 1.32.4, se precisar).
 - **Tudo funciona como antes:** nomes únicos para peças e esboços, Posicionamento de peça presa a um plano,

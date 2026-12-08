@@ -90,6 +90,14 @@ def _nomes_outros_cad(cmd):
     return partes
 
 
+def _rotulo_menu(cmd):
+    try:
+        import UsinixRibbon
+        return UsinixRibbon.ROTULOS_MENU.get(cmd, "")
+    except Exception:
+        return ""
+
+
 def indice(tabs=None):
     """[(comando, rótulo, aba_id, aba_rótulo, grupo, texto_de_busca)] de tudo o que está na faixa."""
     if tabs is None:
@@ -117,6 +125,10 @@ def indice(tabs=None):
                     except Exception:
                         pass
                 rot = " ".join(str(rot).split())
+                if len(partes) > 1:
+                    # botão com menu na setinha: corpo e sólido solto têm o mesmo nome ("Casca" duas vezes na
+                    # busca, achado 56); o rótulo do menu diz qual é qual
+                    rot = _rotulo_menu(partes[0]) or rot
                 busca = normalizar(" ".join((rot, menu, t["label"], grupo, dica[:200])))
                 res.append((cmd, rot, t["id"], t["label"], grupo, busca, _nomes_outros_cad(cmd)))
                 # os do menu da setinha (ex.: Esboço › Engrenagem evolvente) também se acham pelo próprio nome
@@ -131,7 +143,8 @@ def indice(tabs=None):
                         continue
                     # o texto do botão já vem traduzido; o getInfo devolve o original ("Involute Gear")
                     texto = acts[0].text() if acts and acts[0].text() else info.get("menuText", "")
-                    srot = " ".join(texto.replace("&", "").replace("…", "").replace("...", "").split())
+                    srot = _rotulo_menu(sub) or " ".join(
+                        texto.replace("&", "").replace("…", "").replace("...", "").split())
                     if not srot:
                         continue
                     vistos.add(sub)

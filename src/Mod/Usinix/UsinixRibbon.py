@@ -506,7 +506,7 @@ RIBBON_QSS = """
 #UsinixContent > QWidget, #UsinixPage, #UsinixCol { background: #FFFFFF; }
 #UsinixPage QWidget, #UsinixPage QLabel { background: #FFFFFF; color: #1F2A36; }
 #UsinixTabRow QLabel { background: transparent; }
-#UsinixPage #UsinixPanelTitle { color: #66727F; font-size: 8pt; padding: 1px 0 3px 0; background: transparent; }
+#UsinixPage #UsinixPanelTitle { color: #4A5866; font-size: 8pt; padding: 1px 0 3px 0; background: transparent; }
 #UsinixPage #UsinixSep { background: #DCE4EC; margin: 6px 0 6px 0; }
 #UsinixPanel { background: transparent; border: none; }
 #UsinixSplit, #UsinixResto { background: #FFFFFF; }
@@ -553,7 +553,7 @@ QMenuBar { background: #FFFFFF; border: none; border-bottom: 1px solid #E3EAF2; 
 QMenuBar::item { padding: 4px 10px; border-radius: 4px; color: #1F2A36; background: transparent; }
 QMenuBar::item:disabled { color: #9AA7B4; }
 QMenuBar::item:selected { background: #EAF1F8; color: #003A70; }
-QMenu { background: #FFFFFF; color: #1F2A36; border: 1px solid #D5DEE8; padding: 4px; }
+QMenu { background: #FFFFFF; color: #1F2A36; border: 1px solid #B7C3CF; padding: 4px; }
 QMenu::item { padding: 5px 26px 5px 26px; border-radius: 4px; color: #1F2A36; background: transparent; }
 QMenu::item:disabled { color: #9AA7B4; }
 QMenu::item:selected { background: #EAF1F8; color: #003A70; }
