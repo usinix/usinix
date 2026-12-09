@@ -1070,6 +1070,7 @@ def register_commands():
                                                         FreeCADGui.addCommand("Usinix_EditarLegenda",
                                                                               m.CmdEditarLegenda()))),
                              ("UsinixInserirDesenho", lambda m: m.registrar_comandos()),
+                             ("UsinixLinhaDupla", lambda m: m.registrar_comandos()),
                              ("UsinixVistas", lambda m: m.registrar_comandos()),
                              ("UsinixBaloes", lambda m: m.registrar_comandos()),
                              ("UsinixFolhaPeca", lambda m: m.registrar_comandos()),

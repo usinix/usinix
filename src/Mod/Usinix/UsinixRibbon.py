@@ -89,7 +89,8 @@ TABS = [
         ("Desenhar", [
             ("Sketcher_CreateLine|Sketcher_CreateConstructionLine", L, "Linha"), ("Sketcher_CompCreateRectangles", L, "Retângulo"),
             ("Sketcher_CompCreateConic", L, "Círculo"), ("Sketcher_CompCreateArc", L, "Arco"),
-            ("Sketcher_CreatePolyline", S, "Linha e arco tangente"), ("Sketcher_CreatePoint", S, "Ponto"),
+            ("Sketcher_CreatePolyline", S, "Linha e arco tangente"), ("Usinix_LinhaDupla", S, "Linha dupla"),
+            ("Sketcher_CreatePoint", S, "Ponto"),
             ("Sketcher_CompCreateRegularPolygon", S, "Polígono"), ("Sketcher_CompSlot", S, "Rasgo"),
             ("Sketcher_CompCreateBSpline", S, "Curva B-spline"),
         ]),

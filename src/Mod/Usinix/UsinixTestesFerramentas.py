@@ -25239,3 +25239,282 @@ class T196ExportarDWG(unittest.TestCase):
         self.assertEqual(cmd.getInfo()["menuText"].replace("&", ""), "Exportar DXF/DWG")
         self.assertIn("Exportar DXF/DWG", repr(UsinixRibbon.ABAS if hasattr(UsinixRibbon, "ABAS") else
                                                open(UsinixRibbon.__file__, encoding="utf-8").read()))
+
+
+class T197LinhaDupla(unittest.TestCase):
+    """1.34.0: Esboço › Linha dupla — duas paralelas de cada lado de uma linha de centro (clicada ou selecionada),
+    larguras como cotas com nome, linha de centro como construção, cantos em quina ou arredondados, caminho
+    fechado e pontas fechadas; tudo preso à linha de centro e desfeito num passo só."""
+
+    def setUp(self):
+        import UsinixLinhaDupla
+        self.M = UsinixLinhaDupla
+        self.doc = novo_doc("LinhaDupla")
+        self.sk = self.doc.addObject("Sketcher::SketchObject", "Esboco")
+
+    def tearDown(self):
+        f = self.M.ferramenta()
+        if f is not None:
+            f.sair()
+        try:
+            if FreeCADGui.ActiveDocument and FreeCADGui.ActiveDocument.getInEdit():
+                FreeCADGui.ActiveDocument.resetEdit()
+        except Exception:
+            pass
+        fechar(self.doc)
+
+    def _esp(self, n=10):
+        for _ in range(n):
+            FreeCADGui.updateGui()
+            QtCore.QCoreApplication.processEvents()
+
+    def _dist(self, gid_ponto, pos, gid_linha):
+        """Distância do ponto até a reta (prolongada) da linha gid_linha."""
+        p = self.sk.getPoint(gid_ponto, pos)
+        g = self.sk.Geometry[gid_linha]
+        u = (g.EndPoint - g.StartPoint).normalize()
+        w = p - g.StartPoint
+        return abs(u.x * w.y - u.y * w.x)
+
+    def _presa(self, r, n_pontos):
+        """Só os pontos da linha de centro ficam livres (2 por ponto): os lados seguem ela."""
+        self.assertEqual(self.sk.solve(), 0)
+        self.assertEqual(list(self.sk.RedundantConstraints), [])
+        self.assertEqual(list(self.sk.PartiallyRedundantConstraints), [])
+        self.assertEqual(self.sk.DoF, 2 * n_pontos, "a linha dupla devia ficar presa à linha de centro")
+        for g in r["centro"]:
+            self.assertTrue(self.sk.getConstruction(g), "a linha de centro fica como construção")
+        for g in r["esq"] + r["dir"]:
+            self.assertFalse(self.sk.getConstruction(g))
+        self.assertTrue(self.sk.Shape.isValid())
+
+    def test_zigue_zague_como_na_imagem(self):
+        V = FreeCAD.Vector
+        pts = [V(0, 0), V(-30, 40), V(30, 40), V(60, 90), V(0, 130), V(-40, 90)]
+        r = self.M.criar(self.sk, pontos=pts, esq=5, dir=5)
+        self.doc.recompute()
+        self.assertEqual(len(r["centro"]), 5)
+        self.assertEqual(len(r["esq"]), 5)
+        self.assertEqual(len(r["dir"]), 5)
+        self._presa(r, 6)
+        self.assertEqual(r["nomes"], ("LarguraEsquerda", "LarguraDireita"))
+        # só as duas cotas com nome aparecem; as que seguem elas (por expressão) ficam escondidas
+        seguem = [int(k.split("[")[1].rstrip("]")) for k, _e in self.sk.ExpressionEngine if "Constraints[" in k]
+        self.assertEqual(len(seguem), 8)
+        self.assertTrue(all(self.sk.getVirtualSpace(k) for k in seguem))
+        for k, c in enumerate(self.sk.Constraints):
+            if c.Name in r["nomes"]:
+                self.assertFalse(self.sk.getVirtualSpace(k), "a cota %s tem de aparecer" % c.Name)
+        for c, e, d in zip(r["centro"], r["esq"], r["dir"]):
+            self.assertAlmostEqual(self._dist(c, 1, e), 5.0, places=5)
+            self.assertAlmostEqual(self._dist(c, 1, d), 5.0, places=5)
+        # pontas não fechadas: as tampas existem só como construção (travam as pontas)
+        self.assertTrue(all(self.sk.getConstruction(g) for g in r["pontas"]))
+
+    def test_mudar_a_cota_move_o_lado_inteiro(self):
+        V = FreeCAD.Vector
+        r = self.M.criar(self.sk, pontos=[V(0, 0), V(100, 0), V(100, 60), V(160, 90)], esq=5, dir=5)
+        self.doc.recompute()
+        self.sk.setDatum("LarguraEsquerda", FreeCAD.Units.Quantity("8 mm"))
+        self.doc.recompute()
+        self.assertEqual(self.sk.solve(), 0)
+        for c, e, d in zip(r["centro"], r["esq"], r["dir"]):
+            self.assertAlmostEqual(self._dist(c, 1, e), 8.0, places=5)
+            self.assertAlmostEqual(self._dist(c, 1, d), 5.0, places=5)
+
+    def test_cantos_arredondados_e_pontas_fechadas(self):
+        import Part
+        V = FreeCAD.Vector
+        r = self.M.criar(self.sk, pontos=[V(0, 0), V(100, 0), V(100, 50)], esq=3, dir=8, arredondar=True,
+                         pontas=True)
+        self.doc.recompute()
+        self._presa(r, 3)
+        arcos = [self.sk.Geometry[g] for g in r["esq"] + r["dir"] if isinstance(self.sk.Geometry[g], Part.ArcOfCircle)]
+        self.assertEqual(len(arcos), 1, "um canto: um arco, do lado de fora")
+        self.assertAlmostEqual(arcos[0].Radius, 8.0, places=5)     # vira à esquerda: o lado de fora é o direito
+        self.assertEqual(len(r["pontas"]), 2)
+        self.assertFalse(any(self.sk.getConstruction(g) for g in r["pontas"]))
+        for g in r["pontas"]:
+            self.assertAlmostEqual(self.sk.Geometry[g].length(), 11.0, places=5)
+        w = Part.Wire(Part.__sortEdges__([self.sk.Geometry[g].toShape() for g in r["esq"] + r["dir"] + r["pontas"]]))
+        self.assertTrue(w.isClosed(), "com as pontas fechadas o contorno fecha (dá para extrudar)")
+
+    def test_caminho_fechado(self):
+        V = FreeCAD.Vector
+        r = self.M.criar(self.sk, pontos=[V(0, 0), V(100, 0), V(100, 50), V(0, 50)], esq=5, dir=5, fechado=True)
+        self.doc.recompute()
+        self._presa(r, 4)
+        self.assertEqual(r["pontas"], [])
+        self.assertEqual(len(r["centro"]), 4)
+        bb = self.sk.Shape.BoundBox
+        self.assertAlmostEqual(bb.XLength, 110.0, places=4)
+        self.assertAlmostEqual(bb.YLength, 60.0, places=4)
+        fechados = [w for w in self.sk.Shape.Wires if w.isClosed()]
+        self.assertGreaterEqual(len(fechados), 2, "por fora e por dentro: dois contornos fechados")
+
+    def test_angulo_muito_fechado_arredonda_e_avisa(self):
+        V = FreeCAD.Vector
+        r = self.M.criar(self.sk, pontos=[V(0, 0), V(100, 0), V(20, 25)], esq=5, dir=5)
+        self.doc.recompute()
+        self._presa(r, 3)
+        self.assertTrue(r["avisos"] and "fechado" in r["avisos"][0])
+
+    def test_trecho_curto_demais_explica(self):
+        V = FreeCAD.Vector
+        with self.assertRaises(self.M.ErroLinhaDupla) as cm:
+            self.M.criar(self.sk, pontos=[V(0, 0), V(100, 0), V(100, 4), V(0, 4)], esq=10, dir=10)
+        self.assertIn("curto demais", str(cm.exception))
+        self.assertEqual(self.sk.GeometryCount, 0, "erro não deixa nada pela metade")
+
+    def test_pontos_repetidos_e_alinhados(self):
+        V = FreeCAD.Vector
+        r = self.M.criar(self.sk, pontos=[V(0, 0), V(0, 0), V(50, 0), V(100, 0), V(100, 40)], esq=2, dir=2)
+        self.doc.recompute()
+        self.assertEqual(len(r["centro"]), 2, "ponto repetido e ponto no meio de um trecho reto não fazem canto")
+        self._presa(r, 3)
+
+    def test_linhas_selecionadas_com_arco(self):
+        import Part
+        import Sketcher
+        V = FreeCAD.Vector
+        a = self.sk.addGeometry(Part.LineSegment(V(0, 0), V(50, 0)))
+        b = self.sk.addGeometry(Part.ArcOfCircle(Part.Circle(V(50, 20), V(0, 0, 1), 20), -math.pi / 2, math.pi / 2))
+        c = self.sk.addGeometry(Part.LineSegment(V(50, 40), V(0, 40)))
+        self.sk.addConstraint([Sketcher.Constraint("Tangent", a, 2, b, 1), Sketcher.Constraint("Tangent", b, 2, c, 1)])
+        self.sk.solve()
+        dof = self.sk.DoF
+        r = self.M.criar(self.sk, geo_ids=[c, a, b], esq=4, dir=6, pontas=True)
+        self.doc.recompute()
+        self.assertEqual(self.sk.solve(), 0)
+        self.assertEqual(self.sk.DoF, dof, "os lados não acrescentam liberdade")
+        self.assertTrue(all(self.sk.getConstruction(g) for g in (a, b, c)))
+        raios = sorted(round(self.sk.Geometry[g].Radius, 4) for g in r["esq"] + r["dir"]
+                       if isinstance(self.sk.Geometry[g], Part.ArcOfCircle))
+        self.assertEqual(raios, [16.0, 26.0])
+        with self.assertRaises(self.M.ErroLinhaDupla):
+            self.M.criar(self.sk, geo_ids=[a, c], esq=1, dir=1)      # não encostam
+
+    def _abrir_edicao(self):
+        gd = FreeCADGui.getDocument(self.doc.Name)
+        FreeCADGui.setActiveDocument(self.doc.Name)
+        self.doc.recompute()
+        gd.setEdit(self.sk.Name)
+        self._esp(30)
+        v = gd.ActiveView
+        v.viewTop()
+        cam = v.getCameraNode()
+        cam.position.setValue(50, 30, 500)
+        try:
+            cam.height.setValue(200.0)
+        except Exception:
+            pass
+        self._esp(20)
+        return v
+
+    def _clicar(self, v, p, duplo=False, botao=None):
+        """Clica no ponto p (coordenadas do esboço) da vista, pelo Qt (como o mouse)."""
+        from PySide6.QtTest import QTest
+        vp = v.graphicsView().viewport()
+        x, y = v.getPointOnScreen(self.sk.getGlobalPlacement().multVec(p))[:2]
+        dpr = vp.devicePixelRatioF()
+        alt = int(round(vp.height() * dpr))
+        q = QtCore.QPoint(int(round(x / dpr)), int(round((alt - y - 1) / dpr)))
+        QTest.mouseMove(vp, q)
+        b = botao or QtCore.Qt.LeftButton
+        if duplo:
+            QTest.mouseDClick(vp, b, QtCore.Qt.NoModifier, q)
+        else:
+            QTest.mouseClick(vp, b, QtCore.Qt.NoModifier, q)
+        self._esp(5)
+
+    def test_cliques_na_vista_e_desfazer_num_passo(self):
+        V = FreeCAD.Vector
+        v = self._abrir_edicao()
+        FreeCADGui.runCommand("Usinix_LinhaDupla", 0)
+        self._esp(10)
+        f = self.M.ferramenta()
+        self.assertIsNotNone(f, "a ferramenta não abriu")
+        self.assertTrue(f.form.isVisible(), "o painel da linha dupla devia aparecer no painel de tarefas")
+        f.esq.setValue(4)
+        f.dir.setValue(6)
+        f.dir.setFocus()          # como quem acabou de digitar a largura: o clique na vista tira o foco do campo
+        self._esp(3)
+        for p in (V(0, 0), V(80, 1), V(80, 60)):      # (80, 1): quase horizontal, fica horizontal
+            self._clicar(v, p)
+        self.assertEqual(len(f.pontos), 3)
+        self.assertIn("3 clicados", f.lb_pontos.text())
+        from PySide6.QtTest import QTest
+        QTest.keyClick(FreeCADGui.getMainWindow(), QtCore.Qt.Key_Backspace)
+        self._esp(5)
+        self.assertEqual(len(f.pontos), 2, "Backspace desfaz o último ponto (foco: %r)"
+                         % QtWidgets.QApplication.focusWidget())
+        self.assertEqual(f.dir.value(), 6, "o Backspace não pode apagar a largura")
+        self._clicar(v, V(80, 60))                 # o mouse real manda o clique e depois o duplo
+        self._clicar(v, V(80, 60), duplo=True)
+        self._esp(10)
+        r = f.ultimo_resultado
+        self.assertIsNotNone(r, "o clique duplo devia concluir: %s" % f.lb_msg.text())
+        self.assertIsNotNone(self.M.ferramenta(), "a ferramenta continua para outra linha dupla")
+        self.assertEqual(len(r["centro"]), 2)
+        c0 = self.sk.Geometry[r["centro"][0]]
+        self.assertLess((c0.StartPoint - V(0, 0, 0)).Length, 0.5, "o primeiro clique encaixa na origem")
+        self.assertAlmostEqual(c0.StartPoint.y, c0.EndPoint.y, places=6)   # ficou horizontal
+        self.assertAlmostEqual(self._dist(r["centro"][0], 1, r["esq"][0]), 4.0, places=5)
+        self.assertAlmostEqual(self._dist(r["centro"][0], 1, r["dir"][0]), 6.0, places=5)
+        n = self.sk.GeometryCount
+        self.assertGreater(n, 6)
+        # Esc sai da ferramenta e não do esboço
+        QTest.keyClick(FreeCADGui.getMainWindow(), QtCore.Qt.Key_Escape)
+        self._esp(10)
+        self.assertIsNone(self.M.ferramenta())
+        self.assertIs(FreeCADGui.ActiveDocument.getInEdit().Object, self.sk, "o Esc não pode fechar o esboço")
+        # ainda no esboço (onde se usa o Ctrl+Z): um Desfazer tira a linha dupla inteira
+        nomes = list(self.doc.UndoNames)
+        self.assertEqual(nomes[:1], ["Linha dupla"])
+        self.doc.undo()
+        self._esp(5)
+        self.assertEqual(self.sk.GeometryCount, 0, "um Desfazer tira a linha dupla inteira: %s" % nomes)
+
+    def test_clicar_no_primeiro_ponto_fecha(self):
+        V = FreeCAD.Vector
+        v = self._abrir_edicao()
+        f = self.M.iniciar(self.sk)
+        self._esp(5)
+        for p in (V(10, 10), V(90, 10), V(60, 70), V(10, 10)):
+            self._clicar(v, p)
+        r = f.ultimo_resultado
+        self.assertIsNotNone(r, f.lb_msg.text())
+        self.assertEqual(r["pontas"], [])
+        self.assertEqual(len(r["centro"]), 3)
+        self.assertFalse(f.fechar.isChecked(), "a opção volta ao normal para a próxima")
+
+    def test_selecao_vira_linha_de_centro(self):
+        import Part
+        V = FreeCAD.Vector
+        a = self.sk.addGeometry(Part.LineSegment(V(0, 0), V(60, 0)))
+        b = self.sk.addGeometry(Part.LineSegment(V(60, 0), V(60, 40)))
+        import Sketcher
+        self.sk.addConstraint(Sketcher.Constraint("Coincident", a, 2, b, 1))
+        self._abrir_edicao()
+        FreeCADGui.Selection.addSelection(self.doc.Name, self.sk.Name, "Edge1")
+        FreeCADGui.Selection.addSelection(self.doc.Name, self.sk.Name, "Edge2")
+        FreeCADGui.runCommand("Usinix_LinhaDupla", 0)
+        self._esp(5)
+        f = self.M.ferramenta()
+        self.assertEqual(f.geo_ids, [a, b])
+        self.assertIn("Linhas escolhidas: 2", f.lb_pontos.text())
+        f.ok()
+        self._esp(5)
+        self.assertIsNone(self.M.ferramenta())
+        self.assertTrue(self.sk.getConstruction(a) and self.sk.getConstruction(b))
+        self.assertEqual(self.sk.GeometryCount, 2 + 4 + 2)
+
+    def test_comando_na_faixa_do_esboco(self):
+        import UsinixRibbon
+        txt = open(UsinixRibbon.__file__, encoding="utf-8").read()
+        self.assertIn('("Usinix_LinhaDupla", S, "Linha dupla")', txt)
+        cmd = FreeCADGui.Command.get("Usinix_LinhaDupla")
+        self.assertIsNotNone(cmd)
+        self.assertEqual(cmd.getInfo()["menuText"].replace("&", ""), "Linha dupla")
+        self.assertTrue(os.path.exists(self.M.__file__.replace("UsinixLinhaDupla.py",
+                                                               os.path.join("Resources", "icons", "linha_dupla.svg"))))

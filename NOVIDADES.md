@@ -15,6 +15,27 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.0 — 09/12/2026
+
+![Linha dupla no esboço: pontos clicados, as duas paralelas na prévia e o painel com as larguras](.github/images/novidades/1.34.0.webp)
+
+### Novidades
+
+- **Linha dupla (Esboço › Desenhar):** desenha duas linhas paralelas, uma de cada lado de uma linha de centro.
+  - **Por cliques:** clique os pontos na vista e veja a prévia enquanto clica. Enter, clique duplo ou botão
+    direito conclui; Backspace desfaz o último ponto; Esc sai. O clique encaixa nos pontos que já existem no
+    esboço e, perto da horizontal ou da vertical, o trecho fica exatamente nela.
+  - **Por linhas já desenhadas:** selecione linhas e arcos do esboço (um caminho contínuo) antes de clicar no
+    botão; eles viram a linha de centro.
+  - **Largura esquerda e largura direita** independentes, com as opções **Arredondar cantos**, **Fechar
+    caminho** (liga o último ponto ao primeiro; também fecha clicando de novo no primeiro ponto) e **Fechar
+    pontas** (contorno fechado, pronto para extrudar).
+  - A linha de centro fica no esboço como **construção**, e as larguras viram as cotas **LarguraEsquerda** e
+    **LarguraDireita**: mudar o valor move o lado inteiro. Para a linha de centro não se mexer junto, cote
+    também a linha de centro.
+  - Canto fechado demais vira arredondado (com aviso); trecho curto demais para a largura é explicado em
+    português, sem deixar nada pela metade. Um Desfazer tira a linha dupla inteira.
+
 ## 1.33.2 — 08/12/2026
 
 ### DWG

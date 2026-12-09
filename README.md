@@ -35,8 +35,11 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.33.2** (08/12/2026): a folha sai também em DWG pelo botão Exportar DXF/DWG, com o
-ODA File Converter como conversor padrão e aviso em português quando ele não está instalado.
+**Versão atual: 1.34.0** (09/12/2026): Linha dupla no esboço — duas paralelas de cada lado de uma linha
+de centro clicada ou selecionada, com as larguras como cotas e cantos em quina ou arredondados.
+
+Na 1.33.2: a folha sai também em DWG pelo botão Exportar DXF/DWG, com o ODA File Converter como conversor
+padrão e aviso em português quando ele não está instalado.
 
 Na 1.33.1: campos numéricos dos painéis voltam a mostrar o valor; Casca com o nome de cada face, aviso
 de face curva e botão "Abrir as pontas"; busca sem "Casca" repetida.
