@@ -118,7 +118,7 @@ def splash(caminho):
     d.text((330, 150), "usinix", font=fonte("700", 92), fill="#FFFFFF")
     d.rectangle([336, 262, 456, 268], fill=CORES["chanfro"])
     d.text((334, 286), "O CAD 3D da metal-mecânica, em português", font=fonte("400", 20), fill="#D6E2F0")
-    d.text((334, 320), "Baseado no FreeCAD 1.1 · software livre (LGPL)", font=fonte("400", 14), fill="#8FA9C6")
+    d.text((334, 320), "Baseado no FreeCAD · software livre (LGPL)", font=fonte("400", 14), fill="#8FA9C6")
     # faixa branca de baixo
     d.rectangle([0, faixa, W, H], fill="#FFFFFF")
     d.rectangle([0, faixa - 4, W, faixa], fill=CORES["chanfro"])

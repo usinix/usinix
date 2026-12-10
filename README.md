@@ -35,7 +35,9 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.34.0** (09/12/2026): Linha dupla no esboço — duas paralelas de cada lado de uma linha
+**Versão atual: 1.34.1** (10/12/2026): tela de abertura sem o "FreeCAD 1.1" desatualizado.
+
+Na 1.34.0: Linha dupla no esboço — duas paralelas de cada lado de uma linha
 de centro clicada ou selecionada, com as larguras como cotas e cantos em quina ou arredondados.
 
 Na 1.33.2: a folha sai também em DWG pelo botão Exportar DXF/DWG, com o ODA File Converter como conversor

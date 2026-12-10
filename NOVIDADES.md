@@ -15,6 +15,13 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.1 — 10/12/2026
+
+### Correções
+
+- **Tela de abertura:** a frase de baixo dizia "Baseado no FreeCAD 1.1", mas o Usinix já está numa base mais
+  nova. Agora diz só "Baseado no FreeCAD · software livre (LGPL)".
+
 ## 1.34.0 — 09/12/2026
 
 ![Linha dupla no esboço: pontos clicados, as duas paralelas na prévia e o painel com as larguras](.github/images/novidades/1.34.0.webp)
