@@ -1832,6 +1832,37 @@ class UsinixRibbon(QtWidgets.QWidget):
             self._dynamic = None
         return novas
 
+    def tirar_temporaria_sem_bancada(self):
+        """Achado 75: a aba temporária de uma bancada que foi removida (ex.: a de teste "Teste acento") ficava na
+        faixa. Sai assim que a bancada some da lista; se era a aba atual, volta para Início. Devolve True se saiu."""
+        dyn = self._dynamic
+        if dyn is None or not dyn.get("wb") or dyn.get("regras"):
+            return False
+        try:
+            if dyn["wb"] in FreeCADGui.listWorkbenches():
+                return False
+        except Exception:
+            return False
+        if dyn not in self._tabs:
+            self._dynamic = None
+            return False
+        i = self._tabs.index(dyn)
+        era_atual = self.tabbar.currentIndex() == i
+        self._building = True
+        try:
+            self._tabs.pop(i)
+            self.tabbar.removeTab(i)
+        finally:
+            self._building = False
+        self._dynamic = None
+        if era_atual:
+            self.select_tab("inicio")
+        try:
+            self._ajustar_linha()
+        except Exception:
+            pass
+        return True
+
     def _make_dynamic(self, name):
         if name in ABAS_TEMPORARIAS:   # aba montada à mão (ex.: Simulação), só enquanto a bancada está ativa
             tab = dict(ABAS_TEMPORARIAS[name], id="dyn", regras=ABAS_TEMPORARIAS[name]["id"])
@@ -2491,6 +2522,7 @@ def _tick():
     _hide_native_toolbars()
     _apply_global_qss()
     _state["ribbon"].check_edit()
+    _state["ribbon"].tirar_temporaria_sem_bancada()
 
 
 def _on_workbench(name):

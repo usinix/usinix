@@ -11417,7 +11417,7 @@ class T79InserirNoEsboco(unittest.TestCase):
         except Exception:
             pass
         for j in QtWidgets.QApplication.topLevelWidgets():
-            if j.objectName() == "UsinixJanelaPainel" and j.isVisible():
+            if isinstance(j, QtWidgets.QDialog) and j.objectName() == "UsinixJanelaPainel" and j.isVisible():
                 j.reject()
         try:
             if FreeCADGui.Control.activeDialog():
@@ -26365,6 +26365,38 @@ class T200Achados1343(unittest.TestCase):
                 fechar(doc)
             if outro is not None:
                 fechar(outro)
+
+    def test_75_aba_de_bancada_removida_sai_da_faixa(self):
+        """Achado 75: depois do T93 a aba "Teste acento" ficava na faixa (bancada já removida)."""
+        import UsinixRibbon as R
+        rb = R._state.get("ribbon")
+        if rb is None:
+            self.skipTest("sem faixa")
+
+        class _WbSome(FreeCADGui.Workbench):
+            MenuText = "Teste some"
+
+            def Initialize(self):
+                pass
+
+            def GetClassName(self):
+                return "Gui::PythonWorkbench"
+
+        def rotulos():
+            return [rb.tabbar.tabText(i) for i in range(rb.tabbar.count())]
+
+        anterior = FreeCADGui.activeWorkbench().name()
+        FreeCADGui.addWorkbench(_WbSome())
+        try:
+            FreeCADGui.activateWorkbench("_WbSome")
+            self._esp(0.4)
+            self.assertIn("Teste some", rotulos())
+        finally:
+            FreeCADGui.activateWorkbench(anterior)
+            FreeCADGui.removeWorkbench("_WbSome")
+        self._esp(1.0)
+        self.assertNotIn("Teste some", rotulos(), "a aba da bancada removida ficou na faixa")
+        self.assertEqual(rb.tabbar.count(), len(rb._tabs))
 
     def test_80_titulo_nao_fica_com_o_nome_do_documento_fechado(self):
         """Achado 80: fechado o documento, o título da janela continuava "UsinixTesteDetalhe - Usinix"."""
