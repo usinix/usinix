@@ -35,9 +35,11 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.34.4** (11/12/2026): situação do esboço numa pílula centralizada ("Totalmente restrito |
-0 livres"), botão "Mais »" para as abas que não cabem em tela de 1366 px, e o Detalhe da ligação volta a
-calcular no CalculiX.
+**Versão atual: 1.34.5** (11/12/2026): o título da janela não fica mais com o nome do documento fechado e
+a faixa não guarda aba de bancada que já saiu.
+
+Na 1.34.4: situação do esboço numa pílula centralizada ("Totalmente restrito | 0 livres"), botão "Mais »"
+para as abas que não cabem em tela de 1366 px, e o Detalhe da ligação volta a calcular no CalculiX.
 
 Na 1.34.3: aviso de perfil aberto em português também no balão do canto e no sino; na Linha dupla, duplo
 clique na cota abre o valor e as cotas de largura ficam perto da linha.

@@ -15,6 +15,15 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.5 — 11/12/2026
+
+### Correções
+
+- **Título da janela:** ao fechar o documento, o título voltava a mostrar o nome dele em vez da janela que
+  ficou aberta. Agora acompanha a janela ativa.
+- **Aba que sobrava na faixa:** quando uma bancada saía (por exemplo, a "Teste acento" criada pela bateria
+  de testes), a aba dela continuava na faixa. Agora sai junto; se estava aberta, a faixa volta para Início.
+
 ## 1.34.4 — 11/12/2026
 
 ![Situação do esboço numa pílula](.github/images/novidades/1.34.4.webp)
