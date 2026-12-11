@@ -36,4 +36,36 @@ def instalar():
 
     mw.windowTitleChanged.connect(ao_mudar)
     ao_mudar(mw.windowTitle())
+    obs = _ObservadorTitulo()
+    FreeCAD.addDocumentObserver(obs)
+    _ESTADO["observador"] = obs
     _ESTADO["ligado"] = True
+
+
+def titulo_base(titulo):
+    """'[*] Doc - Usinix 1.34.4' -> 'Usinix 1.34.4'."""
+    return titulo.rsplit(" - ", 1)[-1] if titulo.startswith("[*] ") else titulo
+
+
+def refazer():
+    """Título conforme a janela ativa de agora; sem janela, só o nome do programa (o FreeCAD deixava o do
+    documento fechado quando ele era fechado por código ou pelo Usinix)."""
+    if not FreeCAD.GuiUp:
+        return
+    import FreeCADGui
+    from PySide import QtWidgets
+    mw = FreeCADGui.getMainWindow()
+    area = mw.findChild(QtWidgets.QMdiArea)
+    base = corrigir(titulo_base(mw.windowTitle()))
+    sub = area.activeSubWindow() if area is not None else None
+    nome = sub.widget().windowTitle() if sub is not None and sub.widget() is not None else ""
+    nome = nome.replace("[*]", "").strip()
+    novo = ("[*] %s - %s" % (nome, base)) if nome else base
+    if novo != mw.windowTitle():
+        mw.setWindowTitle(novo)
+
+
+class _ObservadorTitulo:
+    def slotDeletedDocument(self, doc):
+        from PySide import QtCore
+        QtCore.QTimer.singleShot(0, refazer)

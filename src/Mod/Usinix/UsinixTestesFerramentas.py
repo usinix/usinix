@@ -26366,6 +26366,21 @@ class T200Achados1343(unittest.TestCase):
             if outro is not None:
                 fechar(outro)
 
+    def test_80_titulo_nao_fica_com_o_nome_do_documento_fechado(self):
+        """Achado 80: fechado o documento, o título da janela continuava "UsinixTesteDetalhe - Usinix"."""
+        mw = FreeCADGui.getMainWindow()
+        a = novo_doc("UsinixTesteTituloA")
+        b = novo_doc("UsinixTesteTituloB")
+        self._esp(0.3)
+        self.assertIn("UsinixTesteTituloB", mw.windowTitle())
+        fechar(b)
+        self._esp(0.5)
+        self.assertNotIn("UsinixTesteTituloB", mw.windowTitle(), "o título ficou com o documento fechado")
+        fechar(a)
+        self._esp(0.5)
+        self.assertNotIn("UsinixTesteTituloA", mw.windowTitle(), "o título ficou com o documento fechado")
+        self.assertIn("Usinix", mw.windowTitle())
+
 
 class _ColetorDeJanelas(QtCore.QObject):
     """Anota (e fecha) caixas de mensagem que aparecerem."""
