@@ -15,6 +15,31 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.2 — 10/12/2026
+
+![Linha dupla com largura 0 num lado e as cotas de largura fora das linhas](.github/images/novidades/1.34.2.webp)
+
+### Correções
+
+- **Esboço do Início dentro da peça:** Início › Esboço criava o esboço solto, e a Extrusão caía num diálogo do
+  FreeCAD pedindo um corpo e depois recusava o esboço. Agora o esboço já nasce num corpo, preso ao plano
+  escolhido, e a Extrusão funciona direto. Um esboço solto de arquivo antigo entra no corpo sozinho ao clicar
+  em Extrusão, Revolução ou Cavidade.
+- **Uma janela só para escolher o plano:** Peça › Esboço, sem face escolhida, abre a mesma janela "Escolher
+  orientação" do Início (planos XY, XZ e YZ com desenho, inverter e deslocamento), no lugar do painel com a
+  lista crua de referências. Com uma face ou plano escolhido, o esboço vai direto para ela, como antes.
+- **Painel lateral mais largo:** ao abrir um comando, o painel fica com largura para mostrar tudo (na
+  Extrusão, a Altura e o "Remover material" ficavam escondidos) e não estreita além do mínimo.
+- **Perfil aberto em português:** a Extrusão de um esboço com contorno aberto dizia "Wire is not closed".
+  Agora diz que o perfil está aberto, em qual esboço e onde ficam as pontas soltas.
+- **Linha dupla:**
+  - largura 0 num lado vale: a própria linha de centro fica como a linha daquele lado (uma linha e a sua
+    paralela). Com as duas em 0, o painel explica por quê não desenha;
+  - com a ferramenta aberta, o duplo clique numa cota abre a edição do valor, em vez de começar outra linha.
+    Com o modo contínuo do esboço desligado, Enter e botão direito concluem e saem da ferramenta;
+  - as cotas de largura ficam no meio do trecho, por fora do desenho, sem cobrir as linhas; com cantos
+    arredondados, a cota que aparece é a largura, e não o raio do canto ("R2 mm").
+
 ## 1.34.1 — 10/12/2026
 
 ### Correções

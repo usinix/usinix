@@ -5,7 +5,8 @@ A linha de centro é clicada na vista (pontos) ou são linhas e arcos já desenh
 antes). O resultado:
 
 - a linha de centro fica no esboço como geometria de construção;
-- de cada lado, uma linha paralela com a sua largura (Largura esquerda e Largura direita);
+- de cada lado, uma linha paralela com a sua largura (Largura esquerda e Largura direita). Largura 0 num
+  lado: a própria linha de centro fica como a linha daquele lado (uma linha e a sua paralela);
 - cantos em quina (por dentro corta, por fora prolonga) ou arredondados (Arredondar cantos);
 - Fechar caminho liga o último ponto ao primeiro; Fechar pontas tampa as duas pontas.
 
@@ -191,8 +192,11 @@ def calcular(els, esq, dir, fechado=False, arredondar=False, pontas=False):
     em que cada item de um lado é ("trecho", i, elemento) ou ("canto", j, elemento) (arco no canto j) e cada
     junta descreve como os itens vizinhos se encostam (para as restrições).
     """
-    if esq <= 0 or dir <= 0:
-        raise ErroLinhaDupla("As duas larguras precisam ser maiores que zero.")
+    if esq < 0 or dir < 0:
+        raise ErroLinhaDupla("As larguras não podem ser negativas.")
+    if esq <= TOL and dir <= TOL:
+        raise ErroLinhaDupla("Pelo menos uma das larguras precisa ser maior que zero (com 0 num lado, a "
+                             "linha de centro vira a linha daquele lado).")
     conferir_caminho(els, fechado)
     n = len(els)
     avisos = []
@@ -215,6 +219,11 @@ def calcular(els, esq, dir, fechado=False, arredondar=False, pontas=False):
     lados = {}
     juntas = {}
     for s, w in ((+1, esq), (-1, dir)):
+        if w <= TOL:
+            # largura 0: o lado é a própria linha de centro
+            lados[s] = [("trecho", i, _copia(e)) for i, e in enumerate(els)]
+            juntas[s] = {j: ("tangente" if tipos[j] == "suave" else "coincidente") for j in range(nj)}
+            continue
         off = [deslocar(e, s * w) for e in els]
         cantos = {}
         jt = {}
@@ -315,6 +324,40 @@ def _geo(e, construcao=False):
     return g, ({"a": 1, "b": 2} if e["ccw"] else {"a": 2, "b": 1})
 
 
+def _cota_no_meio(sk, k, s, larguras, centro_caminho):
+    """Põe o texto da cota de largura k no trecho, longe das pontas e dos cantos, e do lado de fora do caminho
+    (o lado do trecho oposto ao resto do desenho), passando da faixa da linha dupla: na ponta o texto ficava em
+    cima das linhas (e da tampa) e, no canto de um contorno fechado, saía cortado. A cota da esquerda fica a
+    1/3 do trecho e a da direita a 2/3, para uma não cobrir a outra.
+
+    larguras: {+1: esquerda, -1: direita}; centro_caminho: ponto médio dos vértices da linha de centro."""
+    c = sk.Constraints[k]
+    try:
+        g1, g2 = sk.Geometry[c.First], sk.Geometry[c.Second]
+    except Exception:
+        return False
+    if g1.TypeId != "Part::GeomLineSegment" or g2.TypeId != "Part::GeomLineSegment":
+        return False
+    p1, p2 = (g1.StartPoint, g1.EndPoint) if c.FirstPos == 1 else (g1.EndPoint, g1.StartPoint)
+    comp = (p2 - p1).Length
+    if comp < TOL:
+        return False
+    u = (p2 - p1) * (1.0 / comp)
+    meio = (p1 + p2) * 0.5
+    # lado de fora: oposto ao centro do caminho (num trecho reto sozinho, a esquerda)
+    lado_dentro = _cruz(u, centro_caminho - meio)
+    fora = -1 if lado_dentro > 1e-9 * comp else +1
+    folga = max(4.0, 0.3 * comp)        # o texto corre na direção da cota: precisa sair da faixa inteira
+    alvo = fora * (larguras[fora] + folga)          # centro do texto, medido na normal esquerda do trecho
+    # SoDatumLabel: texto = meio da cota + normal·LabelDistance + direção·LabelPosition, com a direção indo da
+    # linha de centro para a linha do lado (s·esquerda) e a normal = direção girada 90° (= −s·u): andar a ao longo
+    # do trecho pede LabelDistance = −s·a
+    a = comp / 3.0 if s > 0 else 2.0 * comp / 3.0
+    sk.setLabelDistance(k, -s * a)
+    sk.setLabelPosition(k, s * alvo - 0.5 * larguras[s])
+    return True
+
+
 def _nome_livre(sk, base):
     usados = {c.Name for c in sk.Constraints if c.Name}
     if base not in usados:
@@ -396,11 +439,13 @@ def criar(sk, pontos=None, esq=5.0, dir=5.0, fechado=False, arredondar=False, po
         mapa_c = None
     res = calcular(els, esq, dir, fechado, arredondar, pontas)
     n = len(els)
+    zero = {+1: esq <= TOL, -1: dir <= TOL}
+    algum_zero = zero[+1] or zero[-1]
 
     con = []                # (constraint, papel) — papel: None, ("largura", lado)
     # ---- linha de centro (construção)
     if mapa_c is None:
-        ids = sk.addGeometry([_geo(e)[0] for e in els], True)
+        ids = sk.addGeometry([_geo(e)[0] for e in els], not algum_zero)
         if isinstance(ids, int):
             ids = [ids]
         mapa_c = [(gid, {"a": 1, "b": 2}) for gid in list(ids)]
@@ -423,7 +468,7 @@ def criar(sk, pontos=None, esq=5.0, dir=5.0, fechado=False, arredondar=False, po
                     con.append((Sketcher.Constraint("Coincident", mapa_c[n - 1][0], 2, g, pos), None))
     else:
         for gid, _m in mapa_c:
-            if not sk.getConstruction(gid):
+            if not algum_zero and not sk.getConstruction(gid):
                 sk.toggleConstruction(gid)
 
     # ---- os dois lados
@@ -431,6 +476,9 @@ def criar(sk, pontos=None, esq=5.0, dir=5.0, fechado=False, arredondar=False, po
     for s in (+1, -1):
         w = esq if s > 0 else dir
         itens = res["lados"][s]
+        if zero[s]:
+            lados_ids[s] = [g for g, _m in mapa_c]      # o lado de largura 0 é a linha de centro
+            continue
         geos = [_geo(e) for _t, _i, e in itens]
         ids = sk.addGeometry([g for g, _m in geos], False)
         if isinstance(ids, int):
@@ -458,7 +506,10 @@ def criar(sk, pontos=None, esq=5.0, dir=5.0, fechado=False, arredondar=False, po
             return k
 
         # restrições de cada item (uma reta que encosta tangente num arco já tem a distância dada por ele:
-        # pôr de novo seria redundante e o resolvedor reclama)
+        # pôr de novo seria redundante e o resolvedor reclama). A primeira reta de cada lado leva a cota de
+        # largura mesmo assim: é ela que aparece com o nome (sem ela, com cantos arredondados, a cota visível
+        # era o raio, "R5 mm"); o raio que sobra sai como redundante.
+        primeira_reta = next((t for t, (tp, _i, e) in enumerate(itens) if tp == "trecho" and e["t"] == "L"), None)
         for t, ((tipo, i, e), gid, m) in enumerate(zip(itens, ids, pos_item)):
             cg, cm = mapa_c[i]
             if tipo == "canto":
@@ -469,7 +520,7 @@ def criar(sk, pontos=None, esq=5.0, dir=5.0, fechado=False, arredondar=False, po
                 k = _tangencias(t)
                 if k < 2:
                     con.append((Sketcher.Constraint("Parallel", gid, cg), None))
-                if k < 1:
+                if k < 1 or t == primeira_reta:
                     con.append((Sketcher.Constraint("Distance", cg, cm["a"], gid, w), papel))
             else:
                 con.append((Sketcher.Constraint("Coincident", gid, 3, cg, 3), None))
@@ -499,13 +550,14 @@ def criar(sk, pontos=None, esq=5.0, dir=5.0, fechado=False, arredondar=False, po
         tampas.append(gid)
         t_esq = 0 if onde == "a" else len(lados_ids[+1]) - 1
         t_dir = 0 if onde == "a" else len(lados_ids[-1]) - 1
-        m_e = _geo(res["lados"][+1][t_esq][2])[1]
-        m_d = _geo(res["lados"][-1][t_dir][2])[1]
-        con.append((Sketcher.Constraint("Coincident", gid, 1, lados_ids[+1][t_esq], m_e[onde]), None))
-        con.append((Sketcher.Constraint("Coincident", gid, 2, lados_ids[-1][t_dir], m_d[onde]), None))
         ic = 0 if onde == "a" else n - 1
         cg, cm = mapa_c[ic]
-        con.append((Sketcher.Constraint("PointOnObject", cg, cm[onde], gid), None))
+        m_e = cm if zero[+1] else _geo(res["lados"][+1][t_esq][2])[1]
+        m_d = cm if zero[-1] else _geo(res["lados"][-1][t_dir][2])[1]
+        con.append((Sketcher.Constraint("Coincident", gid, 1, lados_ids[+1][t_esq], m_e[onde]), None))
+        con.append((Sketcher.Constraint("Coincident", gid, 2, lados_ids[-1][t_dir], m_d[onde]), None))
+        if not algum_zero:      # com um lado 0 a ponta da tampa já é a ponta da linha de centro
+            con.append((Sketcher.Constraint("PointOnObject", cg, cm[onde], gid), None))
         if els[ic]["t"] == "L":
             con.append((Sketcher.Constraint("Perpendicular", gid, cg), None))
         else:
@@ -523,18 +575,28 @@ def criar(sk, pontos=None, esq=5.0, dir=5.0, fechado=False, arredondar=False, po
         red = [r - 1 for r in red if r - 1 >= base]
         if not red:
             break
-        # prefere tirar a de largura (as outras fixam a forma); uma de cada vez, da mais nova
+        # prefere tirar a de largura (as outras fixam a forma), e entre elas o raio de canto (a cota visível
+        # tem de ser a distância); uma de cada vez, da mais nova
         larg = [r for r in red if papeis.get(r)]
+        larg.sort(key=lambda r: (sk.Constraints[r].Type != "Radius", -r))
         alvo = (larg or red)[0]
         sk.delConstraint(alvo)
         papeis = {(k if k < alvo else k - 1): p for k, p in papeis.items() if k != alvo}
 
     # ---- cotas de largura: a primeira de cada lado ganha nome, as outras seguem ela
+    vertices = [e["a"] for e in els] + ([] if fechado else [els[-1]["b"]])
+    centro_caminho = V(sum(p.x for p in vertices) / len(vertices), sum(p.y for p in vertices) / len(vertices), 0)
     nomes = {}
     for s, base_nome in ((+1, "LarguraEsquerda"), (-1, "LarguraDireita")):
         ks = sorted(k for k, p in papeis.items() if p == ("largura", s))
         if not ks:
             continue
+        # a cota com nome é uma distância (não um raio de canto), posta no meio do trecho
+        dist = [k for k in ks if sk.Constraints[k].Type == "Distance"]
+        if dist:
+            ks.remove(dist[0])
+            ks.insert(0, dist[0])
+            _cota_no_meio(sk, ks[0], s, {+1: esq, -1: dir}, centro_caminho)
         nome = _nome_livre(sk, base_nome)
         sk.renameConstraint(ks[0], nome)
         nomes[s] = nome
@@ -570,6 +632,11 @@ if FreeCAD.GuiUp:
         import shiboken6 as shiboken
     except ImportError:  # pragma: no cover
         import shiboken2 as shiboken
+
+    def modo_continuo():
+        """Preferência do FreeCAD (Esboço › Modo contínuo): a ferramenta continua depois de desenhar."""
+        return FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/Sketcher").GetBool(
+            "ContinuousCreationMode", True)
 
     def _params():
         return FreeCAD.ParamGet(PARAM)
@@ -721,13 +788,18 @@ if FreeCAD.GuiUp:
             self.lb_pontos = QtWidgets.QLabel()
             lay.addWidget(self.lb_pontos)
             grade = QtWidgets.QFormLayout()
-            self.esq = P.numero(p.GetFloat("Esquerda", 5.0), 0.01, 100000.0, " mm", 2)
-            self.dir = P.numero(p.GetFloat("Direita", 5.0), 0.01, 100000.0, " mm", 2)
+            # 0 vale: aquele lado é a própria linha de centro (uma linha e a sua paralela)
+            e0, d0 = p.GetFloat("Esquerda", 5.0), p.GetFloat("Direita", 5.0)
+            if e0 <= 0 and d0 <= 0:
+                e0 = d0 = 5.0
+            self.esq = P.numero(e0, 0.0, 100000.0, " mm", 2)
+            self.dir = P.numero(d0, 0.0, 100000.0, " mm", 2)
             self.esq.setObjectName("UsinixLarguraEsquerda")
             self.dir.setObjectName("UsinixLarguraDireita")
             self.esq.setToolTip("Distância da linha de centro até a linha da esquerda (de quem anda do primeiro "
-                                "ponto para o segundo).")
-            self.dir.setToolTip("Distância da linha de centro até a linha da direita.")
+                                "ponto para o segundo). Com 0, a linha de centro é a linha da esquerda.")
+            self.dir.setToolTip("Distância da linha de centro até a linha da direita. Com 0, a linha de centro "
+                                "é a linha da direita.")
             grade.addRow("Largura esquerda", self.esq)
             grade.addRow("Largura direita", self.dir)
             lay.addLayout(grade)
@@ -972,7 +1044,6 @@ if FreeCAD.GuiUp:
             if not self.geo_ids and len(self.pontos) < 2:
                 self.mensagem("Clique pelo menos dois pontos.", "erro")
                 return False
-            self._guardar_opcoes()
             self.doc.openTransaction(TITULO)
             try:
                 if self.geo_ids:
@@ -987,12 +1058,19 @@ if FreeCAD.GuiUp:
                 self.mensagem(str(ex), "erro")
                 return False
             self.doc.commitTransaction()
+            self._guardar_opcoes()        # só o que deu certo fica para a próxima vez
             self.ultimo_resultado = r
             self._pontos_esboco = None
             self.cursor = None
             self.fechar.setChecked(False)
             self.limpar()
-            texto = "Linha dupla pronta. As larguras são as cotas %s e %s do esboço." % r["nomes"]
+            nomes = [n for n in r["nomes"] if n]
+            if len(nomes) == 2:
+                texto = "Linha dupla pronta. As larguras são as cotas %s e %s do esboço." % tuple(nomes)
+            elif nomes:
+                texto = "Linha dupla pronta. A largura é a cota %s do esboço." % nomes[0]
+            else:
+                texto = "Linha dupla pronta."
             if r["avisos"]:
                 texto += " " + " ".join(r["avisos"])
             self.mensagem(texto, "ok")
@@ -1000,6 +1078,28 @@ if FreeCAD.GuiUp:
                 self.geo_ids = []
                 self.sair()
             return True
+
+        def concluir_pelo_mouse_ou_tecla(self):
+            """Enter, clique duplo ou botão direito: desenha e, com o modo contínuo do esboço desligado
+            (Preferências › Esboço), sai da ferramenta, como as do FreeCAD."""
+            feito = self.concluir()
+            if feito and not modo_continuo() and self.ativa():
+                self.sair()
+            return feito
+
+        def _cota_sob_cursor(self):
+            """Uma cota (ou outra restrição) do esboço está sob o mouse: o clique é dela (o duplo clique abre a
+            edição do valor), não um ponto novo da linha."""
+            try:
+                pre = FreeCADGui.Selection.getPreselection()
+                if pre is None or pre.Object is None:
+                    return False
+                # esboço dentro de um corpo: a pré-seleção vem pelo corpo ("Sketch.Constraint3")
+                direto = pre.Object.Name == self.sk.Name
+                return any("Constraint" in n and (direto or (self.sk.Name + ".") in n)
+                           for n in pre.SubElementNames)
+            except Exception:
+                return False
 
         def ok(self):
             if self.geo_ids or len(self.pontos) >= 2:
@@ -1079,6 +1179,13 @@ if FreeCAD.GuiUp:
                         self.cursor, _ref = self.encaixar(*pos)
                         self.atualizar()
                     return False
+                if t in (QtCore.QEvent.MouseButtonPress, QtCore.QEvent.MouseButtonDblClick) and \
+                        ev.button() == QtCore.Qt.LeftButton and not self.pontos and self._cota_sob_cursor():
+                    self._da_cota = True       # clique numa cota sem linha em andamento: vai para o esboço
+                    return False
+                if t == QtCore.QEvent.MouseButtonRelease and getattr(self, "_da_cota", False):
+                    self._da_cota = False
+                    return False
                 if t == QtCore.QEvent.MouseButtonPress:
                     if ev.button() == QtCore.Qt.LeftButton and not (ev.modifiers() & QtCore.Qt.ControlModifier):
                         self._focar_vista()
@@ -1090,7 +1197,7 @@ if FreeCAD.GuiUp:
                         return True
                     if ev.button() == QtCore.Qt.RightButton:
                         if len(self.pontos) >= 2:
-                            self.concluir()
+                            self.concluir_pelo_mouse_ou_tecla()
                         elif not self.pontos:
                             self.sair()
                         return True
@@ -1098,7 +1205,7 @@ if FreeCAD.GuiUp:
                 if t == QtCore.QEvent.MouseButtonDblClick:
                     if ev.button() == QtCore.Qt.LeftButton:
                         if len(self.pontos) >= 2:
-                            self.concluir()
+                            self.concluir_pelo_mouse_ou_tecla()
                         return True
                     return False
                 if t == QtCore.QEvent.MouseButtonRelease and ev.button() in (QtCore.Qt.LeftButton,
@@ -1124,7 +1231,7 @@ if FreeCAD.GuiUp:
                         if self.geo_ids:
                             self.concluir()
                         elif len(self.pontos) >= 2:
-                            self.concluir()
+                            self.concluir_pelo_mouse_ou_tecla()
                     return True
                 desfaz = k == QtCore.Qt.Key_Backspace or (k == QtCore.Qt.Key_Z and
                                                          ev.modifiers() & QtCore.Qt.ControlModifier)

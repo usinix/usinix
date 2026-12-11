@@ -151,6 +151,286 @@ def ajustar_dialogo(dlg):
     return True
 
 
+# ------------------------------------------------------------------ esboço novo dentro da peça (corpo)
+# Antes (achados 64 e 65): Início › Esboço criava o esboço solto, fora de um corpo, e a Extrusão caía no diálogo
+# cru do FreeCAD ("é preciso um corpo ativo"), que criava o corpo e depois recusava o esboço; e Peça › Esboço
+# abria o painel "Selecionar acoplamento", com a lista crua das referências. Agora, sem uma face ou plano
+# escolhido, os dois abrem a mesma janela "Escolher orientação" e o esboço nasce no corpo, preso ao plano da
+# origem (o corpo é criado se o projeto não tiver nenhum).
+PLANOS_ORIGEM = {"XY": "XY_Plane", "XZ": "XZ_Plane", "YZ": "YZ_Plane"}
+# operações que usam um esboço como perfil: um esboço solto selecionado entra no corpo antes
+OPERACOES_COM_PERFIL = ("PartDesign_Pad", "PartDesign_Pocket", "PartDesign_Revolution", "PartDesign_Groove",
+                        "PartDesign_AdditiveHelix", "PartDesign_SubtractiveHelix", "PartDesign_Hole")
+DESVIOS = ("PartDesign_NewSketch", "Sketcher_NewSketch") + OPERACOES_COM_PERFIL
+
+
+class DialogoOrientacao(QtWidgets.QDialog):
+    """A janela "Escolher orientação" (a mesma do Novo esboço da aba Esboço), feita aqui para servir também ao
+    esboço da peça. Os nomes dos campos são os da janela do FreeCAD, então ajustar_dialogo vale para as duas."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent or FreeCADGui.getMainWindow())
+        self.setObjectName("UsinixEscolherOrientacao")
+        self.setWindowTitle("Escolher orientação")
+        grade = QtWidgets.QGridLayout(self)
+        caixa = QtWidgets.QGroupBox("Orientação do esboço")
+        vl = QtWidgets.QVBoxLayout(caixa)
+        for n in ("XY", "XZ", "YZ"):
+            r = QtWidgets.QRadioButton(n)
+            r.setObjectName(n + "_radioButton")
+            r.setChecked(n == "XY")
+            vl.addWidget(r)
+        grade.addWidget(caixa, 0, 0)
+        rotulo = QtWidgets.QLabel()
+        rotulo.setObjectName("previewLabel")
+        grade.addWidget(rotulo, 0, 1)
+        inv = QtWidgets.QCheckBox("Inverter direção")
+        inv.setObjectName("Reverse_checkBox")
+        grade.addWidget(inv, 1, 0, 1, 2)
+        hl = QtWidgets.QHBoxLayout()
+        hl.addWidget(QtWidgets.QLabel("Deslocamento"))
+        desl = QtWidgets.QDoubleSpinBox()
+        desl.setObjectName("Offset_doubleSpinBox")
+        desl.setRange(-1e6, 1e6)
+        desl.setDecimals(2)
+        desl.setSuffix(" mm")
+        desl.setToolTip("Distância do plano escolhido até o esboço, ao longo do eixo perpendicular a ele.")
+        hl.addWidget(desl, 1)
+        grade.addLayout(hl, 2, 0, 1, 2)
+        bts = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bts.button(QtWidgets.QDialogButtonBox.Ok).setText("OK")
+        bts.button(QtWidgets.QDialogButtonBox.Cancel).setText("Cancelar")
+        bts.accepted.connect(self.accept)
+        bts.rejected.connect(self.reject)
+        grade.addWidget(bts, 3, 0, 1, 2)
+        ajustar_dialogo(self)
+
+    def escolha(self):
+        plano = "XY"
+        for n in ("XY", "XZ", "YZ"):
+            if self.findChild(QtWidgets.QRadioButton, n + "_radioButton").isChecked():
+                plano = n
+        inv = self.findChild(QtWidgets.QCheckBox, "Reverse_checkBox").isChecked()
+        desl = self.findChild(QtWidgets.QDoubleSpinBox, "Offset_doubleSpinBox").value()
+        return plano, inv, desl
+
+
+def escolher_orientacao(parent=None):
+    """Abre a janela; devolve (plano, invertido, deslocamento) ou None se cancelou."""
+    dlg = DialogoOrientacao(parent)
+    _ESTADO["dialogo"] = dlg
+    try:
+        if dlg.exec() != QtWidgets.QDialog.Accepted:
+            return None
+        return dlg.escolha()
+    finally:
+        _ESTADO["dialogo"] = None
+        dlg.deleteLater()
+
+
+def corpo_ativo(doc=None):
+    try:
+        gd = FreeCADGui.getDocument(doc.Name) if doc is not None else FreeCADGui.ActiveDocument
+        v = gd.ActiveView if gd is not None else None
+        return v.getActiveObject("pdbody") if v is not None else None
+    except Exception:
+        return None
+
+
+def _ativar_corpo(corpo):
+    try:
+        gd = FreeCADGui.getDocument(corpo.Document.Name)
+        gd.ActiveView.setActiveObject("pdbody", corpo)
+    except Exception:
+        pass
+
+
+def corpos(doc):
+    return [o for o in doc.Objects if o.TypeId == "PartDesign::Body"]
+
+
+def corpo_para_esboco(doc, criar=True):
+    """O corpo onde o esboço novo vai: o ativo; senão o único do projeto; senão um novo (criar=True). Com mais
+    de um corpo e nenhum ativo, devolve None (quem chama deixa o FreeCAD perguntar)."""
+    c = corpo_ativo(doc)
+    if c is not None:
+        return c
+    cs = corpos(doc)
+    if len(cs) == 1:
+        _ativar_corpo(cs[0])
+        return cs[0]
+    if cs or not criar:
+        return None
+    try:
+        import PartDesignGui  # noqa: F401  (o tipo e a aparência do corpo)
+    except Exception:
+        pass
+    c = doc.addObject("PartDesign::Body", "Body")
+    _ativar_corpo(c)
+    return c
+
+
+def plano_da_origem(corpo, plano):
+    papel = PLANOS_ORIGEM[plano]
+    for f in corpo.Origin.OriginFeatures:
+        if getattr(f, "Role", "") == papel:
+            return f
+    raise ValueError("O corpo %s não tem o plano %s na origem." % (corpo.Label, plano))
+
+
+def criar_esboco_no_corpo(corpo, plano="XY", invertido=False, deslocamento=0.0, editar=True):
+    """Esboço novo no corpo, preso ao plano da origem (como o Esboço do FreeCAD com o plano escolhido)."""
+    doc = corpo.Document
+    doc.openTransaction("Criar esboço")
+    try:
+        sk = corpo.newObject("Sketcher::SketchObject", "Sketch")
+        sk.AttachmentSupport = [(plano_da_origem(corpo, plano), "")]
+        sk.MapMode = "FlatFace"
+        sk.MapReversed = bool(invertido)
+        doc.recompute()
+        if deslocamento:
+            # o deslocamento é a coordenada no eixo do plano (Z para o XY, Y para o XZ, X para o YZ), como na
+            # janela do FreeCAD: o sinal no z do esboço depende de para onde a normal dele ficou virada
+            eixo = {"XY": FreeCAD.Vector(0, 0, 1), "XZ": FreeCAD.Vector(0, 1, 0), "YZ": FreeCAD.Vector(1, 0, 0)}[plano]
+            n = sk.Placement.Rotation.multVec(FreeCAD.Vector(0, 0, 1))
+            sinal = 1.0 if n.dot(eixo) >= 0 else -1.0
+            sk.AttachmentOffset = FreeCAD.Placement(FreeCAD.Vector(0, 0, sinal * deslocamento), FreeCAD.Rotation())
+            doc.recompute()
+    except Exception:
+        doc.abortTransaction()
+        raise
+    doc.commitTransaction()
+    if editar:
+        try:
+            FreeCADGui.getDocument(doc.Name).setEdit(sk.Name)
+        except Exception as exc:
+            FreeCAD.Console.PrintWarning("Usinix: abrir o esboço: %s\n" % exc)
+    return sk
+
+
+def novo_esboco_na_peca(doc=None, escolha=None, editar=True):
+    """Esboço novo na peça: escolhe o plano na janela e cria no corpo (criando o corpo, se faltar). Devolve o
+    esboço, ou None (cancelou, ou há vários corpos e nenhum ativo)."""
+    doc = doc or FreeCAD.ActiveDocument
+    if doc is None:
+        return None
+    if corpo_ativo(doc) is None and len(corpos(doc)) > 1:
+        return None
+    if escolha is None:
+        escolha = escolher_orientacao()
+        if escolha is None:
+            return None
+    corpo = corpo_para_esboco(doc, criar=True)
+    if corpo is None:
+        return None
+    plano, inv, desl = escolha
+    return criar_esboco_no_corpo(corpo, plano, inv, desl, editar=editar)
+
+
+def _selecao_util():
+    """Algo selecionado que serve de apoio ao esboço (face, plano, aresta, outro esboço...). O corpo sozinho não
+    conta: com ele selecionado o FreeCAD só abriria a lista crua de planos."""
+    try:
+        sel = FreeCADGui.Selection.getSelectionEx()
+    except Exception:
+        return False
+    for s in sel:
+        if s.SubElementNames and any(s.SubElementNames):
+            return True
+        if s.Object.TypeId not in ("PartDesign::Body", "App::Part"):
+            return True
+    return False
+
+
+def _corpo_selecionado():
+    try:
+        for s in FreeCADGui.Selection.getSelectionEx():
+            if s.Object.TypeId == "PartDesign::Body":
+                return s.Object
+    except Exception:
+        pass
+    return None
+
+
+def esboco_solto(o):
+    return (o is not None and o.TypeId == "Sketcher::SketchObject"
+            and o.getParentGeoFeatureGroup() is None)
+
+
+def colocar_no_corpo(sk, corpo):
+    """Leva um esboço solto para dentro do corpo, sem sair do lugar."""
+    if sk.MapMode == "Deactivated" and not corpo.Placement.isIdentity():
+        sk.Placement = corpo.Placement.inverse().multiply(sk.Placement)
+    corpo.addObject(sk)
+
+
+def preparar_perfil(nome):
+    """Extrusão (e as outras com perfil) com um esboço solto: põe o esboço no corpo antes, para o FreeCAD não
+    cair no "é preciso um corpo ativo" e depois recusar o esboço. Devolve True quando mexeu."""
+    doc = FreeCAD.ActiveDocument
+    if doc is None:
+        return False
+    try:
+        sel = [s.Object for s in FreeCADGui.Selection.getSelectionEx()]
+    except Exception:
+        sel = []
+    soltos = [o for o in sel if esboco_solto(o)]
+    if not sel:
+        candidatos = [o for o in doc.Objects if o.TypeId == "Sketcher::SketchObject"]
+        if len(candidatos) == 1 and esboco_solto(candidatos[0]):
+            soltos = candidatos
+    if not soltos:
+        return False
+    corpo = corpo_para_esboco(doc, criar=True)
+    if corpo is None:
+        return False
+    doc.openTransaction("Esboço para dentro da peça")
+    try:
+        for sk in soltos:
+            colocar_no_corpo(sk, corpo)
+        doc.recompute()
+    except Exception as exc:
+        doc.abortTransaction()
+        FreeCAD.Console.PrintWarning("Usinix: esboço para o corpo: %s\n" % exc)
+        return False
+    doc.commitTransaction()
+    FreeCADGui.Selection.clearSelection()
+    for sk in soltos:
+        FreeCADGui.Selection.addSelection(sk)
+    return True
+
+
+def desviar(nome):
+    """Clique na faixa. Devolve True quando o Usinix cuidou do clique (o comando do FreeCAD não roda)."""
+    try:
+        if FreeCAD.ActiveDocument is None:
+            return False
+        try:
+            gd = FreeCADGui.ActiveDocument
+            if gd is not None and gd.getInEdit() is not None:
+                return False
+        except Exception:
+            pass
+        if nome in OPERACOES_COM_PERFIL:
+            preparar_perfil(nome)
+            return False                       # o comando roda em seguida, já com o esboço no corpo
+        if nome not in ("PartDesign_NewSketch", "Sketcher_NewSketch") or _selecao_util():
+            return False
+        doc = FreeCAD.ActiveDocument
+        c = _corpo_selecionado()
+        if c is not None:
+            _ativar_corpo(c)
+        if nome == "Sketcher_NewSketch" and corpo_ativo(doc) is None:
+            return False                       # sem peça aberta: esboço solto, como sempre (desenho 2D)
+        if corpo_ativo(doc) is None and len(corpos(doc)) > 1:
+            return False                       # vários corpos: o FreeCAD pergunta qual
+        novo_esboco_na_peca(doc)
+        return True
+    except Exception as exc:
+        FreeCAD.Console.PrintWarning("Usinix: esboço novo: %s\n" % exc)
+        return False
+
+
 # ------------------------------------------------------------------ painel de escolha do plano (Peça)
 def _origens_em_escolha(doc):
     """Origens com planos mostrados temporariamente (painel de escolha aberto)."""

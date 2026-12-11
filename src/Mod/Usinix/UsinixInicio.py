@@ -142,7 +142,11 @@ def _new(kind):
         FreeCADGui.activateWorkbench(wb)
     except Exception:
         pass
-    QtCore.QTimer.singleShot(150, lambda: _run(cmd))
+    if kind == "esboco":
+        # o esboço nasce numa peça (corpo), preso ao plano escolhido: a Extrusão funciona direto (achado 64)
+        QtCore.QTimer.singleShot(150, _esboco_na_peca)
+    else:
+        QtCore.QTimer.singleShot(150, lambda: _run(cmd))
     try:  # a bancada pode já estar ativa (sem sinal de troca): leva a faixa à aba certa
         import UsinixRibbon
         rib = UsinixRibbon._state.get("ribbon")
@@ -150,6 +154,15 @@ def _new(kind):
             rib.sync_workbench(wb)
     except Exception:
         pass
+
+
+def _esboco_na_peca():
+    try:
+        import UsinixNovoEsboco
+        UsinixNovoEsboco.novo_esboco_na_peca()
+    except Exception as exc:
+        FreeCAD.Console.PrintWarning("Usinix: esboço na peça: {}\n".format(exc))
+        _run("Sketcher_NewSketch")
 
 
 EXEMPLOS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Resources", "exemplos")

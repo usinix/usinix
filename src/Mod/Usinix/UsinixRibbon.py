@@ -935,7 +935,7 @@ class RibbonButton(QtWidgets.QToolButton):
         rotulo = self._label.replace("\n", " ") if (self._label and len(self._actions) == 1) else None
         import UsinixAvisoClique as AV
         import UsinixArredondar
-        if UsinixArredondar.desviar_para_juncao(nome):
+        if UsinixArredondar.desviar_para_juncao(nome) or _desviar_esboco(nome):
             pass
         elif _pedir_selecao(nome):
             pass
@@ -1098,13 +1098,32 @@ def _proxy_selecao(a, parent):
     px._original = a
 
     def disparar(checked=False, original=a, n=nome):
+        if _desviar_esboco(n):
+            return
         if not _pedir_selecao(n) and original.isEnabled():
             original.trigger()
     px.triggered.connect(disparar)
     return px
 
 
+def _desviar_esboco(nome):
+    """Esboço novo sem face escolhida e Extrusão com esboço solto: cuidados pelo UsinixNovoEsboco (o esboço
+    nasce no corpo). True quando o clique foi atendido lá."""
+    try:
+        import UsinixNovoEsboco
+        return UsinixNovoEsboco.desviar(nome)
+    except Exception as exc:
+        FreeCAD.Console.PrintWarning("Usinix: esboço novo: {}\n".format(exc))
+        return False
+
+
 def _nome_selecao(nome):
+    try:
+        import UsinixNovoEsboco
+        if nome in UsinixNovoEsboco.DESVIOS:
+            return True
+    except Exception:
+        pass
     try:
         import UsinixSelecao
         return nome in UsinixSelecao.SELECAO_PRIMEIRO or UsinixSelecao.contexto_de(nome) is not None

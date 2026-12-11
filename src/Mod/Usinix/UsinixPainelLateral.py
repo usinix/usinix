@@ -39,6 +39,10 @@ EXTRAS = {
 }
 TITULOS = {ARVORE: "Árvore", PROPRIEDADES: "Propriedades", APARENCIA: "Aparência", TAREFA: "Comando"}
 LARGURA_TITULO = 18          # caracteres na aba do comando
+# achado 63: o painel abria com uns 145 px e cortava o comando (na Extrusão sumiam a Altura e o "Remover
+# material"; na escolha do plano os nomes saíam truncados). Com 340 px o painel da Extrusão aparece inteiro.
+LARGURA_COMANDO = 340        # px: largura com que o painel fica quando um comando abre
+LARGURA_MINIMA = 250         # px: abaixo disso o painel não estreita (nem arrastando a borda)
 
 # Ícones das abas (mesmo traço dos quadros do painel: 24 × 24, linha 1,8)
 _SVG = {
@@ -536,6 +540,33 @@ def _juntar(mw, ds):
             primeiro.raise_()      # começa pela árvore
     if transparente() and not sobreposto(arv) and _estado.get("tentativas_transp", 0) < 3:
         QtCore.QTimer.singleShot(0, lambda: ligar_transparencia(True))
+    garantir_largura(mw, ds, LARGURA_MINIMA)
+
+
+def garantir_largura(mw=None, ds=None, alvo=LARGURA_COMANDO):
+    """Painel lateral (à esquerda, em abas) com largura mínima e, se estiver mais estreito que `alvo`, alargado
+    até ele. Devolve a largura final (ou None se não há painel na lateral)."""
+    mw = mw or FreeCADGui.getMainWindow()
+    if mw is None:
+        return None
+    ds = ds if ds is not None else docks(mw)
+    area = QtCore.Qt.LeftDockWidgetArea
+    grupo = [d for d in nas_abas(ds) if not d.isFloating() and mw.dockWidgetArea(d) == area
+             and not sobreposto(d)]
+    if not grupo:
+        return None
+    for d in grupo:
+        if d.minimumWidth() < LARGURA_MINIMA:
+            d.setMinimumWidth(LARGURA_MINIMA)
+    visiveis = [d for d in grupo if d.isVisible()] or grupo
+    # a aba da frente (as de trás contam como "visíveis" para o Qt, mas o resizeDocks nelas não pega)
+    frente = next((d for d in visiveis if not d.visibleRegion().isEmpty()), visiveis[0])
+    if frente.width() < alvo and mw.width() >= 2.5 * alvo:
+        try:
+            mw.resizeDocks([frente], [alvo], QtCore.Qt.Horizontal)
+        except Exception:
+            pass
+    return frente.width()
 
 
 def _para_direita(mw, prop):
@@ -698,6 +729,10 @@ def _comando(ds, no_inicio):
         if not tar.isVisible():
             tar.show()
         tar.raise_()
+        try:
+            garantir_largura(FreeCADGui.getMainWindow(), ds)
+        except Exception:
+            pass
     else:
         _estado["titulo"] = None
         _estado["ic_tarefa"] = None

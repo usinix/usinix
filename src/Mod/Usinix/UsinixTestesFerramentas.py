@@ -25518,3 +25518,371 @@ class T197LinhaDupla(unittest.TestCase):
         self.assertEqual(cmd.getInfo()["menuText"].replace("&", ""), "Linha dupla")
         self.assertTrue(os.path.exists(self.M.__file__.replace("UsinixLinhaDupla.py",
                                                                os.path.join("Resources", "icons", "linha_dupla.svg"))))
+
+
+class T198Achados1341(unittest.TestCase):
+    """1.34.2: achados do teste de interface da 1.34.1 — painel lateral estreito (63), esboço do Início fora do
+    corpo (64), duas janelas para escolher o plano (65), "Wire is not closed" em inglês (66) e, na Linha dupla,
+    largura 0 (67), duplo clique numa cota com a ferramenta aberta (68) e as cotas de largura em cima das linhas
+    ou como "R2 mm" (69)."""
+
+    def setUp(self):
+        import UsinixLinhaDupla
+        import UsinixNovoEsboco
+        self.M = UsinixLinhaDupla
+        self.N = UsinixNovoEsboco
+        self.docs = []
+        self._escolha = self.N.escolher_orientacao
+
+    def tearDown(self):
+        self.N.escolher_orientacao = self._escolha
+        f = self.M.ferramenta()
+        if f is not None:
+            f.sair()
+        FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/Sketcher").RemBool("ContinuousCreationMode")
+        try:
+            FreeCADGui.Selection.clearSelection()
+            if FreeCADGui.ActiveDocument and FreeCADGui.ActiveDocument.getInEdit():
+                FreeCADGui.ActiveDocument.resetEdit()
+        except Exception:
+            pass
+        for d in self.docs:
+            fechar(d)
+
+    def _esp(self, n=10):
+        for _ in range(n):
+            FreeCADGui.updateGui()
+            QtCore.QCoreApplication.processEvents()
+
+    def _doc(self, nome):
+        d = novo_doc(nome)
+        self.docs.append(d)
+        FreeCADGui.setActiveDocument(d.Name)
+        return d
+
+    # ---------------------------------------------------------------- 67: largura 0
+    def test_67_largura_zero_num_lado_e_linha_mais_paralela(self):
+        V = FreeCAD.Vector
+        doc = self._doc("LD0")
+        sk = doc.addObject("Sketcher::SketchObject", "Esboco")
+        r = self.M.criar(sk, pontos=[V(0, 0), V(100, 0), V(100, 60)], esq=0, dir=8, pontas=True)
+        doc.recompute()
+        self.assertEqual(r["esq"], r["centro"], "com largura 0 o lado esquerdo é a própria linha de centro")
+        self.assertTrue(all(not sk.getConstruction(g) for g in r["centro"]), "a linha de centro vira linha normal")
+        self.assertEqual(r["nomes"], (None, "LarguraDireita"))
+        self.assertEqual(sk.solve(), 0)
+        self.assertEqual(list(sk.RedundantConstraints), [])
+        self.assertEqual(sk.DoF, 6, "só os 3 pontos clicados ficam livres")
+        sk.setDatum("LarguraDireita", FreeCAD.Units.Quantity("12 mm"))
+        doc.recompute()
+        c0, d0 = sk.Geometry[r["centro"][0]], sk.Geometry[r["dir"][0]]
+        u = (d0.EndPoint - d0.StartPoint).normalize()
+        w = c0.StartPoint - d0.StartPoint
+        self.assertAlmostEqual(abs(u.x * w.y - u.y * w.x), 12.0, places=5)
+        import Part
+        w = Part.Wire(Part.__sortEdges__([sk.Geometry[k].toShape() for k in r["centro"] + r["dir"] + r["pontas"]]))
+        self.assertTrue(w.isClosed(), "linha + paralela com as pontas fechadas dá um contorno fechado")
+        with self.assertRaises(self.M.ErroLinhaDupla) as cm:
+            self.M.calcular(self.M.caminho_de_pontos([V(0, 0), V(10, 0)])[0], 0, 0)
+        self.assertIn("maior que zero", str(cm.exception))
+
+    def _abrir(self, doc, sk):
+        gd = FreeCADGui.getDocument(doc.Name)
+        doc.recompute()
+        gd.setEdit(sk.Name)
+        self._esp(30)
+        v = gd.ActiveView
+        v.viewTop()
+        cam = v.getCameraNode()
+        cam.position.setValue(50, 30, 500)
+        try:
+            cam.height.setValue(200.0)
+        except Exception:
+            pass
+        self._esp(20)
+        return v
+
+    def test_67_campo_aceita_zero_e_avisa_quando_os_dois_sao_zero(self):
+        doc = self._doc("LD0b")
+        sk = doc.addObject("Sketcher::SketchObject", "Esboco")
+        self._abrir(doc, sk)
+        f = self.M.iniciar(sk)
+        self._esp(5)
+        f.esq.setValue(0)
+        self.assertEqual(f.esq.value(), 0.0, "o campo não pode voltar sozinho para 5 mm")
+        f.dir.setValue(0)
+        f.pontos = [FreeCAD.Vector(0, 0, 0), FreeCAD.Vector(50, 0, 0)]
+        self.assertFalse(f.concluir())
+        self.assertIn("maior que zero", f.lb_msg.text(), "dois zeros: a mensagem diz o porquê")
+        p = self.M._params()
+        self.assertFalse(p.GetFloat("Esquerda", 5.0) <= 0 and p.GetFloat("Direita", 5.0) <= 0,
+                         "larguras que não deram certo não ficam guardadas para a próxima vez")
+
+    # ---------------------------------------------------------------- 68: cota tem prioridade
+    def _evento(self, vp, tipo, pos):
+        ev = QtGui.QMouseEvent(tipo, QtCore.QPointF(pos), QtCore.QPointF(vp.mapToGlobal(pos)),
+                               QtCore.Qt.LeftButton, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier)
+        return ev
+
+    def test_68_duplo_clique_numa_cota_vai_para_a_cota(self):
+        import Part
+        import Sketcher
+        V = FreeCAD.Vector
+        doc = self._doc("LDcota")
+        corpo = doc.addObject("PartDesign::Body", "Body")
+        sk = corpo.newObject("Sketcher::SketchObject", "Esboco")
+        sk.addGeometry(Part.LineSegment(V(0, 0), V(80, 0)))
+        sk.addConstraint(Sketcher.Constraint("DistanceX", 0, 1, 0, 2, 80))
+        v = self._abrir(doc, sk)
+        f = self.M.iniciar(sk)
+        self._esp(5)
+        vp = f.viewport
+        self.assertIsNotNone(vp)
+        FreeCADGui.Selection.setPreselection(sk, "Constraint1")
+        self.assertTrue(f._cota_sob_cursor(), "a cota sob o mouse devia ser reconhecida")
+        pos = QtCore.QPoint(vp.width() // 2, vp.height() // 2)
+        for tipo in (QtCore.QEvent.MouseButtonPress, QtCore.QEvent.MouseButtonRelease,
+                     QtCore.QEvent.MouseButtonDblClick):
+            consumido = f.eventFilter(vp, self._evento(vp, tipo, pos))
+            self.assertFalse(consumido, "o clique na cota tem de chegar ao esboço (%s)" % tipo)
+        self.assertEqual(f.pontos, [], "clicar numa cota não começa uma linha dupla")
+        FreeCADGui.Selection.clearPreselection()
+        self.assertFalse(f._cota_sob_cursor())
+        FreeCADGui.Selection.setPreselection(corpo, sk.Name + ".Constraint1")
+        self.assertTrue(f._cota_sob_cursor(), "esboço no corpo: a pré-seleção chega pelo corpo")
+        FreeCADGui.Selection.setPreselection(corpo, sk.Name + ".Edge1")
+        self.assertFalse(f._cota_sob_cursor(), "uma linha sob o mouse não é cota")
+        FreeCADGui.Selection.clearPreselection()
+        # com uma linha em andamento, o clique continua sendo ponto
+        f.pontos = [V(0, 0, 0)]
+        FreeCADGui.Selection.setPreselection(sk, "Constraint1")
+        self.assertTrue(f.eventFilter(vp, self._evento(vp, QtCore.QEvent.MouseButtonPress, pos)))
+        self.assertEqual(len(f.pontos), 2)
+
+    def test_68_sem_modo_continuo_sai_ao_concluir(self):
+        V = FreeCAD.Vector
+        doc = self._doc("LDcont")
+        sk = doc.addObject("Sketcher::SketchObject", "Esboco")
+        self._abrir(doc, sk)
+        FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/Sketcher").SetBool("ContinuousCreationMode", False)
+        f = self.M.iniciar(sk)
+        self._esp(5)
+        f.esq.setValue(5)
+        f.dir.setValue(5)
+        f.pontos = [V(0, 0, 0), V(60, 0, 0)]
+        from PySide6.QtTest import QTest
+        f.viewport.setFocus()
+        QTest.keyClick(f.viewport, QtCore.Qt.Key_Return)
+        self._esp(5)
+        self.assertIsNotNone(f.ultimo_resultado, f.lb_msg.text())
+        self.assertIsNone(self.M.ferramenta(), "com o modo contínuo desligado, o Enter conclui e sai")
+
+    # ---------------------------------------------------------------- 69: cotas legíveis
+    def test_69_cota_com_nome_e_distancia_no_meio_do_trecho(self):
+        V = FreeCAD.Vector
+        doc = self._doc("LDcotas")
+        for arred in (False, True):
+            sk = doc.addObject("Sketcher::SketchObject", "Esboco")
+            r = self.M.criar(sk, pontos=[V(0, 0), V(100, 0), V(100, 60), V(160, 90)], esq=2, dir=2,
+                             arredondar=arred, pontas=True)
+            doc.recompute()
+            self.assertEqual(sk.solve(), 0)
+            self.assertEqual(list(sk.RedundantConstraints), [])
+            for nome, lado in zip(r["nomes"], (+1, -1)):
+                k = [i for i, c in enumerate(sk.Constraints) if c.Name == nome][0]
+                c = sk.Constraints[k]
+                self.assertEqual(c.Type, "Distance", "a cota visível é a largura, não o raio (arredondar=%s)" % arred)
+                self.assertAlmostEqual(c.Value, 2.0, places=6)
+                comp = sk.Geometry[c.First].length()
+                self.assertAlmostEqual(sk.getLabelDistance(k), -lado * comp * (1 / 3 if lado > 0 else 2 / 3),
+                                       places=4, msg="o texto vai para o trecho, longe da ponta e do canto, e as "
+                                                     "duas cotas não ficam no mesmo lugar")
+                # centro do texto na normal esquerda do trecho: do lado de fora do caminho (aqui, à direita: o
+                # caminho vira à esquerda) e além da faixa da linha dupla
+                centro = lado * (2.0 / 2 + sk.getLabelPosition(k))
+                self.assertLess(centro, -(2.0 + 4.0), "o texto sai da faixa, pelo lado de fora do caminho")
+            sk.setDatum(r["nomes"][0], FreeCAD.Units.Quantity("6 mm"))
+            doc.recompute()
+            self.assertEqual(sk.solve(), 0)
+
+    # ---------------------------------------------------------------- 66: perfil aberto
+    def test_66_perfil_aberto_em_portugues_e_onde(self):
+        import Part
+        import UsinixErros
+        V = FreeCAD.Vector
+        doc = self._doc("Aberto")
+        corpo = doc.addObject("PartDesign::Body", "Body")
+        sk = corpo.newObject("Sketcher::SketchObject", "Sketch")
+        sk.Label = "Perfil"
+        sk.AttachmentSupport = [(corpo.Origin.OriginFeatures[3], "")]
+        sk.MapMode = "FlatFace"
+        sk.addGeometry(Part.LineSegment(V(0, 0), V(40, 0)))
+        sk.addGeometry(Part.LineSegment(V(40, 0), V(40, 25)))
+        pad = corpo.newObject("PartDesign::Pad", "Pad")
+        pad.Profile = sk
+        pad.Length = 10
+        doc.recompute()
+        for bruto in ("Pad: Wire is not closed.", "Wire is not closed.",
+                      "Exception (Thu Dec 10 20:00:00 2026): Pad: Wire is not closed."):
+            t = UsinixErros.traduzir(bruto)
+            self.assertIsNotNone(t, bruto)
+            self.assertNotIn("Wire", t)
+            self.assertIn("aberto", t)
+            self.assertIn('"Perfil"', t, "diz qual esboço tem o contorno aberto")
+            self.assertIn("(0; 0)", t)
+            self.assertIn("(40; 25)", t)
+
+    # ---------------------------------------------------------------- 64 e 65: esboço no corpo
+    def test_64_esboco_do_inicio_nasce_numa_peca(self):
+        import UsinixInicio
+        self.N.escolher_orientacao = lambda parent=None: ("XY", False, 0.0)
+        antes = set(FreeCAD.listDocuments())
+        UsinixInicio._new("esboco")
+        self._esp(10)
+        QtCore.QThread.msleep(200)
+        self._esp(20)
+        novos = [FreeCAD.getDocument(n) for n in FreeCAD.listDocuments() if n not in antes]
+        self.docs.extend(novos)
+        self.assertEqual(len(novos), 1)
+        doc = novos[0]
+        sks = [o for o in doc.Objects if o.TypeId == "Sketcher::SketchObject"]
+        self.assertEqual(len(sks), 1, "o Início cria um esboço")
+        sk = sks[0]
+        corpo = sk.getParentGeoFeatureGroup()
+        self.assertIsNotNone(corpo, "o esboço tem de nascer dentro de um corpo")
+        self.assertEqual(corpo.TypeId, "PartDesign::Body")
+        self.assertIs(self.N.corpo_ativo(doc), corpo, "o corpo fica ativo (a Extrusão funciona direto)")
+        self.assertEqual(sk.AttachmentSupport[0][0].Role, "XY_Plane")
+        self.assertIs(FreeCADGui.getDocument(doc.Name).getInEdit().Object, sk, "o esboço abre para desenhar")
+        # desenha um retângulo e extruda pela Extrusão do FreeCAD: sem diálogo de corpo
+        import Part
+        V = FreeCAD.Vector
+        FreeCADGui.getDocument(doc.Name).resetEdit()
+        for a, b in ((V(0, 0), V(30, 0)), (V(30, 0), V(30, 20)), (V(30, 20), V(0, 20)), (V(0, 20), V(0, 0))):
+            sk.addGeometry(Part.LineSegment(a, b))
+        doc.recompute()
+        pad = corpo.newObject("PartDesign::Pad", "Pad")
+        pad.Profile = sk
+        pad.Length = 5
+        doc.recompute()
+        self.assertAlmostEqual(pad.Shape.Volume, 30 * 20 * 5, places=3)
+
+    def test_64_extrusao_com_esboco_solto_leva_ele_para_o_corpo(self):
+        import Part
+        V = FreeCAD.Vector
+        doc = self._doc("Solto")
+        sk = doc.addObject("Sketcher::SketchObject", "Sketch")
+        for a, b in ((V(0, 0), V(30, 0)), (V(30, 0), V(30, 20)), (V(30, 20), V(0, 20)), (V(0, 20), V(0, 0))):
+            sk.addGeometry(Part.LineSegment(a, b))
+        doc.recompute()
+        FreeCADGui.Selection.clearSelection()
+        FreeCADGui.Selection.addSelection(sk)
+        self.assertFalse(self.N.desviar("PartDesign_Pad"), "a Extrusão continua: só o esboço muda de lugar")
+        corpo = sk.getParentGeoFeatureGroup()
+        self.assertIsNotNone(corpo, "o esboço solto tem de entrar num corpo antes da Extrusão")
+        self.assertIs(self.N.corpo_ativo(doc), corpo)
+        self.assertEqual([s.Object for s in FreeCADGui.Selection.getSelectionEx()], [sk])
+        avisos = []
+        filtro = _ColetorDeJanelas(avisos)
+        QtWidgets.QApplication.instance().installEventFilter(filtro)
+        try:
+            FreeCADGui.runCommand("PartDesign_Pad", 0)
+            self._esp(30)
+        finally:
+            QtWidgets.QApplication.instance().removeEventFilter(filtro)
+        self.assertEqual(avisos, [], "nada de \"é preciso um corpo ativo\" nem \"deve pertencer ao corpo\"")
+        pads = [o for o in doc.Objects if o.TypeId == "PartDesign::Pad"]
+        self.assertEqual(len(pads), 1, "a Extrusão abriu")
+        if FreeCADGui.Control.activeDialog():
+            FreeCADGui.Control.closeDialog()
+
+    def test_65_esboco_da_peca_usa_a_janela_escolher_orientacao(self):
+        doc = self._doc("PecaEsboco")
+        import PartDesignGui  # noqa: F401
+        FreeCADGui.runCommand("PartDesign_Body", 0)
+        self._esp(10)
+        corpo = [o for o in doc.Objects if o.TypeId == "PartDesign::Body"][0]
+        FreeCADGui.Selection.clearSelection()
+        pedidos = []
+        self.N.escolher_orientacao = lambda parent=None: (pedidos.append(1), ("XZ", True, 15.0))[1]
+        self.assertTrue(self.N.desviar("PartDesign_NewSketch"), "sem face escolhida, o Usinix cuida do esboço")
+        self._esp(10)
+        self.assertEqual(pedidos, [1], "a janela Escolher orientação abriu")
+        sks = [o for o in doc.Objects if o.TypeId == "Sketcher::SketchObject"]
+        self.assertEqual(len(sks), 1)
+        sk = sks[0]
+        self.assertIs(sk.getParentGeoFeatureGroup(), corpo)
+        self.assertEqual(sk.AttachmentSupport[0][0].Role, "XZ_Plane")
+        self.assertTrue(sk.MapReversed)
+        n = sk.getGlobalPlacement().Rotation.multVec(FreeCAD.Vector(0, 0, 1))
+        self.assertAlmostEqual(abs(n.y), 1.0, places=6, msg="esboço no plano XZ")
+        self.assertAlmostEqual(sk.getGlobalPlacement().Base.y, 15.0, places=6,
+                               msg="o deslocamento vale ao longo do eixo, como na janela do FreeCAD")
+        aberto = FreeCADGui.Control.activeDialog()
+        pick = [w for w in QtWidgets.QApplication.allWidgets()
+                if w.metaObject().className() == "PartDesignGui::TaskFeaturePick" and w.isVisible()]
+        self.assertEqual(pick, [], "o painel cru \"Selecionar acoplamento\" não aparece")
+        self.assertTrue(aberto, "o esboço abre para desenhar")
+        FreeCADGui.getDocument(doc.Name).resetEdit()
+        self._esp(5)
+        # com uma face escolhida, segue o FreeCAD (esboço na face, sem janela)
+        FreeCADGui.Selection.addSelection(corpo.Origin.OriginFeatures[3])
+        self.assertFalse(self.N.desviar("PartDesign_NewSketch"))
+        FreeCADGui.Selection.clearSelection()
+        # Esboço › Novo esboço, com a peça aberta: também entra no corpo
+        self.assertTrue(self.N.desviar("Sketcher_NewSketch"))
+        self.assertEqual(len([o for o in corpo.Group if o.TypeId == "Sketcher::SketchObject"]), 2)
+
+    def test_65_janela_com_os_planos_e_nomes(self):
+        dlg = self.N.DialogoOrientacao()
+        try:
+            self.assertEqual(dlg.windowTitle(), "Escolher orientação")
+            r = dlg.findChild(QtWidgets.QRadioButton, "XZ_radioButton")
+            self.assertIn("frontal", r.text())
+            pm = dlg.findChild(QtWidgets.QLabel, "previewLabel").pixmap()
+            self.assertFalse(pm is None or pm.isNull(), "o desenho dos planos aparece")
+            r.setChecked(True)
+            dlg.findChild(QtWidgets.QCheckBox, "Reverse_checkBox").setChecked(True)
+            dlg.findChild(QtWidgets.QDoubleSpinBox, "Offset_doubleSpinBox").setValue(7.5)
+            self.assertEqual(dlg.escolha(), ("XZ", True, 7.5))
+        finally:
+            dlg.deleteLater()
+        QtCore.QTimer.singleShot(300, lambda: self.N._ESTADO["dialogo"] and self.N._ESTADO["dialogo"].reject())
+        self.assertIsNone(self._escolha(), "Cancelar não cria nada")
+
+    # ---------------------------------------------------------------- 63: largura do painel
+    def test_63_painel_lateral_com_largura_minima(self):
+        import UsinixPainelLateral as PL
+        mw = FreeCADGui.getMainWindow()
+        ds = PL.docks(mw)
+        arv = ds.get(PL.ARVORE)
+        if arv is None or arv.isFloating() or PL.sobreposto(arv):
+            self.skipTest("painel lateral fora do arranjo padrão")
+        if mw.width() < 1000:
+            mw.resize(1600, 1000)
+            self._esp(10)
+        for d in PL.nas_abas(ds):
+            d.setMinimumWidth(0)
+        mw.resizeDocks([arv], [140], QtCore.Qt.Horizontal)
+        self._esp(10)
+        larg = PL.garantir_largura(mw, ds)
+        self._esp(10)
+        self.assertGreaterEqual(larg, PL.LARGURA_COMANDO, "o painel tem de abrir largo o bastante para o comando")
+        self.assertGreaterEqual(arv.minimumWidth(), PL.LARGURA_MINIMA)
+        mw.resizeDocks([arv], [100], QtCore.Qt.Horizontal)
+        self._esp(10)
+        self.assertGreaterEqual(arv.width(), PL.LARGURA_MINIMA, "nem arrastando a borda fica estreito demais")
+
+
+class _ColetorDeJanelas(QtCore.QObject):
+    """Anota (e fecha) caixas de mensagem que aparecerem."""
+
+    def __init__(self, lista):
+        super().__init__()
+        self.lista = lista
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Show and isinstance(obj, QtWidgets.QMessageBox):
+            self.lista.append(obj.text())
+            QtCore.QTimer.singleShot(0, obj.reject)
+        return False

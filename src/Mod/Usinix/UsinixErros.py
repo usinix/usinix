@@ -40,6 +40,8 @@ ERROS = {
     "Base feature's shape is invalid": "A forma da operação anterior está inválida.",
     "Base feature's shape is not a solid": "A operação anterior não é um sólido.",
     "Base feature's shape is not defined": "A operação anterior não tem forma.",
+    "Wire is not closed.": "O perfil do esboço está aberto: há um contorno que não fecha.",
+    "Wire is not closed": "O perfil do esboço está aberto: há um contorno que não fecha.",
     "Cannot make face from profile": "Não deu para fazer face com o perfil: confira se o esboço está fechado.",
     "Creating face failed (null shape result)": "Não deu para criar a face (o resultado ficou vazio).",
     "Expect exactly one support face": "Escolha exatamente uma face de apoio.",
@@ -171,15 +173,85 @@ FRASES = [
 ]
 
 
+# erros de perfil aberto: a tradução diz também onde o contorno está aberto
+PERFIL_ABERTO = ("Wire is not closed.", "Wire is not closed")
+
+
+def _fmt(v):
+    if abs(v) < 0.05:
+        return "0"
+    return ("%.1f" % v).rstrip("0").rstrip(".").replace(".", ",")
+
+
+def esbocos_abertos(doc=None):
+    """[(esboço, [pontas soltas])] dos esboços usados como perfil (o da operação em edição primeiro) que têm
+    contorno aberto. As pontas vêm nas coordenadas do esboço."""
+    try:
+        import FreeCAD
+        doc = doc or FreeCAD.ActiveDocument
+    except Exception:
+        return []
+    if doc is None:
+        return []
+    primeiro = None
+    try:
+        import FreeCADGui
+        vp = FreeCADGui.ActiveDocument.getInEdit() if FreeCADGui.ActiveDocument else None
+        if vp is not None:
+            primeiro = vp.Object
+    except Exception:
+        pass
+    ops = [o for o in doc.Objects if hasattr(o, "Profile")]
+    if primeiro in ops:
+        ops.remove(primeiro)
+        ops.insert(0, primeiro)
+    res, vistos = [], set()
+    for o in ops:
+        try:
+            alvo = o.Profile[0] if o.Profile else None
+        except Exception:
+            alvo = None
+        if alvo is None or alvo.Name in vistos or alvo.TypeId != "Sketcher::SketchObject":
+            continue
+        vistos.add(alvo.Name)
+        try:
+            pontas = list(alvo.OpenVertices)
+        except Exception:
+            pontas = []
+        if pontas:
+            res.append((alvo, pontas))
+    return res
+
+
+def onde_esta_aberto(doc=None):
+    """Frase que diz qual esboço tem o contorno aberto e onde ficam as pontas soltas (ou "")."""
+    abertos = esbocos_abertos(doc)
+    if not abertos:
+        return ""
+    sk, pontas = abertos[0]
+    xy = [(p.x, p.y) if hasattr(p, "x") else (p[0], p[1]) for p in pontas]
+    pts = "; ".join("(%s; %s)" % (_fmt(x), _fmt(y)) for x, y in xy[:4])
+    mais = " e mais %d" % (len(pontas) - 4) if len(pontas) > 4 else ""
+    plural = "s" if len(pontas) > 1 else ""
+    return ("Em \"%s\", ponta%s solta%s em %s mm%s. Abra o esboço e ligue as pontas (ou apague a linha que "
+            "sobra)." % (sk.Label, plural, plural, pts, mais))
+
+
 def traduzir(texto):
     """Texto em português, ou None se não houver tradução."""
     if not texto:
         return None
     t = texto.strip()
+    m = re.match(r"^([\w :]+?):\s+(.+)$", t, re.S)
+    chave = t if t in ERROS else (m.group(2).strip() if m and m.group(2).strip() in ERROS else None)
+    if chave is None and PERFIL_ABERTO[1] in t:      # vem com prefixo (data, "Exception", nome da operação)
+        chave = PERFIL_ABERTO[1]
+    if chave in PERFIL_ABERTO:
+        onde = onde_esta_aberto()
+        return ERROS[chave] + ((" " + onde) if onde else "")
     if t in ERROS:
         return ERROS[t]
     # "Prefixo: mensagem" (ex.: "Pad: Resulting shape is not a solid")
-    m = re.match(r"^([\w :]+?):\s+(.+)$", t, re.S)
     if m and m.group(2).strip() in ERROS:
         return ERROS[m.group(2).strip()]
     novo = t
