@@ -1028,6 +1028,10 @@ def calcular(est, modos=None):
         reacoes_por_no_no_inp(getattr(fea, "inp_file_name", ""))
     except Exception as exc:
         FreeCAD.Console.PrintLog("Usinix: reações por nó: %s\n" % exc)
+    try:
+        nos_curtos_no_inp(getattr(fea, "inp_file_name", ""))
+    except Exception as exc:
+        FreeCAD.Console.PrintLog("Usinix: coordenadas do .inp: %s\n" % exc)
     ret = fea.ccx_run()
     if ret != 0:
         return False, _explicar_erro_ccx(getattr(fea, "ccx_stdout", "") + getattr(fea, "ccx_stderr", "")), 0.0
@@ -1050,6 +1054,58 @@ def calcular(est, modos=None):
     except Exception:
         pass
     return True, "", dt
+
+
+CAMPO_CCX = 20      # o CalculiX lê cada número de um *NODE em 20 colunas: "-9.148237722911293e-14" (22) dá erro
+
+
+def _num_curto(campo):
+    t = campo.strip()
+    if len(t) <= CAMPO_CCX:
+        return campo
+    try:
+        v = float(t)
+    except ValueError:
+        return campo
+    if abs(v) < 1e-9:
+        return "0.0"
+    for casas in (15, 13, 11, 9):
+        r = "%.*g" % (casas, v)
+        if len(r) <= CAMPO_CCX:
+            return r
+    return "%.6e" % v
+
+
+def nos_curtos_no_inp(caminho):
+    """Encurta coordenadas longas demais nas linhas de *NODE (o FreeCAD 26.3 escreve o nó de referência do corpo
+    rígido com repr(), e um "-9.148237722911293e-14" faz o CalculiX recusar o nó: "*ERROR reading *NODE", e depois
+    o *RIGID BODY e os *CLOAD caem juntos). Retorna quantas linhas mudaram."""
+    if not caminho or not os.path.isfile(caminho):
+        return 0
+    with open(caminho, encoding="utf-8", errors="replace", newline="") as f:
+        linhas = f.read().splitlines(True)
+    em_no = False
+    n = 0
+    for i, ln in enumerate(linhas):
+        st = ln.lstrip()
+        if st.startswith("*"):
+            if st.startswith("**"):
+                continue
+            chave = st[1:].split(",")[0].strip().upper()
+            em_no = chave == "NODE"
+            continue
+        if not em_no or not st.strip():
+            continue
+        fim = ln[len(ln.rstrip("\r\n")):]
+        partes = ln.rstrip("\r\n").split(",")
+        novas = [partes[0]] + [_num_curto(c) for c in partes[1:]]
+        if novas != partes:
+            linhas[i] = ",".join(novas) + fim
+            n += 1
+    if n:
+        with open(caminho, "w", encoding="utf-8", newline="") as f:
+            f.write("".join(linhas))
+    return n
 
 
 NOS_REACAO_POR_NO = 60      # apoio com até tantos nós sai nó a nó no .dat (parafusos, correntes, vigas)

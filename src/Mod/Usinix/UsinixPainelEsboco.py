@@ -16,7 +16,7 @@ O quadro de parâmetros da ferramenta ativa (ex.: modo do círculo) continua do 
 
 import FreeCAD
 import FreeCADGui
-from PySide import QtCore, QtWidgets
+from PySide import QtCore, QtGui, QtWidgets
 
 try:
     import shiboken6 as shiboken
@@ -456,6 +456,209 @@ def _tirar_observador(obs):
         pass
 
 
+# ----------------------------------------------------------------------------------- pílula da situação
+SELECIONAR = {
+    "livres": "Sketcher_SelectElementsWithDoFs",
+    "conflito": "Sketcher_SelectConflictingConstraints",
+    "repetidas": "Sketcher_SelectRedundantConstraints",
+    "defeito": "Sketcher_SelectMalformedConstraints",
+}
+
+CORES_PILULA = {      # (fundo, borda, texto)
+    "ok": ("#E8F5EE", "#A9D8BE", "#1E7A4C"),
+    "info": ("#FFF6DB", "#F2D27A", "#6B5200"),
+    "erro": ("#FCEBE8", "#EDB4AA", "#A33A2B"),
+    "vazio": ("#F2F5F8", "#DCE4EC", "#5B6B7B"),
+}
+
+ICONES_PILULA = {"ok": "✓", "info": "◐", "erro": "⚠", "vazio": "○"}
+
+
+def _plural(n, um, varios):
+    return "{} {}".format(n, um if n == 1 else varios)
+
+
+def estado_pilula(sk, codigo=None):
+    """{tipo, titulo, conta, selecionar, dica} para a pílula da situação do esboço.
+
+    tipo: 'ok', 'info', 'erro' ou 'vazio'. selecionar: chave de SELECIONAR (clique na pílula) ou None."""
+    try:
+        conflito = list(getattr(sk, "ConflictingConstraints", []) or [])
+        redund = list(getattr(sk, "RedundantConstraints", []) or [])
+        mal = list(getattr(sk, "MalformedConstraints", []) or [])
+        dof = int(getattr(sk, "DoF", -1))
+        vazio = len(sk.Geometry) == 0
+    except Exception:
+        return None
+    e = {"tipo": "info", "titulo": "", "conta": "", "selecionar": None, "dica": ""}
+    if vazio:
+        e.update(tipo="vazio", titulo="Esboço vazio", dica="Desenhe linhas, círculos ou arcos.")
+    elif mal:
+        e.update(tipo="erro", titulo="Restrição com defeito", conta="{} com defeito".format(len(mal)),
+                 selecionar="defeito", dica="Clique para selecionar as restrições com defeito.")
+    elif conflito or dof < 0:
+        e.update(tipo="erro", titulo="Sobre-restrito",
+                 conta="{} em conflito".format(len(conflito)) if conflito else "",
+                 selecionar="conflito" if conflito else None,
+                 dica="Há restrições demais: elas brigam entre si. Clique para selecionar as que estão em conflito.")
+    elif redund:
+        e.update(tipo="erro", titulo="Restrições repetidas", conta="{} sobrando".format(len(redund)),
+                 selecionar="repetidas", dica="Clique para selecionar as restrições que sobram.")
+    elif codigo is not None and codigo < 0:
+        e.update(tipo="erro", titulo="Sem solução",
+                 dica="O resolvedor não achou uma solução com estas restrições. Desfazer (Ctrl+Z) volta.")
+    elif dof == 0:
+        e.update(tipo="ok", titulo="Totalmente restrito", conta="0 livres",
+                 dica="Todos os elementos estão presos por cotas e relações (0 graus de liberdade).")
+    else:
+        e.update(tipo="info", titulo="Parcialmente restrito", conta=_plural(dof, "livre", "livres"),
+                 selecionar="livres",
+                 dica="Faltam {} para prender o desenho. Clique para selecionar os elementos que ainda se "
+                      "movem.".format(_plural(dof, "grau de liberdade", "graus de liberdade")))
+    return e
+
+
+class Pilula(QtWidgets.QFrame):
+    """Pílula: ícone, situação e, separada por um traço, a contagem (graus livres, conflitos…)."""
+
+    ALTURA = 26
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("UsinixPilula")
+        self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        self.setFixedHeight(self.ALTURA)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
+        hl = QtWidgets.QHBoxLayout(self)
+        hl.setContentsMargins(12, 0, 12, 0)
+        hl.setSpacing(6)
+        self.icone = QtWidgets.QLabel()
+        self.icone.setObjectName("UsinixPilulaIcone")
+        self.titulo = QtWidgets.QLabel()
+        self.titulo.setObjectName("UsinixPilulaTitulo")
+        self.sep = QtWidgets.QFrame()
+        self.sep.setObjectName("UsinixPilulaSep")
+        self.sep.setFixedSize(1, 14)
+        self.conta = QtWidgets.QLabel()
+        self.conta.setObjectName("UsinixPilulaConta")
+        for w in (self.icone, self.titulo, self.sep, self.conta):
+            hl.addWidget(w, 0, QtCore.Qt.AlignVCenter)
+        self.estado = None
+        self.selecionar = None
+        self.curta = False
+        self.setVisible(False)
+
+    def largura_cheia(self):
+        """Largura com a contagem à mostra (mesmo quando está na forma curta)."""
+        fm = self.fontMetrics()
+        negrito = QtGui.QFont(self.titulo.font())
+        negrito.setBold(True)
+        w = 12 + 12 + fm.horizontalAdvance(self.icone.text()) + 6 + \
+            QtGui.QFontMetrics(negrito).horizontalAdvance(self.titulo.text())
+        if self.conta.text():
+            w += 6 + 1 + 6 + fm.horizontalAdvance(self.conta.text())
+        return w
+
+    def encurtar(self, on):
+        """Forma curta (sem a contagem) para quadros estreitos; a contagem continua na dica."""
+        self.curta = bool(on)
+        tem = bool(self.conta.text()) and not self.curta
+        self.sep.setVisible(tem)
+        self.conta.setVisible(tem)
+
+    def mostrar(self, estado):
+        if not estado:
+            self.estado = None
+            self.setVisible(False)
+            return
+        chave = tuple(sorted((k, str(v)) for k, v in estado.items()))
+        if chave == self.estado:
+            return
+        self.estado = chave
+        tipo = estado["tipo"]
+        fundo, borda, texto = CORES_PILULA.get(tipo, CORES_PILULA["info"])
+        self.setProperty("tipo", tipo)
+        self.setStyleSheet(UI.tema(
+            "QFrame#UsinixPilula {{ background: {f}; border: 1px solid {b}; border-radius: {r}px; }}"
+            "QFrame#UsinixPilula QLabel {{ background: transparent; border: 0; color: {t}; padding: 0; }}"
+            "QLabel#UsinixPilulaTitulo {{ font-weight: 600; }}"
+            "QFrame#UsinixPilulaSep {{ background: {b}; border: 0; }}"
+            .format(f=fundo, b=borda, t=texto, r=self.ALTURA // 2)))
+        self.icone.setText(ICONES_PILULA.get(tipo, ""))
+        self.titulo.setText(estado["titulo"])
+        self.conta.setText(estado["conta"])
+        self.encurtar(self.curta)
+        self.selecionar = estado.get("selecionar")
+        self.setToolTip((estado["conta"] + ". " if estado["conta"] else "") + estado.get("dica", ""))
+        self.setCursor(QtCore.Qt.PointingHandCursor if self.selecionar else QtCore.Qt.ArrowCursor)
+        self.setVisible(True)
+
+    def clicar(self):
+        cmd = SELECIONAR.get(self.selecionar or "")
+        if not cmd:
+            return False
+        try:
+            FreeCADGui.runCommand(cmd, 0)
+        except Exception as exc:
+            FreeCAD.Console.PrintWarning("Usinix: {}: {}\n".format(cmd, exc))
+            return False
+        return True
+
+    def mouseReleaseEvent(self, ev):
+        if ev.button() == QtCore.Qt.LeftButton and self.rect().contains(ev.pos()):
+            self.clicar()
+        super().mouseReleaseEvent(ev)
+
+
+def linha_centralizada(widget):
+    """QWidget com o widget no centro."""
+    linha = QtWidgets.QWidget()
+    hl = QtWidgets.QHBoxLayout(linha)
+    hl.setContentsMargins(0, 0, 0, 0)
+    hl.setSpacing(0)
+    hl.addStretch(1)
+    hl.addWidget(widget)
+    hl.addStretch(1)
+    return linha
+
+
+def enfeitar_mensagens(panel, sk):
+    """Troca o texto da situação do quadro "Edição de esboço" do FreeCAD por uma Pilula centralizada.
+
+    Os rótulos originais ficam escondidos (o FreeCAD continua escrevendo neles); a pílula lê o esboço."""
+    lab = panel.findChild(QtWidgets.QLabel, "labelStatus")
+    if lab is None or not shiboken.isValid(lab):
+        return None
+    caixa = lab.parentWidget()
+    lay = caixa.layout() if caixa is not None else None
+    if lay is None:
+        return None
+    pil = caixa.findChild(Pilula)
+    if pil is None:
+        link = caixa.findChild(QtWidgets.QLabel, "labelStatusLink")
+        botoes = [b for b in caixa.findChildren(QtWidgets.QToolButton)
+                  if b.objectName() in ("manualUpdate", "settingsButton")]
+        for w in (lab, link):
+            if w is not None:
+                w.hide()
+        pil = Pilula(caixa)
+        pil.setProperty("usinix_botoes", sum(max(b.sizeHint().width(), b.minimumWidth()) + lay.spacing()
+                                             for b in botoes))
+        lay.insertStretch(0, 1)
+        lay.insertWidget(1, pil)
+        lay.insertStretch(2, 1)
+    else:
+        for w in (lab, caixa.findChild(QtWidgets.QLabel, "labelStatusLink")):
+            if w is not None and w.isVisible():
+                w.hide()
+    pil.mostrar(estado_pilula(sk))
+    m = lay.contentsMargins()
+    livre = caixa.width() - m.left() - m.right() - int(pil.property("usinix_botoes") or 0) - 8
+    if pil.curta != (livre < pil.largura_cheia()):
+        pil.encurtar(livre < pil.largura_cheia())
+    return pil
+
+
 # ----------------------------------------------------------------------------------- painel
 class PainelEsboco(QtWidgets.QWidget):
     def __init__(self, sk, parent=None):
@@ -493,7 +696,9 @@ class PainelEsboco(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
 
-        self.situacao = QtWidgets.QLabel()
+        self.pilula = Pilula()
+        lay.addWidget(linha_centralizada(self.pilula))
+        self.situacao = QtWidgets.QLabel()        # detalhe: nomes do conflito, aviso de retirada
         self.situacao.setObjectName("UsinixSituacao")
         self.situacao.setWordWrap(True)
         lay.addWidget(self.situacao)
@@ -651,7 +856,9 @@ class PainelEsboco(QtWidgets.QWidget):
         self.situacao.setProperty("tipo", tipo)
         self.situacao.style().unpolish(self.situacao)
         self.situacao.style().polish(self.situacao)
-        self.situacao.setVisible(bool(texto))
+        self.pilula.mostrar(estado_pilula(sk, self.codigo))
+        # a pílula já diz "totalmente restrito" / "N livres": o texto só aparece quando traz detalhe
+        self.situacao.setVisible(bool(texto) and (tipo == "erro" or bool(self.aviso_retiradas)))
         ruins = problemas(sk)
         self.resolver.setVisible(bool(ruins) or (self.codigo < 0 and len(sk.Constraints) > 0))
 
@@ -759,6 +966,11 @@ class Encaixe:
             FreeCAD.Console.PrintLog("Usinix: painel do esboço: {}\n".format(exc))
 
     def _passo(self):
+        if _params().GetBool("PilulaDoEsboco", True):
+            sk_ed = esboco_em_edicao()
+            panel = _painel_de_tarefas() if sk_ed is not None else None
+            if panel is not None:
+                enfeitar_mensagens(panel, sk_ed)
         sk = esboco_em_edicao() if ligado() else None
         if sk is None:
             if self.painel is not None:

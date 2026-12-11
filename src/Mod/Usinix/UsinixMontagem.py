@@ -103,12 +103,68 @@ def _limpar_tarefa_orfa():
         t = JointObject.activeTask
         if t is None:
             return
-        try:
-            _ = t.assembly.Name
-        except (ReferenceError, RuntimeError, AttributeError):
-            JointObject.activeTask = None
+        if _tarefa_morta_ou_do_doc(t):
+            soltar_tarefa_de_junta()
     except Exception:
         pass
+
+
+def _tarefa_morta_ou_do_doc(t, doc_name=None):
+    try:
+        asm = t.assembly
+        nome = asm.Document.Name
+    except (ReferenceError, RuntimeError, AttributeError):
+        return True
+    return doc_name is not None and nome == doc_name
+
+
+def soltar_tarefa_de_junta(doc_name=None):
+    """Desliga o painel de junta que sobrou de uma montagem fechada (ou da montagem do documento doc_name): ele
+    continuava escutando a seleção e cada clique em outro documento dava "JointObject.addSelection … Cannot
+    access attribute 'Document' of deleted object". Retorna True se havia algo para soltar."""
+    try:
+        import JointObject
+    except Exception:
+        return False
+    t = getattr(JointObject, "activeTask", None)
+    if t is None or not _tarefa_morta_ou_do_doc(t, doc_name):
+        return False
+    JointObject.activeTask = None
+    for passo in (lambda: FreeCADGui.Selection.removeObserver(t),
+                  FreeCADGui.Selection.removeSelectionGate,
+                  lambda: FreeCADGui.Selection.setSelectionStyle(FreeCADGui.Selection.SelectionStyle.NormalSelection)):
+        try:
+            passo()
+        except Exception:
+            pass
+    for nome, cb in (("SoLocation2Event", "callbackMove"), ("SoKeyboardEvent", "callbackKey")):
+        try:
+            t.view.removeEventCallback(nome, getattr(t, cb))
+        except Exception:
+            pass
+    return True
+
+
+class _ObservadorJuntas:
+    def slotDeletedDocument(self, doc):
+        try:
+            soltar_tarefa_de_junta(doc.Name)
+        except Exception:
+            pass
+
+    def slotFinishRestoreDocument(self, doc):
+        pass
+
+
+_obs_juntas = {"obj": None}
+
+
+def vigiar_juntas():
+    """Liga (uma vez) o observador que solta o painel de junta quando a montagem é fechada."""
+    if _obs_juntas["obj"] is None:
+        _obs_juntas["obj"] = _ObservadorJuntas()
+        FreeCAD.addDocumentObserver(_obs_juntas["obj"])
+    return _obs_juntas["obj"]
 
 
 def iniciar_junta(chave):
@@ -1690,6 +1746,10 @@ if FreeCAD.GuiUp:
     def registrar_comandos():
         try:
             import Draft_rc  # noqa: F401  (ícones das matrizes)
+        except Exception:
+            pass
+        try:
+            vigiar_juntas()
         except Exception:
             pass
         import UsinixUtil

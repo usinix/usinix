@@ -49,6 +49,10 @@ def documentos_afetados(passos):
     return res
 
 
+def _chave(caminho):
+    return os.path.normcase(os.path.normpath(os.path.abspath(caminho or "")))
+
+
 def nome_novo(caminho, prefixo="", sufixo="", trocar=("", "")):
     base = os.path.splitext(os.path.basename(caminho))[0]
     if trocar and trocar[0]:
@@ -60,10 +64,12 @@ def plano(doc, pasta, prefixo="", sufixo="", trocar=("", ""), nomes=None):
     """[(documento, caminho original, caminho novo)] na ordem de cópia."""
     res = []
     usados = set()
+    # o mesmo arquivo pode vir como "C:/pasta/a.FCStd" (FreeCAD) ou "C:\\pasta\\a.FCStd" (os.path)
+    nomes_norm = {_chave(k): v for k, v in (nomes or {}).items()}
     for d in documentos(doc):
         if not d.FileName:
             raise ValueError("salve %s antes de copiar o projeto" % d.Label)
-        novo = (nomes or {}).get(d.FileName) or nome_novo(d.FileName, prefixo, sufixo, trocar)
+        novo = nomes_norm.get(_chave(d.FileName)) or nome_novo(d.FileName, prefixo, sufixo, trocar)
         if not nome_valido(novo):
             raise ValueError("nome de arquivo inválido: %s (não use < > : \" / \\ | ? *)" % novo)
         destino = os.path.join(pasta, novo)

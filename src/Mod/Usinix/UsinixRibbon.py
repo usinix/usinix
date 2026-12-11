@@ -1377,6 +1377,22 @@ class UsinixRibbon(QtWidgets.QWidget):
         # a barra de abas fica com todo o espaço que sobra (as abas continuam à esquerda): a aba ativa, em
         # negrito, cresce sem empurrar a última para fora
         rl.addWidget(self.tabbar, 1)
+        # nem o nível mais compacto cabe (tela de 1366 px com as abas de um pacote): as últimas abas vão para
+        # um menu "»" em vez de ficarem cortadas atrás das setas
+        self._mais = QtWidgets.QToolButton()
+        self._mais.setObjectName("UsinixMaisAbas")
+        self._mais.setText("Mais \u00BB")
+        self._mais.setToolTip("Abas que não couberam nesta largura de janela")
+        self._mais.setStyleSheet("QToolButton#UsinixMaisAbas { padding: 2px 8px; color: #003A70; font-weight: 600; }"
+                                 "QToolButton#UsinixMaisAbas::menu-indicator { image: none; width: 0; }")
+        self._mais.setAutoRaise(True)
+        self._mais.setCursor(QtCore.Qt.PointingHandCursor)
+        self._mais.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        self._mais.setMenu(QtWidgets.QMenu(self._mais))
+        self._mais.menu().aboutToShow.connect(self._encher_mais)
+        self._mais.hide()
+        rl.addWidget(self._mais)
+        self.tabbar.currentChanged.connect(lambda _i: QtCore.QTimer.singleShot(0, self._transbordar))
         self._quick_box = self._build_quick()
         rl.addWidget(self._quick_box)
         lay.addWidget(row)
@@ -1573,6 +1589,7 @@ class UsinixRibbon(QtWidgets.QWidget):
         if row is None or not row.isVisible():
             return
         larg = row.width()
+        self._mostrar_todas_as_abas()
         escolhido = 4
         for n in range(5):
             self._aplicar_nivel(n)
@@ -1591,6 +1608,66 @@ class UsinixRibbon(QtWidgets.QWidget):
         # setas sempre permitidas: só aparecem se nem o nível mais compacto couber (janela muito
         # estreita). Desligá-las faria a linha das abas impor largura mínima à janela inteira.
         self.tabbar.setUsesScrollButtons(True)
+        self._transbordar()
+
+    def _mostrar_todas_as_abas(self):
+        tb = self.tabbar
+        for i in range(tb.count()):
+            if not tb.isTabVisible(i):
+                tb.setTabVisible(i, True)
+        mais = getattr(self, "_mais", None)
+        if mais is not None:
+            mais.hide()
+
+    def abas_no_menu(self):
+        """Ids das abas que estão no menu "»" (não couberam na linha)."""
+        tb = self.tabbar
+        return [tb.tabData(i) for i in range(tb.count()) if not tb.isTabVisible(i)]
+
+    def _transbordar(self):
+        """No nível mais compacto, as abas que ainda não cabem saem da linha (as do fim) e ficam no menu "»".
+        A aba ativa fica sempre à mostra; a altura da faixa não muda."""
+        row = getattr(self, "_row", None)
+        mais = getattr(self, "_mais", None)
+        if row is None or mais is None or not row.isVisible():
+            return
+        self._mostrar_todas_as_abas()
+        if self._nivel_linha < 4:
+            return
+        # contas à mão: o sizeHint da barra de abas fica guardado até o próximo arranjo e não vê as que
+        # acabaram de voltar
+        lay = row.layout()
+        m = lay.contentsMargins()
+        fixos = m.left() + m.right() + 4 + lay.spacing() * 4
+        for w in (getattr(self, "_brand", None), getattr(self, "_quick_box", None)):
+            if w is not None and w.isVisible():
+                fixos += w.sizeHint().width()
+        livre = row.width() - fixos - 30
+        tb = self.tabbar
+        larguras = [tb.tabSizeHint(i).width() for i in range(tb.count())]
+        total = sum(larguras)
+        if total <= livre:
+            return
+        livre -= mais.sizeHint().width() + lay.spacing()
+        atual = tb.currentIndex()
+        for i in reversed(range(tb.count())):
+            if total <= livre:
+                break
+            if i == atual:
+                continue
+            tb.setTabVisible(i, False)
+            total -= larguras[i]
+        mais.setVisible(bool(self.abas_no_menu()))
+
+    def _encher_mais(self):
+        menu = self._mais.menu()
+        menu.clear()
+        tb = self.tabbar
+        for i in range(tb.count()):
+            if not tb.isTabVisible(i):
+                tid = tb.tabData(i)
+                act = menu.addAction(tb.tabText(i))
+                act.triggered.connect(lambda _=False, t=tid: self.select_tab(t, user=True))
 
     def _fill_wb_menu(self, menu):
         menu.clear()

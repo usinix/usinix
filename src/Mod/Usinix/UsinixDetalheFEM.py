@@ -581,7 +581,8 @@ def criar_estudo(analise, det, tamanho=None):
             continue
         rb = ObjectsFem.makeConstraintRigidBody(doc, "Esforcos")
         rb.References = [(peca, tuple(c["faces"]))]
-        rb.ReferenceNode = c["ponto"]
+        pt = c["ponto"]       # sem resíduo de conta (9e-14): o CalculiX só lê 20 colunas por número
+        rb.ReferenceNode = FreeCAD.Vector(*(0.0 if abs(v) < 1e-9 else round(v, 9) for v in (pt.x, pt.y, pt.z)))
         for eixo, fv, mv in (("X", c["F"].x, c["M"].x), ("Y", c["F"].y, c["M"].y), ("Z", c["F"].z, c["M"].z)):
             setattr(rb, "TranslationalMode" + eixo, "Load")
             setattr(rb, "RotationalMode" + eixo, "Load")

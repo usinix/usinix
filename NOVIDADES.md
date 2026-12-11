@@ -15,6 +15,36 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.4 — 11/12/2026
+
+![Situação do esboço numa pílula](.github/images/novidades/1.34.4.webp)
+
+### Melhorias
+
+- **Situação do esboço numa pílula:** no alto do painel do esboço, centralizada, com a contagem ao lado:
+  "Totalmente restrito | 0 livres" em verde, "Parcialmente restrito | 3 livres" em amarelo e
+  "Sobre-restrito | 2 em conflito" em vermelho. Clicar na pílula seleciona o que ainda se move ou as
+  restrições em conflito. O quadro "Edição de esboço" do FreeCAD ganhou a mesma pílula.
+- **Faixa em tela de 1366 px:** quando nem a linha de abas mais compacta cabe, as últimas abas vão para o
+  botão "Mais »" no fim da linha, em vez de ficarem escondidas atrás de setas. A aba aberta continua sempre
+  à mostra.
+
+### Correções
+
+- **Detalhe da ligação no CalculiX:** o cálculo podia parar com "*ERROR reading *NODE" e "ref node … has not
+  been defined". O nó de referência do corpo rígido saía com uma coordenada de 22 caracteres (um resíduo de
+  conta, -9,148…e-14), e o CalculiX só lê 20. Agora essas coordenadas são encurtadas antes do cálculo.
+- **Painel de junta depois de fechar a montagem:** fechar a montagem com o painel de junta aberto deixava o
+  painel escutando a seleção, e todo clique seguinte, em qualquer documento, dava "Cannot access attribute
+  'Document' of deleted object". Agora o painel é desligado junto com a montagem.
+- **Copiar projeto no Windows:** o nome escolhido para cada arquivo da cópia valia só quando o caminho vinha
+  escrito igual ("C:/pasta" e "C:\pasta" eram tratados como arquivos diferentes). Agora os dois servem, e
+  copiar de novo para a mesma pasta volta a recusar em vez de gravar com o nome antigo.
+- **Bateria de testes:** testes que dependiam da máquina deixaram de falhar sem motivo no Windows: caminhos
+  com barra invertida, endereço de arquivo local, conversor DWG de teste, opções da Linha dupla gravadas
+  pelo uso, botão do Claude Desktop já instalado, abas e marca de pacotes externos, e menu da árvore com o
+  Usinix atrás de outra janela.
+
 ## 1.34.3 — 10/12/2026
 
 ### Correções

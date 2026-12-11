@@ -2532,7 +2532,10 @@ class T27Exemplos(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(UsinixInicio.EXEMPLOS_DIR, arq)), arq)
             doc = UsinixInicio.abrir_exemplo(arq)
             try:
-                self.assertTrue(doc.FileName.startswith(UsinixInicio.pasta_exemplos_usuario()))
+                # no Windows o FreeCAD devolve "C:/..." e o os.path.join "C:\\...": comparar já normalizado
+                norm = lambda c: os.path.normcase(os.path.normpath(c))  # noqa: E731
+                self.assertTrue(norm(doc.FileName).startswith(norm(UsinixInicio.pasta_exemplos_usuario())),
+                                doc.FileName)
                 for o in doc.Objects:
                     o.touch()
                 doc.recompute()
@@ -10435,7 +10438,9 @@ class T73Preferencias(unittest.TestCase):
         self.assertIn("Usinix_Esboco3D", cmds)
         est = [c for _n, itens in abas["estruturas"]["panels"] for c, _t, _r in itens]
         self.assertNotIn("Usinix_Tubulacao", est, "a tubulação saiu da aba Estruturas")
-        ids = [t["id"] for t in R.TABS]
+        # as abas de pacote (Escadas, Proteção NR-12… do Pro) podem entrar entre elas; entre as da base, a
+        # Tubulação vem logo depois de Estruturas
+        ids = [t["id"] for t in R.TABS if not t.get("destaque")]
         self.assertEqual(ids.index("tubulacao"), ids.index("estruturas") + 1)
         for c in cmds:
             for nome in c.split("|"):
@@ -11686,8 +11691,13 @@ class T79InserirNoEsboco(unittest.TestCase):
                     self._esp(0.3)
                     self.assertEqual((rb._nivel_linha, rb.height()), (nivel, alt), "%d px, aba %s" % (larg, aba))
                     tb = rb.tabbar
-                    self.assertLessEqual(tb.tabRect(tb.count() - 1).right(), tb.width(),
+                    visiveis = [i for i in range(tb.count()) if tb.isTabVisible(i)]
+                    self.assertLessEqual(tb.tabRect(visiveis[-1]).right(), tb.width(),
                                          "%d px, aba %s: última aba cortada" % (larg, aba))
+                    self.assertTrue(tb.isTabVisible(tb.currentIndex()), "a aba ativa sumiu da linha")
+                    no_menu = rb.abas_no_menu()
+                    self.assertEqual(rb._mais.isVisible(), bool(no_menu))
+                    self.assertEqual(len(no_menu) + len(visiveis), tb.count())
         finally:
             mw.resize(tam0)
             rb.select_tab("inicio")
@@ -12803,8 +12813,8 @@ class T85SoldaRugosidadeAjuste(unittest.TestCase):
                         "UsinixInserirDesenho.PainelInserir._preencher_com_selecao"}  # a seleção só marca a lista
         ruins = []
         for cls in todas(P.PainelTarefa):
-            if not cls.__module__.startswith("Usinix"):
-                continue        # painéis de pacotes externos têm os testes deles
+            if not cls.__module__.startswith("Usinix") or cls.__module__.startswith("UsinixPro"):
+                continue        # painéis de pacotes externos (o Pro também) têm os testes deles
             for n in internos & set(vars(cls)):
                 ruins.append("%s.%s.%s" % (cls.__module__, cls.__name__, n))
         self.assertEqual(sorted(set(ruins) - de_proposito), [])
@@ -13155,7 +13165,8 @@ class T87AtualizacaoSoDoComplemento(unittest.TestCase):
         from PySide import QtWidgets
         z = self._zip("9.9.9")
         dig = "sha256:" + hashlib.sha256(open(z, "rb").read()).hexdigest()
-        url = "file://" + z.replace("\\", "/") if not z.startswith("/") else "file://" + z
+        import pathlib
+        url = pathlib.Path(os.path.abspath(z)).as_uri()   # no Windows "file:///C:/…" (file://C:/ é "outro host")
         info = {"tag": "v9.9.9", "versao": "9.9.9", "texto": "9.9.9", "pagina": A.PAGINA, "notas": "",
                 "ativos": [{"nome": os.path.basename(z), "tamanho": os.path.getsize(z), "url": url, "digest": dig},
                            {"nome": "Usinix_9.9.9-Windows-x86_64-py311-installer.exe", "tamanho": 380000000,
@@ -16927,7 +16938,9 @@ class T125InstalarNoClaude(unittest.TestCase):
         j = self.IA.JanelaIA()
         try:
             textos = [b.text() for b in j.findChildren(QtWidgets.QPushButton)]
-            self.assertIn("Instalar no Claude Desktop", textos)
+            # já instalado (a máquina de quem roda a bateria pela conexão de IA): o mesmo botão diz "Atualizar"
+            self.assertTrue({"Instalar no Claude Desktop", "Atualizar no Claude Desktop"} & set(textos), textos)
+            self.assertIs(j.bt_claude.isEnabled(), True)
             self.assertIn("Copiar configuração", textos)
             self.assertIn("Outro arquivo…", textos)
         finally:
@@ -19158,6 +19171,9 @@ class T145PacotesExternos(unittest.TestCase):
         import tempfile
         import UsinixMarca
         import UsinixFolhas
+        antes = UsinixMarca._ESTADO.get("provedor")      # o Pro instalado já traz a marca da empresa
+        UsinixMarca.definir(None)
+        self.addCleanup(UsinixMarca.definir, antes)
         self.assertFalse(UsinixMarca.propria())
         self.assertEqual(UsinixMarca.atual()["nome"], "USINIX")
         pasta = tempfile.mkdtemp()
@@ -24771,7 +24787,10 @@ class T193VistaEPainel(unittest.TestCase):
         self.assertNotIn(PL.PROPRIEDADES, [n for n, _t in PL.abas()], "Propriedades saem das abas da esquerda")
         self.p.SetBool("ArvoreTransparente", True)
         PL.aplicar_arranjo()
-        self._esp(1.0)
+        import time
+        fim = time.time() + 6.0          # numa bateria longa o Windows demora a refazer os painéis
+        while time.time() < fim and not PL.sobreposto(arv):
+            self._esp(0.3)
         self.assertTrue(PL.sobreposto(arv), "árvore por cima da vista 3D")
         grupo = PL._grupo_da_tela(arv)
         a = PL._acao_transparente(grupo)
@@ -24786,7 +24805,9 @@ class T193VistaEPainel(unittest.TestCase):
         self.assertEqual(mw.dockWidgetArea(tar), QtCore.Qt.LeftDockWidgetArea)
         FreeCADGui.Control.closeDialog()
         FreeCADGui.ActiveDocument.resetEdit()
-        self._esp(1.0)
+        fim = time.time() + 6.0
+        while time.time() < fim and not PL.sobreposto(arv):
+            self._esp(0.3)
         self.assertTrue(PL.sobreposto(arv), "continua transparente depois do comando")
         # desliga tudo: volta Árvore | Propriedades em abas à esquerda
         self.p.SetBool("PropriedadesADireita", False)
@@ -24838,39 +24859,43 @@ class T194MenuDaArvoreEnxuto(unittest.TestCase):
         T62PainelDeComando._esp(self, 0.3)
         pos = tree.visualItemRect(item).center()
         res = {}
-        tent = [0]
 
-        def pegar():
-            m = QtWidgets.QApplication.activePopupWidget()
-            if m is None:
-                m = next((w for w in QtWidgets.QApplication.topLevelWidgets()
-                          if isinstance(w, QtWidgets.QMenu) and w.isVisible()), None)
-            if m is None and tent[0] < 40:
-                tent[0] += 1
-                QtCore.QTimer.singleShot(150, pegar)
-                return
-            if m is not None:
+        def ler(m):
+            topo, res["mais"] = [], []
+            for a in m.actions():
+                if a.isSeparator():
+                    continue
+                topo.append((a.text().replace("&", ""), a.objectName(), None))
                 try:
-                    topo, res["mais"] = [], []
-                    for a in m.actions():
-                        if a.isSeparator():
-                            continue
-                        topo.append((a.text().replace("&", ""), a.objectName(), None))
-                        try:
-                            sub = a.menu()
-                            if sub is not None and sub.property("usinix_mais"):
-                                res["mais"] = [(b.text().replace("&", ""), b.objectName()) for b in sub.actions()
-                                               if not b.isSeparator()]
-                        except RuntimeError:
-                            pass
-                    res["altura"] = m.sizeHint().height()
-                    res["topo"] = topo
-                finally:
-                    m.close()
-        QtCore.QTimer.singleShot(300, pegar)
-        ev = QtGui.QContextMenuEvent(QtGui.QContextMenuEvent.Mouse, pos, tree.viewport().mapToGlobal(pos))
-        tree.contextMenuEvent(ev)
-        T62PainelDeComando._esp(self, 0.3)
+                    sub = a.menu()
+                    if sub is not None and sub.property("usinix_mais"):
+                        res["mais"] = [(b.text().replace("&", ""), b.objectName()) for b in sub.actions()
+                                       if not b.isSeparator()]
+                except RuntimeError:
+                    pass
+            res["altura"] = m.sizeHint().height()
+            res["topo"] = topo
+
+        class Pega(QtCore.QObject):
+            # lê o menu no instante em que ele aparece: com o Usinix atrás de outra janela (bateria pela
+            # conexão de IA) o Windows fecha o menu logo em seguida e ele não ficava à espera de um timer
+            def eventFilter(self, o, ev):
+                if ev.type() == QtCore.QEvent.Show and isinstance(o, QtWidgets.QMenu) and "topo" not in res \
+                        and not o.property("usinix_mais"):
+                    try:
+                        ler(o)
+                    finally:
+                        QtCore.QTimer.singleShot(0, o.close)
+                return False
+        pega = Pega()
+        app = QtWidgets.QApplication.instance()
+        app.installEventFilter(pega)
+        try:
+            ev = QtGui.QContextMenuEvent(QtGui.QContextMenuEvent.Mouse, pos, tree.viewport().mapToGlobal(pos))
+            tree.contextMenuEvent(ev)
+            T62PainelDeComando._esp(self, 0.3)
+        finally:
+            app.removeEventFilter(pega)
         self.assertIn("topo", res, "menu não abriu")
         return res
 
@@ -25112,9 +25137,17 @@ class T196ExportarDWG(unittest.TestCase):
 
     def _oda_falso(self):
         """ODAFileConverter <entrada> <saída> <versão> DWG 0 1 <arquivo>: grava o .dwg e anota os argumentos."""
+        import platform
         import stat
-        cam = os.path.join(self.pasta, "ODAFileConverter")
         self.args = os.path.join(self.pasta, "args.txt")
+        if platform.system() == "Windows":
+            # no Windows um script de shell "não é aplicativo Win32 válido": o conversor falso é um .bat
+            cam = os.path.join(self.pasta, "ODAFileConverter.bat")
+            with open(cam, "w", newline="") as f:
+                f.write('@echo off\r\necho %%* > "%s"\r\n<nul set /p=AC1015> "%%~2\\%%~n7.dwg"\r\n'
+                        'type "%%~1\\%%~7" >> "%%~2\\%%~n7.dwg"\r\n' % self.args)
+            return cam
+        cam = os.path.join(self.pasta, "ODAFileConverter")
         with open(cam, "w") as f:
             f.write('#!/bin/sh\necho "$@" > "%s"\nb=$(basename "$7" .dxf)\nprintf AC1015 > "$2/$b.dwg"\n'
                     'cat "$1/$7" >> "$2/$b.dwg"\n' % self.args)
@@ -25174,8 +25207,8 @@ class T196ExportarDWG(unittest.TestCase):
         self.assertTrue(conteudo.startswith(b"AC1015"))
         self.assertIn(b"SECTION", conteudo, "o DXF da folha chegou ao conversor")
         with open(self.args) as f:
-            args = f.read().split()
-        self.assertEqual(args[2:7], ["ACAD2000", "DWG", "0", "1", "DES-196.dxf"])
+            args = [a.strip('"') for a in f.read().split()]
+        self.assertEqual(args[-5:], ["ACAD2000", "DWG", "0", "1", "DES-196.dxf"])
 
     def test_sem_oda_explica_e_salva_em_dxf(self):
         from PySide import QtCore, QtWidgets
@@ -25249,8 +25282,30 @@ class T197LinhaDupla(unittest.TestCase):
     def setUp(self):
         import UsinixLinhaDupla
         self.M = UsinixLinhaDupla
+        # as opções ficam gravadas do uso de verdade (ex.: "Arredondar cantos" marcado na máquina de quem roda a
+        # bateria dava um elemento a mais): os testes partem das opções de fábrica e devolvem as do usuário
+        g = FreeCAD.ParamGet(UsinixLinhaDupla.PARAM)
+        self._opcoes = {k: (g.GetFloat(k, -1.0) if k in ("Esquerda", "Direita") else g.GetBool(k, False),
+                            k in (g.GetFloats() if k in ("Esquerda", "Direita") else g.GetBools()))
+                        for k in ("Esquerda", "Direita", "Arredondar", "Pontas")}
+        for k in ("Esquerda", "Direita"):
+            g.RemFloat(k)
+        for k in ("Arredondar", "Pontas"):
+            g.RemBool(k)
+        self.addCleanup(self._devolver_opcoes)
         self.doc = novo_doc("LinhaDupla")
         self.sk = self.doc.addObject("Sketcher::SketchObject", "Esboco")
+
+    def _devolver_opcoes(self):
+        g = FreeCAD.ParamGet(self.M.PARAM)
+        for k, (v, tinha) in self._opcoes.items():
+            num = k in ("Esquerda", "Direita")
+            if not tinha:
+                (g.RemFloat if num else g.RemBool)(k)
+            elif num:
+                g.SetFloat(k, v)
+            else:
+                g.SetBool(k, v)
 
     def tearDown(self):
         f = self.M.ferramenta()
@@ -26034,6 +26089,282 @@ class T198Achados1341(unittest.TestCase):
             if FreeCADGui.Control.activeDialog():
                 FreeCADGui.Control.closeDialog()
             self._esp(5)
+
+
+class T199PilulaDoEsboco(unittest.TestCase):
+    """1.34.4: a situação do esboço numa pílula centralizada — "Totalmente restrito | 0 livres", "Parcialmente
+    restrito | N livres", "Sobre-restrito | N em conflito" — no painel do Usinix e no quadro do FreeCAD."""
+
+    def setUp(self):
+        import UsinixPainelEsboco
+        self.E = UsinixPainelEsboco
+        self.doc = novo_doc("UsinixTestePilula")
+        FreeCAD.setActiveDocument(self.doc.Name)
+        self.body = self.doc.addObject("PartDesign::Body", "Body")
+        self.sk = esboco_retangulo(self.body)
+        self.doc.recompute()
+
+    def tearDown(self):
+        if FreeCAD.GuiUp and FreeCADGui.ActiveDocument is not None:
+            p = self.E.painel()
+            if p is not None and p.completa.isChecked():
+                p.completa.setChecked(False)
+            try:
+                FreeCADGui.ActiveDocument.resetEdit()
+            except Exception:
+                pass
+            FreeCADGui.Selection.clearSelection()
+        fechar(self.doc)
+
+    def _esp(self, s=0.6):
+        import time
+        t = time.time()
+        while time.time() - t < s:
+            QtWidgets.QApplication.processEvents()
+            FreeCADGui.updateGui()
+            time.sleep(0.02)
+
+    def test_estados(self):
+        E = self.E
+        e = E.estado_pilula(self.sk)
+        self.assertEqual((e["tipo"], e["titulo"], e["conta"]), ("ok", "Totalmente restrito", "0 livres"))
+        self.assertIsNone(e["selecionar"])
+
+        class Falso:
+            Geometry = [1]
+            ConflictingConstraints = []
+            RedundantConstraints = []
+            MalformedConstraints = []
+            DoF = 1
+        f = Falso()
+        e = E.estado_pilula(f)
+        self.assertEqual((e["tipo"], e["titulo"], e["conta"], e["selecionar"]),
+                         ("info", "Parcialmente restrito", "1 livre", "livres"))
+        f.DoF = 3
+        self.assertEqual(E.estado_pilula(f)["conta"], "3 livres")
+        self.assertIn("3 graus de liberdade", E.estado_pilula(f)["dica"])
+        f.ConflictingConstraints = [2, 5]
+        f.DoF = -1
+        e = E.estado_pilula(f)
+        self.assertEqual((e["tipo"], e["titulo"], e["conta"], e["selecionar"]),
+                         ("erro", "Sobre-restrito", "2 em conflito", "conflito"))
+        f.ConflictingConstraints = []
+        f.RedundantConstraints = [4]
+        f.DoF = 0
+        self.assertEqual(E.estado_pilula(f)["conta"], "1 sobrando")
+        f.RedundantConstraints = []
+        self.assertEqual(E.estado_pilula(f, codigo=-2)["titulo"], "Sem solução")
+        f.Geometry = []
+        self.assertEqual(E.estado_pilula(f)["tipo"], "vazio")
+        for chave in E.SELECIONAR.values():
+            self.assertIsNotNone(FreeCADGui.Command.get(chave) if FreeCAD.GuiUp else chave, chave)
+
+    def test_pilula_no_painel_centralizada(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        E = self.E
+        E.instalar()
+        FreeCADGui.ActiveDocument.setEdit(self.sk.Name)
+        self._esp(1.0)
+        p = E.painel()
+        self.assertIsNotNone(p)
+        pil = p.pilula
+        self.assertTrue(pil.isVisible())
+        self.assertEqual((pil.titulo.text(), pil.conta.text()), ("Totalmente restrito", "0 livres"))
+        self.assertTrue(pil.conta.isVisible() and pil.sep.isVisible())
+        self.assertFalse(p.situacao.isVisible(), "o texto repetiria o que a pílula já diz")
+        linha = pil.parentWidget()
+        centro = pil.geometry().center().x()
+        self.assertLessEqual(abs(centro - linha.width() / 2), 3, "a pílula tem de ficar no meio")
+        self.assertEqual(pil.height(), pil.ALTURA)
+        # tirar uma cota: parcialmente restrito, clique seleciona o que ainda se move
+        n = len(self.sk.Constraints)
+        p._apagar(n - 1)
+        self._esp(0.8)
+        self.assertEqual(pil.titulo.text(), "Parcialmente restrito")
+        self.assertEqual(pil.conta.text(), "1 livre")
+        self.assertEqual(pil.property("tipo"), "info")
+        self.assertEqual(pil.cursor().shape(), QtCore.Qt.PointingHandCursor)
+        FreeCADGui.Selection.clearSelection()
+        self.assertTrue(pil.clicar())
+        self._esp(0.3)
+        self.assertTrue(FreeCADGui.Selection.getSelectionEx(), "o clique devia selecionar o elemento livre")
+        FreeCADGui.Selection.clearSelection()
+        self.doc.undo()
+        self.doc.recompute()
+        self._esp(0.8)
+        self.assertEqual(pil.titulo.text(), "Totalmente restrito")
+
+    def test_pilula_no_quadro_do_freecad(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        E = self.E
+        E.instalar()
+        FreeCADGui.ActiveDocument.setEdit(self.sk.Name)
+        self._esp(1.0)
+        p = E.painel()
+        p.completa.setChecked(True)
+        self._esp(1.0)
+        panel = E._painel_de_tarefas()
+        lab = panel.findChild(QtWidgets.QLabel, "labelStatus")
+        self.assertIsNotNone(lab)
+        self.assertFalse(lab.isVisible(), "o texto solto do FreeCAD continua à mostra")
+        pil = lab.parentWidget().findChild(E.Pilula)
+        self.assertIsNotNone(pil, "o quadro Edição de esboço ficou sem a pílula")
+        self.assertTrue(pil.isVisible())
+        self.assertEqual(pil.titulo.text(), "Totalmente restrito")
+        self.assertGreaterEqual(pil.width(), pil.sizeHint().width() - 1, "a pílula não pode ser espremida")
+        if pil.curta:
+            self.assertIn("0 livres", pil.toolTip())
+        else:
+            self.assertTrue(pil.conta.isVisible())
+        caixa = lab.parentWidget()
+        botoes = [b for b in caixa.findChildren(QtWidgets.QToolButton) if b.isVisible()]
+        self.assertTrue(botoes, "os botões de recalcular e de ajustes sumiram")
+        self.assertLess(pil.geometry().right(), min(b.geometry().left() for b in botoes),
+                        "a pílula invadiu os botões")
+        # a pílula acompanha o esboço
+        p._apagar(len(self.sk.Constraints) - 1)
+        self._esp(1.0)
+        self.assertEqual(pil.titulo.text(), "Parcialmente restrito")
+        # quadro largo: a contagem aparece
+        E.enfeitar_mensagens(panel, self.sk)
+        self.assertEqual(len(caixa.findChildren(E.Pilula)), 1, "uma pílula por quadro")
+
+
+class T200Achados1343(unittest.TestCase):
+    """1.34.4: achados da bateria da 1.34.3 — o CalculiX recusava o nó de referência do corpo rígido com uma
+    coordenada de 22 caracteres (78) e o painel de junta seguia escutando a seleção depois de fechada a
+    montagem (79)."""
+
+    def _esp(self, s=0.5):
+        import time
+        t = time.time()
+        while time.time() - t < s:
+            QtWidgets.QApplication.processEvents()
+            FreeCADGui.updateGui()
+            time.sleep(0.02)
+
+    # ---------------------------------------------------------------- 78
+    def test_78_coordenada_longa_no_node_fica_em_20_colunas(self):
+        import tempfile
+        import UsinixFEM as F
+        pasta = tempfile.mkdtemp()
+        arq = os.path.join(pasta, "a.inp")
+        with open(arq, "w", encoding="utf-8", newline="") as f:
+            f.write("*Node, NSET=Nall\r\n1, 103, 51, -1.132427485118e-14\r\n"
+                    "*SOLID SECTION, ELSET=E, MATERIAL=M\r\n\r\n"
+                    "** Rigid Body Constraints\r\n*NODE\r\n"
+                    "17234,0.0,-9.148237722911293e-14,412.0\r\n17235,1234567.1234567890123,0.1,2.5\r\n"
+                    "*NSET,NSET=R_RefNode\r\n17234,\r\n*NODE PRINT, NSET=R_RefNode, TOTALS=ONLY\r\nU\r\n")
+        self.assertEqual(F.nos_curtos_no_inp(arq), 2)
+        with open(arq, encoding="utf-8", newline="") as f:
+            txt = f.read()
+        self.assertIn("17234,0.0,0.0,412.0\r\n", txt, "resíduo de conta vira zero, a quebra de linha fica")
+        for ln in txt.splitlines():
+            if ln[:1].isdigit():
+                self.assertTrue(all(len(c.strip()) <= F.CAMPO_CCX for c in ln.split(",")), ln)
+        self.assertIn("1234567.12345679", txt)
+        self.assertIn("1, 103, 51, -1.132427485118e-14", txt, "linha que já cabia fica como estava")
+        self.assertEqual(F.nos_curtos_no_inp(arq), 0, "rodar de novo não muda nada")
+
+    def test_78_calculix_aceita_o_no_corrigido(self):
+        import shutil
+        import subprocess
+        import tempfile
+        import UsinixFEM as F
+        ccx = F._ccx_absoluto() if hasattr(F, "_ccx_absoluto") else None
+        if not ccx or not os.path.isfile(ccx):
+            self.skipTest("sem CalculiX")
+        pasta = tempfile.mkdtemp()
+        # um tetraedro de 10 nós engastado na base, puxado por um corpo rígido na face de cima
+        nos = {1: (0, 0, 0), 2: (10, 0, 0), 3: (0, 10, 0), 4: (0, 0, 10), 5: (5, 0, 0), 6: (5, 5, 0),
+               7: (0, 5, 0), 8: (0, 0, 5), 9: (5, 0, 5), 10: (0, 5, 5)}
+        linhas = ["*NODE, NSET=Nall"] + ["%d,%g,%g,%g" % ((k,) + v) for k, v in nos.items()]
+        linhas += ["*ELEMENT, TYPE=C3D10, ELSET=Eall", "1,1,2,3,4,5,6,7,8,9,10",
+                   "*NSET,NSET=Fixo", "1,2,3,5,6,7", "*NSET,NSET=Topo", "4,",
+                   "*MATERIAL, NAME=Aco", "*ELASTIC", "210000,0.3",
+                   "*SOLID SECTION, ELSET=Eall, MATERIAL=Aco",
+                   "*NODE", "11,0.0,-9.148237722911293e-14,10.0", "12,0.0,-9.148237722911293e-14,10.0",
+                   "*RIGID BODY, NSET=Topo, REF NODE=11, ROT NODE=12",
+                   "*STEP", "*STATIC", "*BOUNDARY", "Fixo,1,3", "*CLOAD", "11,3,100.0",
+                   "*NODE PRINT, NSET=Nall", "U", "*END STEP"]
+        arq = os.path.join(pasta, "t.inp")
+        with open(arq, "w") as f:
+            f.write("\n".join(linhas) + "\n")
+        self.assertEqual(F.nos_curtos_no_inp(arq), 2)
+        r = subprocess.run([ccx, "-i", "t"], cwd=pasta, capture_output=True, text=True, timeout=120)
+        saida = r.stdout + r.stderr
+        self.assertNotIn("ERROR reading *NODE", saida)
+        self.assertNotIn("has not been defined", saida)
+        shutil.rmtree(pasta, ignore_errors=True)
+
+    # ---------------------------------------------------------------- T38 no Windows
+    def test_copiar_projeto_acha_o_nome_com_o_caminho_escrito_de_outro_jeito(self):
+        """No Windows o FreeCAD devolve "C:/pasta/Peca.FCStd" e quem monta a lista usa "C:\\pasta\\Peca.FCStd":
+        o nome escolhido para a cópia valia só se o texto do caminho fosse idêntico."""
+        import tempfile
+        import UsinixCopiarProjeto as C
+        pasta = tempfile.mkdtemp()
+        doc = novo_doc("UsinixTesteCaminho")
+        try:
+            doc.addObject("Part::Box", "Caixa")
+            doc.recompute()
+            doc.saveAs(os.path.join(pasta, "Peca.FCStd"))
+            outro_jeito = os.path.join(os.path.dirname(doc.FileName), ".", "Peca.FCStd")
+            self.assertNotEqual(outro_jeito, doc.FileName)
+            passos = C.plano(doc, os.path.join(pasta, "copia"), nomes={outro_jeito: "SW-100 Peca.FCStd"})
+            self.assertEqual(os.path.basename(passos[0][2]), "SW-100 Peca.FCStd")
+        finally:
+            fechar(doc)
+
+    # ---------------------------------------------------------------- 79
+    def test_79_fechar_montagem_com_painel_de_junta_aberto_solta_a_selecao(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        import JointObject
+        import UsinixMontagem as M
+        M.vigiar_juntas()
+        FreeCADGui.activateWorkbench("AssemblyWorkbench")
+        doc = novo_doc("UsinixTesteJuntaFechada")
+        outro = None
+        try:
+            FreeCAD.setActiveDocument(doc.Name)
+            asm = doc.addObject("Assembly::AssemblyObject", "Assembly")
+            b1 = doc.addObject("Part::Box", "Caixa1")
+            b2 = doc.addObject("Part::Box", "Caixa2")
+            b2.Placement.Base = FreeCAD.Vector(30, 0, 0)
+            asm.addObject(b1)
+            asm.addObject(b2)
+            doc.recompute()
+            FreeCADGui.ActiveDocument.setEdit(asm)
+            self._esp(0.6)
+            FreeCADGui.runCommand("Assembly_CreateJointDistance", 0)
+            self._esp(1.0)
+            self.assertIsNotNone(JointObject.activeTask, "o painel de junta não abriu")
+            tarefa = JointObject.activeTask
+            # como um teste (ou uma macro) que fecha o painel sem Cancelar, e depois o documento
+            FreeCADGui.Control.closeDialog()
+            self._esp(0.3)
+            fechar(doc)
+            doc = None
+            self._esp(0.5)
+            self.assertIsNone(JointObject.activeTask, "o painel de junta continuou registrado")
+            erros = []
+            orig = tarefa.addSelection
+            tarefa.addSelection = lambda *a: erros.append(a) or orig(*a)
+            outro = novo_doc("UsinixTesteDepoisDaJunta")
+            cx = outro.addObject("Part::Box", "Caixa")
+            outro.recompute()
+            FreeCADGui.Selection.addSelection(outro.Name, cx.Name, "Face1")
+            self._esp(0.3)
+            self.assertEqual(erros, [], "a junta da montagem fechada ainda recebe a seleção")
+        finally:
+            FreeCADGui.Selection.clearSelection()
+            if doc is not None:
+                fechar(doc)
+            if outro is not None:
+                fechar(outro)
 
 
 class _ColetorDeJanelas(QtCore.QObject):
