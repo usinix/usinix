@@ -15,6 +15,21 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.3 — 10/12/2026
+
+### Correções
+
+- **Perfil aberto em português também no aviso do canto:** a Extrusão de um esboço aberto ainda mostrava
+  "Pad: Wire is not closed." no balão de aviso e na lista do sino da barra de status. Agora os dois dizem que
+  o perfil está aberto, em qual esboço e onde ficam as pontas soltas.
+- **Linha dupla:**
+  - com a ferramenta aberta, o duplo clique numa cota agora abre a janela do valor (antes só selecionava, e
+    às vezes a cota ficava presa ao cursor);
+  - as cotas de largura ficam logo depois da linha, na medida do zoom em uso, e passam para o outro lado
+    quando o lado de fora sairia da área de desenho;
+  - "Fechar caminho" vale só para a linha em andamento e volta a desligar depois de concluir, como antes:
+    a dica do botão agora diz isso.
+
 ## 1.34.2 — 10/12/2026
 
 ![Linha dupla com largura 0 num lado e as cotas de largura fora das linhas](.github/images/novidades/1.34.2.webp)

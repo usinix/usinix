@@ -35,9 +35,11 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.34.2** (10/12/2026): esboço do Início já dentro da peça (a Extrusão funciona direto), uma
-janela só para escolher o plano, painel lateral mais largo, perfil aberto explicado em português e ajustes na
-Linha dupla (largura 0 num lado, duplo clique na cota, cotas fora das linhas).
+**Versão atual: 1.34.3** (10/12/2026): aviso de perfil aberto em português também no balão do canto e no
+sino; na Linha dupla, duplo clique na cota abre o valor e as cotas de largura ficam perto da linha.
+
+Na 1.34.2: esboço do Início já dentro da peça (a Extrusão funciona direto), uma janela só para escolher o
+plano, painel lateral mais largo e largura 0 na Linha dupla.
 
 Na 1.34.1: tela de abertura sem o "FreeCAD 1.1" desatualizado.
 

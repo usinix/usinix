@@ -324,13 +324,15 @@ def _geo(e, construcao=False):
     return g, ({"a": 1, "b": 2} if e["ccw"] else {"a": 2, "b": 1})
 
 
-def _cota_no_meio(sk, k, s, larguras, centro_caminho):
+def _cota_no_meio(sk, k, s, larguras, centro_caminho, mm_por_px=None, cabe=None):
     """Põe o texto da cota de largura k no trecho, longe das pontas e dos cantos, e do lado de fora do caminho
     (o lado do trecho oposto ao resto do desenho), passando da faixa da linha dupla: na ponta o texto ficava em
     cima das linhas (e da tampa) e, no canto de um contorno fechado, saía cortado. A cota da esquerda fica a
     1/3 do trecho e a da direita a 2/3, para uma não cobrir a outra.
 
-    larguras: {+1: esquerda, -1: direita}; centro_caminho: ponto médio dos vértices da linha de centro."""
+    larguras: {+1: esquerda, -1: direita}; centro_caminho: ponto médio dos vértices da linha de centro.
+    cabe(ponto do esboço) -> bool, com a vista: se o texto do lado de fora sair da tela, vai para o lado de
+    dentro (antes ele ficava cortado na borda de baixo da área de desenho)."""
     c = sk.Constraints[k]
     try:
         g1, g2 = sk.Geometry[c.First], sk.Geometry[c.Second]
@@ -347,15 +349,42 @@ def _cota_no_meio(sk, k, s, larguras, centro_caminho):
     # lado de fora: oposto ao centro do caminho (num trecho reto sozinho, a esquerda)
     lado_dentro = _cruz(u, centro_caminho - meio)
     fora = -1 if lado_dentro > 1e-9 * comp else +1
-    folga = max(4.0, 0.3 * comp)        # o texto corre na direção da cota: precisa sair da faixa inteira
+    # o texto corre na direção da cota: precisa sair da faixa, mas perto dela (bem longe, saía da tela). Com a
+    # vista à mão, o meio comprimento do texto vem do zoom (letra do esboço em pixels × mm por pixel);
+    # sem vista, uma estimativa pelo tamanho do trecho
+    meio_texto = None
+    if mm_por_px:
+        nome_valor = len("%s = %s mm" % (c.Name or "LarguraEsquerda", _fmt(larguras[s]))) + 2
+        meio_texto = 0.5 * nome_valor * 0.42 * _letra_do_esboco_px() * mm_por_px
+        folga = meio_texto + 10.0 * mm_por_px
+    else:
+        folga = min(max(4.0, 0.12 * comp), 25.0)
+    a = comp / 3.0 if s > 0 else 2.0 * comp / 3.0
     alvo = fora * (larguras[fora] + folga)          # centro do texto, medido na normal esquerda do trecho
+    if cabe is not None and meio_texto is not None:
+        base = p1 + u * a
+        esq_n = V(-u.y, u.x, 0)
+
+        def na_tela(centro):
+            return all(cabe(base + esq_n * (centro + d)) for d in (-meio_texto, meio_texto))
+        if not na_tela(alvo):
+            outro = -fora * (larguras[-fora] + folga)
+            if na_tela(outro):
+                alvo = outro
     # SoDatumLabel: texto = meio da cota + normal·LabelDistance + direção·LabelPosition, com a direção indo da
     # linha de centro para a linha do lado (s·esquerda) e a normal = direção girada 90° (= −s·u): andar a ao longo
     # do trecho pede LabelDistance = −s·a
-    a = comp / 3.0 if s > 0 else 2.0 * comp / 3.0
     sk.setLabelDistance(k, -s * a)
     sk.setLabelPosition(k, s * alvo - 0.5 * larguras[s])
     return True
+
+
+def _letra_do_esboco_px():
+    try:
+        return max(8, FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/Sketcher/View").GetInt(
+            "EditSketcherFontSize", 17))
+    except Exception:
+        return 17
 
 
 def _nome_livre(sk, base):
@@ -421,7 +450,7 @@ def elementos_do_esboco(sk, geo_ids):
 
 
 def criar(sk, pontos=None, esq=5.0, dir=5.0, fechado=False, arredondar=False, pontas=False,
-          geo_ids=None, encaixes=None, horizontais=(), verticais=(), recalcular=True):
+          geo_ids=None, encaixes=None, horizontais=(), verticais=(), recalcular=True, mm_por_px=None, cabe=None):
     """Desenha a linha dupla no esboço sk.
 
     pontos: linha de centro clicada (coordenadas do esboço) — ou geo_ids: linhas/arcos que já estão no
@@ -596,7 +625,7 @@ def criar(sk, pontos=None, esq=5.0, dir=5.0, fechado=False, arredondar=False, po
         if dist:
             ks.remove(dist[0])
             ks.insert(0, dist[0])
-            _cota_no_meio(sk, ks[0], s, {+1: esq, -1: dir}, centro_caminho)
+            _cota_no_meio(sk, ks[0], s, {+1: esq, -1: dir}, centro_caminho, mm_por_px, cabe)
         nome = _nome_livre(sk, base_nome)
         sk.renameConstraint(ks[0], nome)
         nomes[s] = nome
@@ -805,7 +834,8 @@ if FreeCAD.GuiUp:
             lay.addLayout(grade)
             self.arred = P.marcar("Arredondar cantos", p.GetBool("Arredondar", False))
             self.fechar = P.marcar("Fechar caminho", False)
-            self.fechar.setToolTip("Liga o último ponto ao primeiro.")
+            self.fechar.setToolTip("Liga o último ponto ao primeiro. Vale para a linha em andamento: depois de "
+                                   "concluir volta a ficar desligado (clicar no primeiro ponto também fecha).")
             self.pontas = P.marcar("Fechar pontas", p.GetBool("Pontas", False))
             self.arred.setToolTip("Por fora, os cantos viram arcos com raio igual à largura daquele lado.")
             self.pontas.setToolTip("Liga as duas linhas nas pontas, formando um contorno fechado.")
@@ -908,6 +938,28 @@ if FreeCAD.GuiUp:
             g = p0 + d * ((self.gp.Base - p0).dot(n) / den)
             loc = self.gp.inverse().multVec(g)
             return V(loc.x, loc.y, 0)
+
+        def mm_por_px(self):
+            """Quantos mm do esboço cabem num pixel da vista agora (para pôr o texto das cotas perto)."""
+            try:
+                a = self.ponto_da_tela(100, 100)
+                b = self.ponto_da_tela(200, 100)
+                if a is None or b is None:
+                    return None
+                return (b - a).Length / 100.0 or None
+            except Exception:
+                return None
+
+        def cabe_na_tela(self, local):
+            """O ponto do esboço aparece na área de desenho agora (com uma margem de 8 pixels)?"""
+            try:
+                x, y = self._tela(local)[:2]
+                dpr = self.viewport.devicePixelRatioF() if self.viewport is not None else 1.0
+                w, h = self.viewport.width() * dpr, self.viewport.height() * dpr
+                m = 8 * dpr
+                return m <= x <= w - m and m <= y <= h - m
+            except Exception:
+                return True
 
         def _tela(self, local):
             q = self.vista.getPointOnScreen(self.gp.multVec(local))
@@ -1048,11 +1100,12 @@ if FreeCAD.GuiUp:
             try:
                 if self.geo_ids:
                     r = criar(self.sk, esq=o["esq"], dir=o["dir"], arredondar=o["arredondar"], pontas=o["pontas"],
-                              geo_ids=self.geo_ids)
+                              geo_ids=self.geo_ids, mm_por_px=self.mm_por_px(), cabe=self.cabe_na_tela)
                 else:
                     fech = o["fechado"] and len(self.pontos) > 2
                     r = criar(self.sk, pontos=self.pontos, encaixes=self.encaixes, horizontais=self.horiz,
-                              verticais=self.vert, **dict(o, fechado=fech))
+                              verticais=self.vert, mm_por_px=self.mm_por_px(), cabe=self.cabe_na_tela,
+                              **dict(o, fechado=fech))
             except Exception as ex:
                 self.doc.abortTransaction()
                 self.mensagem(str(ex), "erro")
@@ -1086,6 +1139,11 @@ if FreeCAD.GuiUp:
             if feito and not modo_continuo() and self.ativa():
                 self.sair()
             return feito
+
+        def _na_janela_da_cota(self):
+            """Logo depois de um clique numa cota: o próximo clique é o segundo do duplo clique."""
+            import time
+            return time.monotonic() <= getattr(self, "_cota_ate", 0.0)
 
         def _cota_sob_cursor(self):
             """Uma cota (ou outra restrição) do esboço está sob o mouse: o clique é dela (o duplo clique abre a
@@ -1180,13 +1238,22 @@ if FreeCAD.GuiUp:
                         self.atualizar()
                     return False
                 if t in (QtCore.QEvent.MouseButtonPress, QtCore.QEvent.MouseButtonDblClick) and \
-                        ev.button() == QtCore.Qt.LeftButton and not self.pontos and self._cota_sob_cursor():
-                    self._da_cota = True       # clique numa cota sem linha em andamento: vai para o esboço
+                        ev.button() == QtCore.Qt.LeftButton and not self.pontos and \
+                        (self._na_janela_da_cota() or self._cota_sob_cursor()):
+                    # clique numa cota sem linha em andamento: vai para o esboço, com o segundo clique do duplo
+                    # (depois do primeiro a cota fica selecionada e deixa de estar "sob o mouse") e cada soltar
+                    # do botão (sem o soltar, o esboço ficava arrastando a cota)
+                    import time
+                    self._da_cota = True
+                    self._cota_ate = time.monotonic() + \
+                        QtWidgets.QApplication.doubleClickInterval() / 1000.0 + 0.15
                     return False
                 if t == QtCore.QEvent.MouseButtonRelease and getattr(self, "_da_cota", False):
-                    self._da_cota = False
+                    # não zera aqui: o mesmo evento passa por mais de um filtro (aplicação e vista) e o segundo
+                    # o engolia; zera no próximo clique que vira ponto
                     return False
                 if t == QtCore.QEvent.MouseButtonPress:
+                    self._da_cota = False
                     if ev.button() == QtCore.Qt.LeftButton and not (ev.modifiers() & QtCore.Qt.ControlModifier):
                         self._focar_vista()
                         pos = self._cursor_coin(ev)

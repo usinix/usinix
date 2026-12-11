@@ -25653,11 +25653,83 @@ class T198Achados1341(unittest.TestCase):
         FreeCADGui.Selection.setPreselection(corpo, sk.Name + ".Edge1")
         self.assertFalse(f._cota_sob_cursor(), "uma linha sob o mouse não é cota")
         FreeCADGui.Selection.clearPreselection()
+        # o duplo clique de verdade: depois do primeiro clique a cota fica selecionada e deixa de estar
+        # pré-selecionada; o segundo clique e cada soltar do botão também têm de chegar ao esboço (sem o soltar,
+        # a cota ficava presa ao cursor)
+        FreeCADGui.Selection.setPreselection(sk, "Constraint1")
+        self.assertFalse(f.eventFilter(vp, self._evento(vp, QtCore.QEvent.MouseButtonPress, pos)))
+        FreeCADGui.Selection.clearPreselection()
+        for tipo in (QtCore.QEvent.MouseButtonRelease, QtCore.QEvent.MouseButtonDblClick,
+                     QtCore.QEvent.MouseButtonRelease):
+            self.assertFalse(f.eventFilter(vp, self._evento(vp, tipo, pos)),
+                             "o segundo clique do duplo clique na cota é do esboço (%s)" % tipo)
+        self.assertEqual(f.pontos, [])
+        import time
+        f._cota_ate = time.monotonic() - 1          # passou o tempo do duplo clique: clique volta a ser ponto
+        self.assertTrue(f.eventFilter(vp, self._evento(vp, QtCore.QEvent.MouseButtonPress, pos)))
+        self.assertEqual(len(f.pontos), 1)
+        f.eventFilter(vp, self._evento(vp, QtCore.QEvent.MouseButtonRelease, pos))
+        f.limpar()
         # com uma linha em andamento, o clique continua sendo ponto
         f.pontos = [V(0, 0, 0)]
         FreeCADGui.Selection.setPreselection(sk, "Constraint1")
         self.assertTrue(f.eventFilter(vp, self._evento(vp, QtCore.QEvent.MouseButtonPress, pos)))
         self.assertEqual(len(f.pontos), 2)
+
+    def test_68_duplo_clique_de_verdade_abre_a_edicao_da_cota(self):
+        """Pelo mouse (dois cliques seguidos na cota, como o esboço reconhece o duplo clique), com a Linha dupla
+        aberta: abre a janela do valor e não cria ponto. Na 1.34.2 o soltar do botão era engolido e a janela não
+        abria (a cota ficava presa ao cursor)."""
+        from PySide6.QtTest import QTest
+        V = FreeCAD.Vector
+        doc = self._doc("LDcotaReal")
+        corpo = doc.addObject("PartDesign::Body", "Body")
+        sk = self.N.criar_esboco_no_corpo(corpo, "XY", False, 0.0, editar=False)
+        r = self.M.criar(sk, pontos=[V(0, 0), V(100, 0), V(100, 60)], esq=5, dir=5)
+        v = self._abrir(doc, sk)
+        f = self.M.iniciar(sk)
+        self._esp(5)
+        vp = f.viewport
+        k = [i for i, c in enumerate(sk.Constraints) if c.Name == r["nomes"][1]][0]
+        base = V(2 * 100 / 3, -(5 / 2 + sk.getLabelPosition(k)), 0)
+        achou = None
+        for dx in range(-20, 21, 2):
+            for dy in range(-40, 41, 2):
+                pt = V(base.x + dx * 0.5, base.y + dy * 0.5, 0)
+                x, y = v.getPointOnScreen(sk.getGlobalPlacement().multVec(pt))[:2]
+                dpr = vp.devicePixelRatioF()
+                q = QtCore.QPoint(int(round(x / dpr)), int(round((int(round(vp.height() * dpr)) - y - 1) / dpr)))
+                QTest.mouseMove(vp, q)
+                self._esp(1)
+                pre = FreeCADGui.Selection.getPreselection()
+                if pre and any("Constraint" in n for n in pre.SubElementNames):
+                    achou = q
+                    break
+            if achou is not None:
+                break
+        self.assertIsNotNone(achou, "não achou a cota de largura na tela")
+        janelas = []
+
+        class Col(QtCore.QObject):
+            def eventFilter(s, o, e):
+                if e.type() == QtCore.QEvent.Show and isinstance(o, QtWidgets.QDialog):
+                    janelas.append(o.windowTitle())
+                    QtCore.QTimer.singleShot(100, o.reject)
+                return False
+        col = Col()
+        QtWidgets.QApplication.instance().installEventFilter(col)
+        try:
+            for _ in range(2):
+                QTest.mousePress(vp, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, achou)
+                QTest.mouseRelease(vp, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, achou)
+            for _ in range(10):
+                QtCore.QThread.msleep(100)
+                self._esp(3)
+        finally:
+            QtWidgets.QApplication.instance().removeEventFilter(col)
+        self.assertTrue(janelas, "o duplo clique na cota devia abrir a janela do valor")
+        self.assertEqual(f.pontos, [], "e não começar uma linha dupla")
+        self.assertIs(self.M.ferramenta(), f, "a ferramenta continua aberta")
 
     def test_68_sem_modo_continuo_sai_ao_concluir(self):
         V = FreeCAD.Vector
@@ -25704,6 +25776,26 @@ class T198Achados1341(unittest.TestCase):
             sk.setDatum(r["nomes"][0], FreeCAD.Units.Quantity("6 mm"))
             doc.recompute()
             self.assertEqual(sk.solve(), 0)
+        # longe demais saía da tela (achado 69 na 1.34.2): sem vista, no máximo 25 mm além da faixa; com a vista,
+        # pelo zoom — com 0,1 mm por pixel o texto fica a poucos mm da linha
+        sk = doc.addObject("Sketcher::SketchObject", "Esboco")
+        r = self.M.criar(sk, pontos=[V(0, 0), V(400, 0), V(400, 300)], esq=2, dir=2)
+        k = [i for i, c in enumerate(sk.Constraints) if c.Name == r["nomes"][1]][0]
+        self.assertLessEqual(2.0 / 2 + sk.getLabelPosition(k), 2.0 + 25.0 + 1e-6)
+        sk = doc.addObject("Sketcher::SketchObject", "Esboco")
+        r = self.M.criar(sk, pontos=[V(0, 0), V(400, 0), V(400, 300)], esq=2, dir=2, mm_por_px=0.1)
+        k = [i for i, c in enumerate(sk.Constraints) if c.Name == r["nomes"][1]][0]
+        centro = 2.0 / 2 + sk.getLabelPosition(k)
+        self.assertGreater(centro, 2.0 + 4.0, "ainda fora da faixa")
+        self.assertLess(centro, 2.0 + 20.0, "perto da linha no zoom em uso")
+        # o lado de fora (embaixo) está fora da tela: o texto vai para o lado de dentro, onde aparece
+        sk = doc.addObject("Sketcher::SketchObject", "Esboco")
+        r = self.M.criar(sk, pontos=[V(0, 0), V(400, 0), V(400, 300)], esq=2, dir=2, mm_por_px=0.1,
+                         cabe=lambda p: p.y > -5)
+        for nome, lado in zip(r["nomes"], (+1, -1)):
+            k = [i for i, c in enumerate(sk.Constraints) if c.Name == nome][0]
+            centro = lado * (2.0 / 2 + sk.getLabelPosition(k))
+            self.assertGreater(centro, 2.0, "%s: com o lado de fora fora da tela, o texto vai para dentro" % nome)
 
     # ---------------------------------------------------------------- 66: perfil aberto
     def test_66_perfil_aberto_em_portugues_e_onde(self):
@@ -25731,6 +25823,55 @@ class T198Achados1341(unittest.TestCase):
             self.assertIn('"Perfil"', t, "diz qual esboço tem o contorno aberto")
             self.assertIn("(0; 0)", t)
             self.assertIn("(40; 25)", t)
+
+    def test_66_aviso_do_freecad_no_canto_e_na_lista(self):
+        """O "Pad: Wire is not closed. (2 vezes)" aparecia no balão de aviso e na lista do sino (avisos do
+        FreeCAD), por fora das caixas de mensagem."""
+        import Part
+        import UsinixErros
+        V = FreeCAD.Vector
+        doc = self._doc("AbertoAviso")
+        corpo = doc.addObject("PartDesign::Body", "Body")
+        sk = corpo.newObject("Sketcher::SketchObject", "Sketch")
+        sk.Label = "Perfil"
+        sk.AttachmentSupport = [(corpo.Origin.OriginFeatures[3], "")]
+        sk.MapMode = "FlatFace"
+        sk.addGeometry(Part.LineSegment(V(0, 0), V(40, 0)))
+        sk.addGeometry(Part.LineSegment(V(40, 0), V(40, 25)))
+        pad = corpo.newObject("PartDesign::Pad", "Pad")
+        pad.Profile = sk
+        doc.recompute()
+        html = ("<p><table><tr><td>Pad</td><td>Pad: Wire is not closed. (2 vezes)</td></tr></table></p>")
+        t = UsinixErros.traduzir_trechos(html, html=True)
+        self.assertNotIn("Wire", t)
+        self.assertIn("aberto", t)
+        self.assertIn("(2 vezes)", t)
+        self.assertIn("&quot;Perfil&quot;", t.replace('"', "&quot;"))
+        # a lista do sino: o delegado troca o texto da coluna da mensagem
+        arv = QtWidgets.QTreeWidget()
+        arv.setColumnCount(3)
+        arv.setHeaderLabels(["Tipo", "Notificador", "Mensagem"])
+        QtWidgets.QTreeWidgetItem(arv, ["", "Pad", "Pad: Wire is not closed. (2 vezes)"])
+        UsinixErros.instalar()._ligar_lista(arv)
+        self.assertIsInstance(arv.itemDelegate(), UsinixErros.DelegadoAvisos)
+        op = QtWidgets.QStyleOptionViewItem()
+        arv.itemDelegate().initStyleOption(op, arv.model().index(0, 2))
+        self.assertNotIn("Wire", op.text)
+        self.assertIn("Perfil", op.text)
+        arv.deleteLater()
+        # a lista de verdade (o sino da barra de status) já fica com o delegado
+        listas = [w for w in QtWidgets.QApplication.allWidgets() if isinstance(w, QtWidgets.QTreeWidget)
+                  and w.columnCount() == 3 and w.headerItem().text(1) in ("Notifier", "Notificador")]
+        for w in listas:
+            self.assertIsInstance(w.itemDelegate(), UsinixErros.DelegadoAvisos)
+        # e o aviso de verdade do FreeCAD: o balão que ele mostrar sai em português
+        visto = []
+        for w in QtWidgets.QApplication.topLevelWidgets():
+            if w.metaObject().className() == "Gui::NotificationLabel" and w.isVisible():
+                self._esp(3)
+                visto.append(w.text())
+        for texto in visto:
+            self.assertNotIn("Wire is not closed", texto)
 
     # ---------------------------------------------------------------- 64 e 65: esboço no corpo
     def test_64_esboco_do_inicio_nasce_numa_peca(self):
@@ -25852,26 +25993,47 @@ class T198Achados1341(unittest.TestCase):
 
     # ---------------------------------------------------------------- 63: largura do painel
     def test_63_painel_lateral_com_largura_minima(self):
+        """Painel estreito (145 px) e a Extrusão aberta: a aba do comando fica com a largura do comando."""
+        import Part
         import UsinixPainelLateral as PL
         mw = FreeCADGui.getMainWindow()
         ds = PL.docks(mw)
         arv = ds.get(PL.ARVORE)
-        if arv is None or arv.isFloating() or PL.sobreposto(arv):
+        if arv is None or arv.isFloating() or PL.sobreposto(arv) or not PL.ligado():
             self.skipTest("painel lateral fora do arranjo padrão")
         if mw.width() < 1000:
             mw.resize(1600, 1000)
             self._esp(10)
+        V = FreeCAD.Vector
+        doc = self._doc("Largura")
+        corpo = doc.addObject("PartDesign::Body", "Body")
+        sk = self.N.criar_esboco_no_corpo(corpo, "XY", False, 0.0, editar=False)
+        for a, b in ((V(0, 0), V(30, 0)), (V(30, 0), V(30, 20)), (V(30, 20), V(0, 20)), (V(0, 20), V(0, 0))):
+            sk.addGeometry(Part.LineSegment(a, b))
+        doc.recompute()
         for d in PL.nas_abas(ds):
             d.setMinimumWidth(0)
-        mw.resizeDocks([arv], [140], QtCore.Qt.Horizontal)
+        mw.resizeDocks([arv], [145], QtCore.Qt.Horizontal)
         self._esp(10)
-        larg = PL.garantir_largura(mw, ds)
-        self._esp(10)
-        self.assertGreaterEqual(larg, PL.LARGURA_COMANDO, "o painel tem de abrir largo o bastante para o comando")
-        self.assertGreaterEqual(arv.minimumWidth(), PL.LARGURA_MINIMA)
-        mw.resizeDocks([arv], [100], QtCore.Qt.Horizontal)
-        self._esp(10)
-        self.assertGreaterEqual(arv.width(), PL.LARGURA_MINIMA, "nem arrastando a borda fica estreito demais")
+        FreeCADGui.Selection.clearSelection()
+        FreeCADGui.Selection.addSelection(sk)
+        FreeCADGui.runCommand("PartDesign_Pad", 0)
+        try:
+            tar = None
+            for _ in range(20):            # o painel se arruma a cada 400 ms
+                QtCore.QThread.msleep(100)
+                self._esp(3)
+                tar = PL.docks(mw).get(PL.TAREFA)
+                if tar is not None and tar.isVisible() and tar.width() >= PL.LARGURA_COMANDO:
+                    break
+            self.assertIsNotNone(tar)
+            self.assertGreaterEqual(tar.width(), PL.LARGURA_COMANDO,
+                                    "o painel tem de abrir largo o bastante para o comando")
+            self.assertGreaterEqual(tar.minimumWidth(), PL.LARGURA_MINIMA, "e não estreitar além do mínimo")
+        finally:
+            if FreeCADGui.Control.activeDialog():
+                FreeCADGui.Control.closeDialog()
+            self._esp(5)
 
 
 class _ColetorDeJanelas(QtCore.QObject):

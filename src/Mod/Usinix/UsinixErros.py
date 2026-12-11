@@ -262,14 +262,93 @@ def traduzir(texto):
     return None
 
 
+def traduzir_trechos(texto, html=False):
+    """Troca, dentro de um texto maior (a lista de avisos do FreeCAD, o balão de aviso no canto), cada mensagem
+    conhecida pela tradução. Devolve o texto novo (igual, se não havia o que trocar)."""
+    if not texto:
+        return texto
+    novo = texto
+    if PERFIL_ABERTO[1] in novo:
+        onde = onde_esta_aberto()
+        pt = ERROS[PERFIL_ABERTO[0]] + ((" " + onde) if onde else "")
+        if html:
+            import html as _h
+            pt = _h.escape(pt, quote=False)
+        novo = novo.replace(PERFIL_ABERTO[0], pt) if PERFIL_ABERTO[0] in novo else novo.replace(PERFIL_ABERTO[1], pt)
+    for en in sorted(ERROS, key=len, reverse=True):
+        if len(en) < 12 or en in PERFIL_ABERTO or en not in novo:
+            continue
+        pt = ERROS[en]
+        if html:
+            import html as _h
+            pt = _h.escape(pt, quote=False)
+        novo = novo.replace(en, pt)
+    for en, pt in FRASES:
+        if en in novo:
+            novo = novo.replace(en, pt)
+    return novo
+
+
 try:
-    from PySide import QtCore, QtWidgets
+    from PySide import QtCore, QtGui, QtWidgets
+
+    class DelegadoAvisos(QtWidgets.QStyledItemDelegate):
+        """Lista de avisos do FreeCAD (o sino da barra de status): a coluna da mensagem em português."""
+
+        def initStyleOption(self, option, index):
+            super().initStyleOption(option, index)
+            try:
+                if index.column() == 2 and option.text:
+                    option.text = traduzir_trechos(option.text)
+            except Exception:
+                pass
 
     class FiltroAvisos(QtCore.QObject):
         """Troca o texto das caixas de aviso do FreeCAD (erros das operações) pelo português."""
 
+        _balao = None
+
+        def _traduzir_balao(self, obj):
+            """Balão de aviso que o FreeCAD mostra no canto (NotificationLabel): troca o texto pelo português."""
+            t = obj.text()
+            novo = traduzir_trechos(t, html=True)
+            if novo != t:
+                obj.setText(novo)
+                obj.resize(obj.sizeHint() + QtCore.QSize(1, 0))
+
+        def _ligar_lista(self, obj):
+            try:
+                cab = obj.headerItem()
+                if obj.columnCount() != 3 or cab is None:
+                    return
+                if cab.text(1) not in ("Notifier", "Notificador") or obj.property("usinix_avisos"):
+                    return
+                obj.setProperty("usinix_avisos", True)
+                obj.setItemDelegate(DelegadoAvisos(obj))
+            except Exception:
+                pass
+
+        def ligar_listas(self):
+            """A lista do sino já existe (escondida) desde o começo: liga o delegado sem esperar ela aparecer."""
+            for w in QtWidgets.QApplication.allWidgets():
+                if isinstance(w, QtWidgets.QTreeWidget):
+                    self._ligar_lista(w)
+
         def eventFilter(self, obj, ev):
             try:
+                tipo = ev.type()
+                if tipo == QtCore.QEvent.Paint:
+                    if obj is self._balao:
+                        self._traduzir_balao(obj)
+                    return False
+                if tipo == QtCore.QEvent.Show and isinstance(obj, QtWidgets.QWidget):
+                    nome = obj.metaObject().className()
+                    if nome == "Gui::NotificationLabel":
+                        self._balao = obj
+                        self._traduzir_balao(obj)
+                        self.ligar_listas()
+                    elif isinstance(obj, QtWidgets.QTreeWidget):
+                        self._ligar_lista(obj)
                 if ev.type() == QtCore.QEvent.Show and isinstance(obj, QtWidgets.QMessageBox):
                     pt = traduzir(obj.text())
                     if pt:
@@ -295,4 +374,8 @@ def instalar():
     f = FiltroAvisos(app)
     app.installEventFilter(f)
     _estado["filtro"] = f
+    try:
+        f.ligar_listas()
+    except Exception:
+        pass
     return f
