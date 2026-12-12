@@ -1563,6 +1563,19 @@ def instalar_nomes():
     UsinixNomes.install()
 
 
+def manter_maximizada(mw=None):
+    """Na abertura: se o Usinix foi fechado maximizado e abriu como janela normal (lançado por outro programa,
+    como a reabertura depois de uma atualização, que pede janela normal ao Windows), maximiza de novo.
+    Só na abertura; depois, vale o que o usuário fizer."""
+    mw = mw or FreeCADGui.getMainWindow()
+    if mw is None or not mw.isVisible() or mw.isMinimized() or mw.isMaximized() or mw.isFullScreen():
+        return False
+    if not FreeCAD.ParamGet("User parameter:BaseApp/Preferences/MainWindow").GetBool("Maximized", False):
+        return False
+    mw.showMaximized()
+    return True
+
+
 def startup():
     try:
         hold_splash()
@@ -1602,6 +1615,7 @@ def startup():
     QtCore.QTimer.singleShot(4000, apply_modo_distribuicao)   # depois que o FreeCAD restaura os painéis
     # Executa depois que a janela principal termina de montar.
     QtCore.QTimer.singleShot(0, apply_window_branding)
+    QtCore.QTimer.singleShot(1200, manter_maximizada)
     if not _params().GetBool("QualityApplied", False):
         _params().SetBool("QualityApplied", True)
         apply_quality()

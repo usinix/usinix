@@ -24952,7 +24952,9 @@ class T194MenuDaArvoreEnxuto(unittest.TestCase):
         app.installEventFilter(pega)
         try:
             ev = QtGui.QContextMenuEvent(QtGui.QContextMenuEvent.Mouse, pos, tree.viewport().mapToGlobal(pos))
-            tree.contextMenuEvent(ev)
+            # pelo viewport, como o clique de verdade: chamar tree.contextMenuEvent direto, no Windows, ia para a
+            # versão do QTreeWidget (sem o menu do FreeCAD) e o menu não abria (1.34.5/1.34.6 no PC do usuário)
+            QtWidgets.QApplication.sendEvent(tree.viewport(), ev)
             T62PainelDeComando._esp(self, 0.3)
         finally:
             app.removeEventFilter(pega)
@@ -25814,7 +25816,11 @@ class T198Achados1341(unittest.TestCase):
                 x, y = v.getPointOnScreen(sk.getGlobalPlacement().multVec(pt))[:2]
                 dpr = vp.devicePixelRatioF()
                 q = QtCore.QPoint(int(round(x / dpr)), int(round((int(round(vp.height() * dpr)) - y - 1) / dpr)))
-                QTest.mouseMove(vp, q)
+                # evento direto no viewport: no Windows o QTest.mouseMove move o cursor de verdade, mas a vista
+                # não recebia o movimento e a cota nunca ficava pré-selecionada (1.34.6 no PC do usuário)
+                QtWidgets.QApplication.sendEvent(vp, QtGui.QMouseEvent(
+                    QtCore.QEvent.MouseMove, QtCore.QPointF(q), QtCore.QPointF(vp.mapToGlobal(q)),
+                    QtCore.Qt.NoButton, QtCore.Qt.NoButton, QtCore.Qt.NoModifier))
                 self._esp(1)
                 pre = FreeCADGui.Selection.getPreselection()
                 if pre and any("Constraint" in n for n in pre.SubElementNames):
@@ -26610,12 +26616,81 @@ class T201Achados1345(unittest.TestCase):
             self.assertFalse(PL.sobreposto(ds[n]), "%s continuou no modo sobreposto" % n)
         bar = PL.barra_de_abas(mw)
         self.assertIsNotNone(bar, "o painel lateral ficou sem abas")
-        abas = [bar.tabText(i) for i in range(bar.count())]
+        # com pouco espaço as abas ficam só com o ícone (abas compactas): o nome fica na dica
+        abas = [bar.tabText(i) or bar.tabToolTip(i) for i in range(bar.count())]
         self.assertIn("Árvore", abas, "a árvore sumiu das abas: %r" % abas)
         soltos = [w.objectName() for w in mw.findChildren(QtWidgets.QWidget)
                   if w.metaObject().className() in ("Gui::OverlayTitleBar", "Gui::OverlayToolButton")
                   and w.isVisible()]
         self.assertEqual(soltos, [], "botões do modo sobreposto soltos na vista")
+
+    def test_66_erro_na_arvore_em_portugues(self):
+        """1.34.6: com o mouse na Extrusão de perfil aberto, a árvore mostrava "Wire is not closed." no balão e na
+        barra de status (QApplication::translate(tipo do objeto, mensagem de erro))."""
+        import Part
+        import UsinixI18n
+        if UsinixI18n._state.get("tr") is None:
+            self.skipTest("tradução do Usinix desligada")
+        doc = FreeCAD.newDocument("UsinixTesteErroArvore")
+        body = doc.addObject("PartDesign::Body", "Body")
+        sk = body.newObject("Sketcher::SketchObject", "PerfilArvore")
+        sk.addGeometry(Part.LineSegment(FreeCAD.Vector(0, 0, 0), FreeCAD.Vector(10, 0, 0)))
+        sk.addGeometry(Part.LineSegment(FreeCAD.Vector(10, 0, 0), FreeCAD.Vector(10, 10, 0)))
+        pad = body.newObject("PartDesign::Pad", "Pad")
+        pad.Profile = sk
+        doc.recompute()
+        st = pad.getStatusString()
+        self.assertIn("not closed", st)          # o FreeCAD continua mandando em inglês...
+        tr = QtWidgets.QApplication.translate(pad.TypeId, st)
+        self.assertNotIn("not closed", tr, "a árvore continua mostrando o erro em inglês")
+        self.assertIn("perfil do esboço está aberto", tr)
+        # outros textos dos objetos não mudam
+        self.assertEqual(QtWidgets.QApplication.translate(pad.TypeId, "Texto qualquer xyz"), "Texto qualquer xyz")
+        FreeCAD.closeDocument(doc.Name)
+
+    def test_atualizacao_reabre_maximizado(self):
+        """1.34.6: depois de cada atualização o Usinix abria numa janela pequena, não maximizado."""
+        import sys
+        import UsinixAtualizar as A
+        import UsinixGui as UG
+        antes = sys.platform
+        try:
+            sys.platform = "win32"
+            sc = A.comando_instalar_depois(r"C:\Program Files\Usinix 26.3\bin\Usinix.exe", 9, maximizada=True)[-1]
+            self.assertIn("-WindowStyle Maximized -ErrorAction Stop", sc)
+            sc = A.comando_instalar_depois(r"C:\x\inst.exe", 9)[-1]
+            self.assertNotIn("Maximized", sc)       # o instalador abre do jeito dele
+            cmds = []
+            pm = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/MainWindow")
+            era = pm.GetBool("Maximized", False)
+            try:
+                for valor in (True, False):
+                    pm.SetBool("Maximized", valor)
+                    A.reabrir(fechar=False, iniciar_destacado=lambda p, a: cmds.append(a[-1]) or True)
+            finally:
+                pm.SetBool("Maximized", era)
+            self.assertIn("-WindowStyle Maximized", cmds[0], "fechado maximizado: reabre maximizado")
+            self.assertNotIn("Maximized", cmds[1])
+        finally:
+            sys.platform = antes
+        # rede de segurança na abertura, para qualquer jeito de abrir
+        mw = FreeCADGui.getMainWindow()
+        pm = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/MainWindow")
+        era, estava = pm.GetBool("Maximized", False), mw.isMaximized()
+        try:
+            mw.showNormal()
+            self._esp(0.5)
+            pm.SetBool("Maximized", False)
+            self.assertFalse(UG.manter_maximizada(mw), "fechado em janela normal: fica normal")
+            pm.SetBool("Maximized", True)
+            self.assertTrue(UG.manter_maximizada(mw))
+            self._esp(0.5)
+            self.assertTrue(mw.isMaximized(), "abriu em janela normal e não maximizou")
+            self.assertFalse(UG.manter_maximizada(mw), "já maximizada: não mexe")
+        finally:
+            pm.SetBool("Maximized", era)
+            mw.showMaximized() if estava else mw.showNormal()
+            self._esp(0.5)
 
 
 class _ColetorDeJanelas(QtCore.QObject):

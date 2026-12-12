@@ -683,8 +683,12 @@ Baixador = JanelaDownload      # nome antigo
 _vivos = []
 
 
-def comando_instalar_depois(caminho, pid):
+def comando_instalar_depois(caminho, pid, maximizada=False):
     """Comando que espera o Usinix (pid) terminar de fechar e então abre o instalador.
+
+    maximizada: reabre o Usinix já maximizado. O PowerShell de espera roda escondido e o Start-Process
+    abria o Usinix como janela normal (o Windows usa o modo de abertura pedido por quem lança no primeiro
+    ShowWindow do programa): depois de cada atualização a janela voltava pequena.
 
     No Windows o instalador pede administrador: subprocess.Popen direto falha (WinError 740, "requer
     elevação") e o Usinix fechava sem instalar nada. Start-Process usa o ShellExecute, que mostra o pedido
@@ -701,11 +705,12 @@ def comando_instalar_depois(caminho, pid):
         # para atualizacao.log (antes, se o Start-Process falhasse, não ficava rastro nenhum).
         script = ("Wait-Process -Id {pid} -Timeout 90 -ErrorAction SilentlyContinue; "
                   "Start-Sleep -Milliseconds 500; "
-                  "try {{ Start-Process -FilePath '{alvo}' -WorkingDirectory '{pasta}' -ErrorAction Stop; "
+                  "try {{ Start-Process -FilePath '{alvo}' -WorkingDirectory '{pasta}'{estilo} -ErrorAction Stop; "
                   "$r = 'aberto' }} catch {{ $r = 'falhou: ' + $_.Exception.Message }}; "
                   "try {{ Add-Content -LiteralPath '{log}' -Encoding UTF8 -Value "
                   "((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  espera (pid {pid}): ' + $r) }} catch {{}}").format(
-                      pid=int(pid), alvo=q(caminho), pasta=q(ntpath.dirname(caminho)), log=log)
+                      pid=int(pid), alvo=q(caminho), pasta=q(ntpath.dirname(caminho)), log=log,
+                      estilo=" -WindowStyle Maximized" if maximizada else "")
         return ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                 "-WindowStyle", "Hidden", "-Command", script]
     return ["/bin/sh", "-c", 'while kill -0 {pid} 2>/dev/null; do sleep 0.5; done; exec "$0"'.format(pid=int(pid)),
@@ -790,6 +795,16 @@ def executavel():
     return sys.executable
 
 
+def janela_maximizada(mw=None):
+    """A janela principal está (ou estava, pelas preferências do FreeCAD) maximizada?"""
+    try:
+        if mw is not None and mw.isVisible():
+            return bool(mw.isMaximized() or mw.isFullScreen())
+    except Exception:
+        pass
+    return FreeCAD.ParamGet("User parameter:BaseApp/Preferences/MainWindow").GetBool("Maximized", False)
+
+
 def reabrir(popen=None, fechar=True, iniciar_destacado=None):
     """Fecha o Usinix (ele pergunta se quer salvar) e, se fechou, abre de novo assim que o processo terminar.
 
@@ -799,10 +814,11 @@ def reabrir(popen=None, fechar=True, iniciar_destacado=None):
     com um console próprio (escondido pelo -WindowStyle Hidden)."""
     import subprocess
     mw = janela_principal() if fechar else None
+    maximizada = janela_maximizada(mw)
     if mw is not None and not mw.close():
         _registrar("reabrir: fechamento cancelado pelo usuário")
         return False
-    cmd = comando_instalar_depois(os.path.normpath(executavel()), os.getpid())
+    cmd = comando_instalar_depois(os.path.normpath(executavel()), os.getpid(), maximizada=maximizada)
     _registrar("reabrir: %s" % cmd[-1])
     if popen is None:
         if iniciar_destacado is None:

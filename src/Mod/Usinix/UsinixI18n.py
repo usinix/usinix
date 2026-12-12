@@ -715,6 +715,13 @@ class UsinixTranslator(QtCore.QTranslator):
             TRAD = {}
         for (c, k), v in TRAD.items():
             self._ctx.setdefault((c, k), v)
+        try:
+            # mensagem de erro de um objeto (Extrusão com perfil aberto: "Wire is not closed."): a árvore mostra no
+            # balão e na barra de status com QApplication::translate(tipo do objeto, mensagem) — 66
+            from UsinixErros import ERROS
+        except Exception:  # pragma: no cover
+            ERROS = {}
+        self._erros = dict(ERROS)
         self._qm = QtCore.QTranslator()
         self._qm_ok = bool(qm_path) and self._qm.load(qm_path)
 
@@ -725,8 +732,12 @@ class UsinixTranslator(QtCore.QTranslator):
                 return hit
         if context == "App::PropertyEnumeration":
             return self._enums.get(sourceText)
-        if sourceText in ESTADOS_DO_OBJETO and "::" in (context or ""):
-            return ESTADOS_DO_OBJETO[sourceText]
+        if "::" in (context or ""):
+            if sourceText in ESTADOS_DO_OBJETO:
+                return ESTADOS_DO_OBJETO[sourceText]
+            hit = self._erros.get(sourceText)
+            if hit:
+                return hit
         hit = self._ctx.get((context, sourceText)) or self._t.get(sourceText)
         if hit:
             return hit
