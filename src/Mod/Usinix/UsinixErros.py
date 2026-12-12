@@ -237,11 +237,32 @@ def onde_esta_aberto(doc=None):
             "sobra)." % (sk.Label, plural, plural, pts, mais))
 
 
+_RE_LINK = re.compile(r"^Invalid (edge|face|vertex|vertexes|edges|faces) link\b")
+_RE_LINK_TRECHO = re.compile(r"Invalid (edge|face|vertex|vertexes|edges|faces) link\b:?\s*[^\s<]*")
+_LINK_PT = {"edge": "aresta", "edges": "aresta", "face": "face", "faces": "face", "vertex": "vértice",
+            "vertexes": "vértice"}
+
+
+def link_perdido(texto):
+    """"Invalid edge link: ;#7:2;:M;CUT;…" (nome interno do FreeCAD): a referência sumiu — ver
+    UsinixReferenciaPerdida, que mostra onde estava e repara."""
+    m = _RE_LINK.match(texto or "")
+    if not m:
+        return None
+    el = _LINK_PT[m.group(1)]
+    art = "o" if el == "vértice" else "a"
+    return ("Referência perdida: {} {} que esta operação usava não existe mais depois de uma mudança anterior. "
+            "Escolha {} no lugar (o Usinix mostra onde estava).".format(art, el, "outro" if art == "o"
+                                                                       else "outra"))
+
+
 def traduzir(texto):
     """Texto em português, ou None se não houver tradução."""
     if not texto:
         return None
     t = texto.strip()
+    if _RE_LINK_TRECHO.search(t):
+        return _RE_LINK_TRECHO.sub(lambda m: link_perdido(m.group(0)), t)
     m = re.match(r"^([\w :]+?):\s+(.+)$", t, re.S)
     chave = t if t in ERROS else (m.group(2).strip() if m and m.group(2).strip() in ERROS else None)
     if chave is None and PERFIL_ABERTO[1] in t:      # vem com prefixo (data, "Exception", nome da operação)
@@ -268,6 +289,8 @@ def traduzir_trechos(texto, html=False):
     if not texto:
         return texto
     novo = texto
+    if _RE_LINK_TRECHO.search(novo):     # antes do "Invalid edge link" do dicionário: o nome interno vai junto
+        novo = _RE_LINK_TRECHO.sub(lambda m: link_perdido(m.group(0)), novo)
     if PERFIL_ABERTO[1] in novo:
         onde = onde_esta_aberto()
         pt = ERROS[PERFIL_ABERTO[0]] + ((" " + onde) if onde else "")
@@ -404,6 +427,14 @@ def _traduzir_relatorio():
         bloco = doc.findBlock(max(0, desde))
         while bloco.isValid():
             texto = bloco.text()
+            m = _RE_LINK_TRECHO.search(texto)     # "Invalid edge link: <nome interno>": referência perdida
+            while m:
+                cur = QtGui.QTextCursor(doc)
+                cur.setPosition(bloco.position() + m.start())
+                cur.setPosition(bloco.position() + m.end(), QtGui.QTextCursor.KeepAnchor)
+                cur.insertText(link_perdido(m.group(0)), cur.charFormat())
+                texto = bloco.text()
+                m = _RE_LINK_TRECHO.search(texto)
             for en in chaves:
                 i = texto.find(en)
                 while i >= 0:

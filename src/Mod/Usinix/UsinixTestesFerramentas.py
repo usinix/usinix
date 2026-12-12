@@ -26092,7 +26092,7 @@ class T198Achados1341(unittest.TestCase):
         self.assertNotIn("Invalid edge link", novo)
         self.assertIn("Extrusao: O perfil do esboço está aberto", novo)
         self.assertIn('"PerfilRel"', novo, "diz qual esboço tem o contorno aberto")
-        self.assertIn("Chanfro: Aresta escolhida inválida.: Edge1", novo)
+        self.assertIn("Chanfro: Referência perdida: a aresta que esta operação usava", novo)
         ruins = UsinixAvisoClique._erros_novos(rel, inicio)
         self.assertTrue(any("perfil do esboço está aberto" in r for r in ruins),
                         "o aviso do clique deixou de perceber a falha: %r" % ruins)
@@ -26772,3 +26772,546 @@ class _ColetorDeJanelas(QtCore.QObject):
             self.lista.append(obj.text())
             QtCore.QTimer.singleShot(0, obj.reject)
         return False
+
+
+class T202IdeiasDeOutrosCAD(unittest.TestCase):
+    """1.34.7: ideias vistas em outros CAD paramétricos — medida de arredondar/chanfro grande demais diz a maior
+    que cabe (e oferece usar)."""
+
+    def setUp(self):
+        self.docs = []
+
+    def tearDown(self):
+        try:
+            if FreeCAD.GuiUp and FreeCADGui.Control.activeDialog():
+                FreeCADGui.Control.closeDialog()
+        except Exception:
+            pass
+        for d in self.docs:
+            fechar(d)
+
+    def _esp(self, s=0.6):
+        import time
+        if not FreeCAD.GuiUp:
+            return
+        from PySide import QtWidgets
+        t = time.time()
+        while time.time() - t < s:
+            QtWidgets.QApplication.processEvents()
+            FreeCADGui.updateGui()
+            time.sleep(0.02)
+
+    def _placa(self, nome):
+        doc = novo_doc(nome)
+        self.docs.append(doc)
+        FreeCAD.setActiveDocument(doc.Name)
+        b = doc.addObject("PartDesign::Body", "Body")
+        cx = doc.addObject("PartDesign::AdditiveBox", "Box")
+        b.addObject(cx)
+        cx.Length, cx.Width, cx.Height = 100, 50, 10
+        doc.recompute()
+        topo = ["Edge%d" % i for i, e in enumerate(cx.Shape.Edges, 1)
+                if abs(e.CenterOfMass.z - 10) < 1e-6 and abs(e.Length - 100) < 1e-6]
+        return doc, b, cx, topo[:1]
+
+    def test_limite_do_arredondar_e_do_chanfro(self):
+        import UsinixLimiteAcabamento as L
+        doc, b, cx, ar = self._placa("UsinixLimite")
+        f = b.newObject("PartDesign::Fillet", "Fillet")
+        f.Base = (cx, ar)
+        f.Radius = 30
+        doc.recompute()
+        self.assertFalse(f.isValid(), "raio 30 numa placa de 10 não pode fechar")
+        v = L.maximo(f)
+        self.assertIsNotNone(v)
+        self.assertTrue(9.9 <= v < 10.0, v)
+        self.assertTrue(L.cabe(cx.Shape, f.TypeId, v, [cx.Shape.Edges[int(ar[0][4:]) - 1]]))
+        self.assertIn("O maior que fecha é", L.mensagem(f, v))
+        self.assertIn(",", L.texto_mm(v))
+        L.aplicar(f, v)
+        self.assertTrue(f.isValid(), "com o valor sugerido o arredondamento fecha")
+        self.assertIsNone(L.maximo(f), "medida que já cabe: nada a sugerir")
+        b.removeObject(f)
+        doc.removeObject(f.Name)
+        c = b.newObject("PartDesign::Chamfer", "Chamfer")
+        c.Base = (cx, ar)
+        c.Size = 25
+        doc.recompute()
+        self.assertFalse(c.isValid())
+        v = L.maximo(c)
+        self.assertIsNotNone(v)
+        self.assertTrue(9.0 <= v < 10.0, v)
+        self.assertIn("distância do chanfro", L.mensagem(c, v))
+        c.ChamferType = "Two distances"
+        self.assertIsNone(L.maximo(c), "com duas distâncias o limite não é uma medida só")
+
+    def test_painel_do_arredondar_oferece_o_raio_que_cabe(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        import UsinixPainelComando as C
+        C.instalar()
+        doc, b, cx, ar = self._placa("UsinixLimitePainel")
+        f = b.newObject("PartDesign::Fillet", "Fillet")
+        f.Base = (cx, ar)
+        f.Radius = 5
+        doc.recompute()
+        FreeCADGui.ActiveDocument.setEdit(f.Name)
+        self._esp(1.2)
+        p = C.painel()
+        self.assertEqual(type(p).__name__, "PainelAcabamentoArestas")
+        self.assertFalse(p.aviso_limite.isVisible(), "raio que cabe: sem aviso")
+        p.campos["raio"].setValue(30.0)
+        self._esp(1.5)
+        p = C.painel()
+        self.assertTrue(p.aviso_limite.isVisible(), "raio 30 numa placa de 10: devia avisar (%s)" % (f.State,))
+        self.assertIn("O maior que fecha é 9,9", p.aviso_limite.text())
+        self.assertTrue(p.bt_limite.isVisible())
+        self.assertTrue(p.bt_limite.text().startswith("Usar 9,9"), p.bt_limite.text())
+        p.bt_limite.click()
+        self._esp(1.5)
+        p = C.painel()
+        self.assertFalse(p.aviso_limite.isVisible(), "depois de usar o valor sugerido o aviso some")
+        import UsinixTrocarOperacao as T
+        ok = T._botao_ok()
+        self.assertIsNotNone(ok)
+        ok.click()
+        self._esp(1.0)
+        self.assertIsNone(FreeCADGui.ActiveDocument.getInEdit())
+        self.assertTrue(9.9 <= f.Radius.Value < 10.0, f.Radius.Value)
+        self.assertTrue(f.isValid())
+
+    # ---------------------------------------------------------------- referência perdida (reparo guiado)
+    def _furos(self, nome):
+        import Part
+        V = FreeCAD.Vector
+        doc, b, cx, _ar = self._placa(nome)
+        sk = b.newObject("Sketcher::SketchObject", "S")
+        sk.AttachmentSupport = [(cx, "Face6")]
+        sk.MapMode = "FlatFace"
+        sk.addGeometry(Part.Circle(V(30, 25, 0), V(0, 0, 1), 8))
+        sk.addGeometry(Part.Circle(V(70, 25, 0), V(0, 0, 1), 8))
+        po = b.newObject("PartDesign::Pocket", "Pocket")
+        po.Profile = sk
+        po.Type = "ThroughAll"
+        doc.recompute()
+        import Part as P
+        topo = [("Edge%d" % i, e) for i, e in enumerate(po.Shape.Edges, 1)
+                if isinstance(e.Curve, P.Circle) and abs(e.CenterOfMass.z - 10) < 1e-6]
+        nome70 = [n for n, e in topo if e.CenterOfMass.x > 50][0]
+        f = b.newObject("PartDesign::Fillet", "Fillet")
+        f.Base = (po, [nome70])
+        f.Radius = 1
+        f.Label = "Arredondar furo"
+        doc.recompute()
+        self.assertTrue(f.isValid())
+        i70 = [i for i, g in enumerate(sk.Geometry) if g.Center.x > 50][0]
+        return doc, b, sk, po, f, nome70, i70
+
+    def _apagar_furo(self, doc, sk, i):
+        sk.delGeometry(i)
+        doc.recompute()
+        self._esp(0.8)
+
+    def test_referencia_perdida_mostra_e_usa_a_sugerida(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        import UsinixReferenciaPerdida as R
+        R.instalar()
+        doc, b, sk, po, f, nome70, i70 = self._furos("UsinixRefPerdida")
+        self.assertIsNotNone(R.lembranca(f, "Base", po, nome70), "o recálculo que deu certo devia ser guardado")
+        self._apagar_furo(doc, sk, i70)
+        self.assertFalse(f.isValid())
+        self.assertEqual(R.perdidas(f), [("Base", po, nome70)])
+        import UsinixI18n
+        if UsinixI18n._state.get("tr") is not None:
+            from PySide import QtWidgets
+            st = f.getStatusString()
+            pt = QtWidgets.QApplication.translate(f.TypeId, st)
+            self.assertTrue(pt.startswith("Referência perdida: a aresta"), (st, pt))
+        c = R.cartao()
+        self.assertIsNotNone(c, "o cartão da referência perdida devia aparecer")
+        self.assertTrue(c.isVisible())
+        self.assertIn("«Arredondar furo» usava a aresta %s" % nome70[4:], c.texto.text())
+        self.assertIn("Em vermelho", c.texto.text())
+        self.assertTrue(c.bt_sugestao.isVisible())
+        self.assertTrue(c.bt_sugestao.text().startswith("Usar a aresta"), c.bt_sugestao.text())
+        sug = po.Shape.getElement(c.sugerida)
+        self.assertLess((sug.CenterOfMass - FreeCAD.Vector(30, 25, 10)).Length, 1e-6,
+                        "a mais parecida é a borda de cima do outro furo")
+        self.assertIsNotNone(c.destaque, "devia desenhar onde estava")
+        self.assertGreater(c.destaque.camadas["antes"][0].point.getNum(), 2)
+        self.assertGreater(c.destaque.camadas["sugestao"][0].point.getNum(), 2)
+        self.assertTrue(c.usar_sugestao())
+        self._esp(0.8)
+        self.assertTrue(f.isValid(), f.getStatusString())
+        self.assertEqual(R.perdidas(f), [])
+        self.assertIsNone(R.cartao(), "com a referência trocada o cartão fecha")
+        self.assertEqual(doc.UndoNames[:1], ["Trocar referência perdida"])
+
+    def test_referencia_perdida_escolhida_na_vista_ou_dispensada(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        import Part
+        import UsinixReferenciaPerdida as R
+        R.instalar()
+        doc, b, sk, po, f, nome70, i70 = self._furos("UsinixRefPerdida2")
+        self._apagar_furo(doc, sk, i70)
+        c = R.cartao()
+        self.assertIsNotNone(c)
+        baixo = [("Edge%d" % i) for i, e in enumerate(po.Shape.Edges, 1)
+                 if isinstance(e.Curve, Part.Circle) and abs(e.CenterOfMass.z) < 1e-6][0]
+        self.assertIsNone(c.escolher())
+        self.assertIn("Usar a seleção", c.bt_escolher.text())
+        self.assertFalse(c.usar_selecao(), "sem nada escolhido não troca")
+        self.assertIn("Escolha na vista uma aresta", c.texto.text())
+        FreeCADGui.Selection.addSelection(doc.Name, po.Name, baixo)
+        self.assertTrue(c.escolher())
+        self._esp(0.8)
+        self.assertTrue(f.isValid(), f.getStatusString())
+        self.assertEqual(list(f.Base[1]), [baixo])
+        self.assertIsNone(R.cartao())
+        # perde de novo e dispensa: não volta a aparecer a cada recálculo
+        g = b.newObject("PartDesign::Fillet", "Fillet")
+        topo = [("Edge%d" % i) for i, e in enumerate(f.Shape.Edges, 1)
+                if isinstance(e.Curve, Part.Circle) and abs(e.CenterOfMass.z - 10) < 1e-6]
+        g.Base = (f, topo[:1])
+        g.Radius = 0.5
+        doc.recompute()
+        self.assertTrue(g.isValid())
+        sk.addGeometry(Part.Circle(FreeCAD.Vector(50, 25, 0), FreeCAD.Vector(0, 0, 1), 5))   # a cavidade continua
+        sk.delGeometry(0)
+        doc.recompute()
+        self._esp(0.8)
+        c = R.cartao()
+        self.assertIsNotNone(c, "a nova perda devia avisar (%s, %s)" % (f.State, list(f.Base[1])))
+        n = len(R.pendentes(doc))
+        self.assertGreaterEqual(n, 1)
+        for _ in range(n):
+            c.agora_nao()
+        self._esp(0.3)
+        self.assertIsNone(R.cartao())
+        doc.recompute()
+        self._esp(0.8)
+        self.assertIsNone(R.cartao(), "dispensada não volta no próximo recálculo")
+
+    # ---------------------------------------------------------------- simplificar para análise
+    def _peca_detalhada(self, nome):
+        import Part
+        V = FreeCAD.Vector
+        doc = novo_doc(nome)
+        self.docs.append(doc)
+        b = Part.makeBox(100, 60, 20)
+        for x, y, r in ((20, 20, 4), (80, 20, 4), (50, 40, 12)):
+            b = b.cut(Part.makeCylinder(r, 40, V(x, y, -10)))
+        ve = [e for e in b.Edges if type(e.Curve).__name__ in ("Line", "LineSegment") and e.Length > 19.9
+              and abs(e.Vertexes[0].Point.z - e.Vertexes[1].Point.z) > 19]
+        b = b.makeFillet(3, ve)
+        te = [e for e in b.Edges if type(e.Curve).__name__ in ("Line", "LineSegment")
+              and abs(e.CenterOfMass.z - 20) < 1e-6 and e.Length > 50]
+        b = b.makeChamfer(2, te)
+        o = doc.addObject("Part::Feature", "Peca")
+        o.Shape = b
+        doc.recompute()
+        return doc, o
+
+    def test_simplificar_tira_detalhes_pequenos_numa_copia(self):
+        import UsinixSimplificar as S
+        doc, o = self._peca_detalhada("UsinixSimplificar")
+        sh0 = o.Shape.copy()
+        lim = {"arredondamentos": 5.0, "chanfros": 5.0, "furos": 10.0}
+        n = S.encontrar(o.Shape, lim)
+        self.assertEqual(n.get("furos"), 2, "os dois furos de Ø8 (o de Ø24 passa do limite): %s" % n)
+        self.assertEqual(n.get("chanfros"), 4, "o chanfro segue pelos arredondamentos e dá a volta: %s" % n)
+        self.assertGreaterEqual(n.get("arredondamentos", 0), 4, n)
+        self.assertEqual(S.encontrar(o.Shape, {"furos": 30.0}).get("furos"), 3)
+        f, rel = S.criar(o, lim)
+        self.assertTrue(f.Shape.isValid())
+        self.assertEqual(len(f.Shape.Solids), 1)
+        self.assertLess(len(f.Shape.Faces), len(sh0.Faces))
+        cil = [x for x in f.Shape.Faces if type(x.Surface).__name__ == "Cylinder"]
+        self.assertEqual([round(x.Surface.Radius, 3) for x in cil], [12.0], "só o furo grande fica: %s"
+                         % S.resumo(rel))
+        self.assertEqual(rel["tirados"].get("furos"), 2)
+        self.assertGreaterEqual(rel["tirados"].get("arredondamentos", 0), 4)
+        self.assertEqual(rel["tirados"].get("chanfros"), 4, S.resumo(rel))
+        a, b = sh0.BoundBox, f.Shape.BoundBox
+        self.assertTrue(b.XMin >= a.XMin - 1e-6 and b.XMax <= a.XMax + 1e-6 and b.ZMax <= a.ZMax + 1e-6,
+                        "simplificar não pode aumentar a peça para fora")
+        self.assertAlmostEqual(f.Shape.Volume, 100 * 60 * 20 - math.pi * 12 ** 2 * 20, delta=1.0,
+                               msg="sem detalhes, sobra a caixa com o furo grande")
+        self.assertTrue(o.Shape.isEqual(sh0) or abs(o.Shape.Volume - sh0.Volume) < 1e-9, "a original não muda")
+        self.assertIs(f.Original, o)
+        self.assertEqual(f.Label, "Peca (simplificada)")
+        self.assertIn("Tirados:", f.Simplificacao[0])
+        self.assertEqual(doc.UndoNames[:1], ["Simplificar para análise"])
+        if FreeCAD.GuiUp:
+            self.assertFalse(o.ViewObject.Visibility)
+            self.assertTrue(f.ViewObject.Visibility)
+        # sem nenhum tipo ligado, nada sai
+        sh, rel2 = S.simplificar(sh0, {})
+        self.assertEqual(rel2["tirados"], {})
+        self.assertEqual(S.resumo(rel2), "Nada foi tirado.")
+
+    def test_simplificar_dialogo_e_faixa(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        import UsinixSimplificar as S
+        import UsinixRibbon
+        S.registrar_comandos()
+        self.assertIn("Usinix_Simplificar", FreeCADGui.listCommands())
+        txt = open(UsinixRibbon.__file__, encoding="utf-8").read()
+        self.assertIn('("Usinix_Simplificar", S, "Simplificar peça")', txt)
+        doc, o = self._peca_detalhada("UsinixSimplificarDlg")
+        FreeCADGui.Selection.clearSelection()
+        FreeCADGui.Selection.addSelection(o)
+        self.assertTrue(S.CmdSimplificar().IsActive())
+        d = S.Dialogo(o)
+        try:
+            self.assertIn("2 furos", d.lb.text())
+            self.assertIn("4 chanfros", d.lb.text())
+            d.campos["furos"][0].setChecked(False)
+            self.assertNotIn("furo", d.lb.text())
+            d.campos["furos"][0].setChecked(True)
+            f = d.criar()
+            self.assertIsNotNone(f)
+            self.assertIn("criada", d.lb.text())
+            self.assertFalse(d.bt_criar.isVisible())
+        finally:
+            d.close()
+            d.deleteLater()
+
+    # ---------------------------------------------------------------- versões dentro do arquivo
+    def test_versoes_salvar_abrir_restaurar_e_apagar(self):
+        import tempfile
+        import UsinixVersoes as Vs
+        pasta = tempfile.mkdtemp(prefix="usinix_t_versoes_")
+        cam = os.path.join(pasta, "Projeto.FCStd")
+        doc = novo_doc("UsinixVersoes")
+        self.docs.append(doc)
+        cx = doc.addObject("Part::Box", "Caixa")
+        cx.Length = 10
+        doc.recompute()
+        doc.saveAs(cam)
+        a = Vs.salvar_versao(doc, "Primeira", "comprimento 10")
+        cx.Length = 25
+        doc.recompute()
+        b = Vs.salvar_versao(doc, "Segunda")
+        self.assertIs(FreeCAD.ActiveDocument, doc, "salvar versão não troca o documento ativo")
+        self.assertEqual([v.Nome for v in Vs.versoes(doc)], ["Segunda", "Primeira"])
+        self.assertEqual(Vs.grupo(doc).Label, "Versões do arquivo")
+        self.assertTrue(os.path.exists(a.Arquivo) and Vs.tamanho(a).endswith("kB"), Vs.tamanho(a))
+        self.assertEqual(a.Nota, "comprimento 10")
+        self.assertRegex(Vs.data_br(a), r"^\d\d/\d\d/\d{4} \d\d:\d\d$")
+        # a foto não leva o grupo de versões (o arquivo não cresce em cascata)
+        d2 = FreeCAD.openDocument(b.Arquivo, True)
+        try:
+            self.assertIsNone(d2.getObject(Vs.GRUPO))
+            self.assertAlmostEqual(d2.getObject("Caixa").Length.Value, 25.0)
+        finally:
+            FreeCAD.closeDocument(d2.Name)
+        doc.save()
+        # fecha e abre de novo: as versões vão junto no arquivo
+        nome = doc.Name
+        FreeCAD.closeDocument(nome)
+        self.docs.remove(doc)
+        doc = FreeCAD.openDocument(cam)
+        self.docs.append(doc)
+        vs = Vs.versoes(doc)
+        self.assertEqual([v.Nome for v in vs], ["Segunda", "Primeira"])
+        prim = vs[1]
+        c = Vs.abrir_como_copia(prim)
+        self.docs.append(c)
+        self.assertAlmostEqual(c.getObject("Caixa").Length.Value, 10.0)
+        self.assertIn("versão Primeira", c.Label)
+        self.assertAlmostEqual(doc.getObject("Caixa").Length.Value, 25.0, msg="abrir como cópia não muda o atual")
+        novo = Vs.restaurar(prim)
+        vivos = []
+        for d in self.docs:
+            try:
+                if d.Name in FreeCAD.listDocuments():
+                    vivos.append(d)
+            except ReferenceError:
+                pass                         # o restaurar fechou o documento antigo
+        self.docs = vivos
+        self.docs.append(novo)
+        self.assertAlmostEqual(novo.getObject("Caixa").Length.Value, 10.0)
+        self.assertEqual(os.path.normcase(novo.FileName), os.path.normcase(cam))
+        nomes = [v.Nome for v in Vs.versoes(novo)]
+        self.assertEqual(sorted(nomes), sorted(["Antes de restaurar «Primeira»", "Segunda", "Primeira"]), nomes)
+        antes = [v for v in Vs.versoes(novo) if v.Nome.startswith("Antes")][0]
+        d3 = FreeCAD.openDocument(antes.Arquivo, True)
+        try:
+            self.assertAlmostEqual(d3.getObject("Caixa").Length.Value, 25.0, msg="o estado de antes ficou guardado")
+        finally:
+            FreeCAD.closeDocument(d3.Name)
+        Vs.apagar(antes)
+        self.assertEqual(len(Vs.versoes(novo)), 2)
+        for v in Vs.versoes(novo):
+            Vs.apagar(v)
+        self.assertIsNone(Vs.grupo(novo), "sem versões o grupo some da árvore")
+
+    def test_versoes_dialogo_e_faixa(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        import UsinixRibbon
+        import UsinixVersoes as Vs
+        Vs.registrar_comandos()
+        self.assertIn("Usinix_Versoes", FreeCADGui.listCommands())
+        self.assertIn('("Usinix_Versoes", S, "Versões do arquivo")',
+                      open(UsinixRibbon.__file__, encoding="utf-8").read())
+        doc = novo_doc("UsinixVersoesDlg")
+        self.docs.append(doc)
+        doc.addObject("Part::Box", "Caixa")
+        doc.recompute()
+        d = Vs.Dialogo(doc)
+        try:
+            self.assertEqual(d.lista.topLevelItemCount(), 0)
+            self.assertFalse(d.bt_restaurar.isEnabled())
+            d.nome.setText("Enviada ao cliente")
+            self.assertIsNotNone(d.salvar())
+            self.assertEqual(d.lista.topLevelItemCount(), 1)
+            self.assertEqual(d.lista.topLevelItem(0).text(0), "Enviada ao cliente")
+            self.assertTrue(d.bt_abrir.isEnabled())
+            self.assertIn("Ctrl+S", d.msg.text())
+            self.assertIsNone(d.restaurar(confirmar=False), "sem arquivo salvo não restaura")
+            self.assertIn("Salve o projeto", d.msg.text())
+            self.assertTrue(d.apagar(confirmar=False))
+            self.assertEqual(d.lista.topLevelItemCount(), 0)
+        finally:
+            d.close()
+            d.deleteLater()
+
+    # ---------------------------------------------------------------- conta nos campos de medida
+    def test_conta_no_campo_mostra_e_grava_o_resultado(self):
+        import UsinixConta as Ct
+        casos = {("10 + 2,5", "mm"): 12.5, ("40/4", "mm"): 10.0, ("2 * (15 + 3) mm", "mm"): 36.0,
+                 ("1 pol + 5", "mm"): 30.4, ("2 m - 10 cm", "mm"): 1900.0, ("90/2", "°"): 45.0,
+                 ("3x4", "mm"): 12.0, ("1.250,5 + 1", "mm"): 1251.5}
+        for (t, u), v in casos.items():
+            self.assertAlmostEqual(Ct.avaliar(t, u), v, places=6, msg=t)
+            self.assertTrue(Ct.e_conta(t, u), t)
+        for t in ("10+", "1/0", "abc", "__import__('os')", "2 kg + 1"):
+            self.assertIsNone(Ct.avaliar(t, "mm"), t)
+        for t in ("10", "-5", "12,50 mm", "1.250,00 mm"):
+            self.assertFalse(Ct.e_conta(t, "mm"), t)
+        self.assertEqual(Ct.texto_resultado(22.5, "mm"), "= 22,50 mm")
+        if not FreeCAD.GuiUp:
+            return
+        from PySide import QtCore
+        from PySide6.QtTest import QTest
+        import UsinixUI as UI
+        f = UI.CampoNumero(10.0, "mm", minimo=0.0)
+        mudou = []
+        f.valueChanged.connect(mudou.append)
+        f.show()
+        f.setFocus()
+        f.lineEdit().selectAll()
+        QTest.keyClicks(f.lineEdit(), "10 + 2,5")
+        self.assertEqual(f.resultado_da_conta(), "= 12,50 mm", f.lineEdit().text())
+        QTest.keyClick(f.lineEdit(), QtCore.Qt.Key_Return)
+        self._esp(0.2)
+        self.assertAlmostEqual(f.value(), 12.5)
+        self.assertEqual(mudou[-1:], [12.5])
+        self.assertIn("12,50", f.lineEdit().text())
+        self.assertEqual(f.resultado_da_conta(), "", "depois do Enter o campo mostra o número")
+        f.lineEdit().selectAll()
+        QTest.keyClicks(f.lineEdit(), "10+")
+        self.assertEqual(f.resultado_da_conta(), "", "conta incompleta não mostra resultado")
+        QTest.keyClick(f.lineEdit(), QtCore.Qt.Key_Return)
+        self._esp(0.2)
+        self.assertAlmostEqual(f.value(), 12.5, msg="conta incompleta não muda o valor")
+        g = UI.CampoNumero(30.0, "°")
+        g.show()
+        g.lineEdit().selectAll()
+        QTest.keyClicks(g.lineEdit(), "90/2")
+        self.assertEqual(g.resultado_da_conta(), "= 45,00 °")
+        QTest.keyClick(g.lineEdit(), QtCore.Qt.Key_Return)
+        self._esp(0.2)
+        self.assertAlmostEqual(g.value(), 45.0)
+        for w in (f, g):
+            w.close()
+            w.deleteLater()
+
+    def test_conta_no_painel_da_extrusao(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        from PySide import QtCore
+        from PySide6.QtTest import QTest
+        import UsinixPainelComando as C
+        import UsinixTrocarOperacao as T
+        C.instalar()
+        doc = novo_doc("UsinixContaPainel")
+        self.docs.append(doc)
+        FreeCAD.setActiveDocument(doc.Name)
+        body = doc.addObject("PartDesign::Body", "Body")
+        sk = esboco_retangulo(body)
+        pad = body.newObject("PartDesign::Pad", "Pad")
+        pad.Profile = sk
+        pad.Length = 10
+        doc.recompute()
+        FreeCADGui.ActiveDocument.setEdit(pad.Name)
+        self._esp(1.2)
+        p = C.painel()
+        campo = p.campos["comp1"]
+        campo.setFocus()
+        campo.lineEdit().selectAll()
+        QTest.keyClicks(campo.lineEdit(), "2 * 15 + 2,5")
+        self.assertEqual(campo.resultado_da_conta(), "= 32,50 mm")
+        QTest.keyClick(campo.lineEdit(), QtCore.Qt.Key_Return)
+        self._esp(0.5)
+        if FreeCADGui.ActiveDocument.getInEdit() is not None:   # o Enter pode já ter dado OK no painel
+            T._botao_ok().click()
+            self._esp(1.0)
+        self.assertIsNone(FreeCADGui.ActiveDocument.getInEdit())
+        self.assertAlmostEqual(pad.Length.Value, 32.5, places=6)
+
+    # ---------------------------------------------------------------- F1 na ferramenta sob o mouse
+    def test_f1_explica_a_ferramenta_sob_o_mouse(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        from PySide import QtCore, QtGui, QtWidgets
+        import UsinixAjudaF1 as A
+        A.instalar()
+        mw = FreeCADGui.getMainWindow()
+        botoes = {}
+        for b in mw.findChildren(QtWidgets.QToolButton):
+            if b.isVisible():
+                n = A.comando_da_acao(A.acao_sob(b))
+                if n and n not in botoes:
+                    botoes[n] = b
+        self.assertIn("Std_Save", botoes, "o botão Salvar da faixa devia levar ao comando")
+        b = botoes["Std_Save"]
+        pos = b.mapToGlobal(b.rect().center())
+        c = A.ajuda_em(pos)
+        self.assertIsNotNone(c)
+        try:
+            self.assertEqual(c.nome, "Std_Save")
+            self.assertTrue(c.lb_titulo.text())
+            self.assertTrue(c.bt_wiki.isVisible(), "ferramenta do FreeCAD tem a página do wiki")
+            self.assertEqual(c.wiki, "https://wiki.freecad.org/Std_Save")
+        finally:
+            c.close()
+        usx = [n for n in botoes if n.startswith("Usinix_")]
+        self.assertTrue(usx, "a faixa devia ter ferramentas do Usinix")
+        b = botoes[usx[0]]
+        c = A.ajuda_em(b.mapToGlobal(b.rect().center()))
+        self.assertIsNotNone(c)
+        try:
+            self.assertFalse(c.bt_wiki.isVisible(), "ferramenta do Usinix não aponta para o wiki do FreeCAD")
+            self.assertTrue(c.lb_texto.text())
+        finally:
+            c.close()
+        # fora de botão, o F1 segue para a ajuda do FreeCAD (não abre o cartão)
+        vista = mw.centralWidget()
+        self.assertIsNone(A.ajuda_em(vista.mapToGlobal(vista.rect().center())))
+        # pela tecla, com o mouse sobre o botão
+        b = botoes["Std_Save"]
+        QtGui.QCursor.setPos(b.mapToGlobal(b.rect().center()))
+        self._esp(0.2)
+        if QtWidgets.QApplication.widgetAt(QtGui.QCursor.pos()) is not None:
+            ev = QtGui.QKeyEvent(QtCore.QEvent.KeyPress, QtCore.Qt.Key_F1, QtCore.Qt.NoModifier)
+            QtWidgets.QApplication.sendEvent(mw, ev)
+            self._esp(0.3)
+            c = A.cartao()
+            self.assertIsNotNone(c, "F1 com o mouse sobre Salvar devia abrir o cartão")
+            c.close()

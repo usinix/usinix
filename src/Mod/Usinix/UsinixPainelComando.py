@@ -782,8 +782,10 @@ class PainelAcabamentoArestas(_Base):
             c = UI.Cartao("Arredondamento", "raio")
             num = UI.CampoNumero(e["raio"] or 0.0, "mm", minimo=0.0)
             num.valueChanged.connect(lambda v: f.por_numero("filletRadius", v))
+            num.valueChanged.connect(lambda _v: self._agendar_limite())
             c.linha("Raio", num)
             self.campos["raio"] = num
+            self._cartao_limite(c, "raio")
             self.lay.addWidget(c)
         else:
             c = UI.Cartao("Chanfro", "chanfro")
@@ -794,6 +796,7 @@ class PainelAcabamentoArestas(_Base):
             self.campos["tipo"] = seg
             num = UI.CampoNumero(e["d1"] or 0.0, "mm", minimo=0.0)
             num.valueChanged.connect(lambda v: f.por_numero("chamferSize", v))
+            num.valueChanged.connect(lambda _v: self._agendar_limite())
             c.linha("Distância", num)
             self.campos["d1"] = num
             if e["tipo"] == 1 and e["d2"] is not None:
@@ -813,9 +816,64 @@ class PainelAcabamentoArestas(_Base):
                 sw.toggled.connect(lambda on: fl is not None and fl.isChecked() != on and fl.click())
                 c.linha("Inverter o lado", sw)
                 self.campos["flip"] = sw
+            self._cartao_limite(c, "d1")
             self.lay.addWidget(c)
         self._acabamento()
         self._fim()
+        self._agendar_limite()
+
+    # ---- medida grande demais: diz a maior que cabe e oferece usar (UsinixLimiteAcabamento)
+    def _cartao_limite(self, cartao, chave):
+        self._limite_chave = chave
+        self.aviso_limite = UI.Dica("", "erro")
+        self.aviso_limite.setObjectName("UsinixDica")
+        self.bt_limite = QtWidgets.QPushButton()
+        self.bt_limite.setObjectName("UsinixPrimario")
+        self.bt_limite.setVisible(False)
+        self.bt_limite.clicked.connect(self._usar_limite)
+        cartao.widget(self.aviso_limite)
+        cartao.widget(self.bt_limite)
+        self._limite = None
+
+    def _agendar_limite(self):
+        t = getattr(self, "_timer_limite", None)
+        if t is None:
+            t = self._timer_limite = QtCore.QTimer(self)
+            t.setSingleShot(True)
+            t.timeout.connect(self.conferir_limite)
+        t.start(400)
+
+    def conferir_limite(self):
+        """Operação em erro: se for a medida grande demais, mostra a maior que fecha e o botão para usar."""
+        aviso = getattr(self, "aviso_limite", None)
+        if aviso is None or not shiboken.isValid(aviso):
+            return None
+        v = None
+        try:
+            st = list(self.obj.State)
+            if "Invalid" in st or "Error" in st or not self.obj.isValid():
+                import UsinixLimiteAcabamento as L
+                v = L.maximo(self.obj)
+        except Exception:
+            v = None
+        self._limite = v
+        if v is None:
+            aviso.mostrar("")
+            self.bt_limite.setVisible(False)
+            return None
+        import UsinixLimiteAcabamento as L
+        aviso.mostrar(L.mensagem(self.obj, v), "erro")
+        self.bt_limite.setText("Usar " + L.texto_mm(v))
+        self.bt_limite.setVisible(True)
+        return v
+
+    def _usar_limite(self):
+        v = self._limite
+        num = self.campos.get(getattr(self, "_limite_chave", ""))
+        if v is None or num is None:
+            return
+        num.setValue(v)
+        self._agendar_limite()
 
     def dica_extra(self):
         bt = self.f.w("buttonRefSel", QtWidgets.QToolButton)

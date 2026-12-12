@@ -12,6 +12,7 @@ primeira ativação de cada bancada.
 """
 
 import os
+import re
 
 import FreeCAD
 
@@ -681,6 +682,14 @@ ESTADOS_DO_OBJETO = {
 }
 
 
+def _link_perdido(texto):
+    try:
+        from UsinixErros import link_perdido
+    except Exception:  # pragma: no cover
+        return None
+    return link_perdido(texto)
+
+
 class UsinixTranslator(QtCore.QTranslator):
     """Um único tradutor: dicionário EXTRA primeiro, depois o .qm completo.
 
@@ -738,6 +747,10 @@ class UsinixTranslator(QtCore.QTranslator):
             hit = self._erros.get(sourceText)
             if hit:
                 return hit
+            if sourceText.startswith("Invalid ") and " link" in sourceText[:20]:
+                hit = _link_perdido(sourceText)
+                if hit:
+                    return hit
         hit = self._ctx.get((context, sourceText)) or self._t.get(sourceText)
         if hit:
             return hit

@@ -53,7 +53,7 @@ TABS = [
             ("Std_New", L, "Novo"), ("Std_Open", L, "Abrir"), ("Std_Save", L, "Salvar"),
             ("Std_SaveAs", S, "Salvar como"), ("Std_Import", S, "Importar"), ("Std_Export", S, "Exportar"),
             ("Std_PrintPdf", S, "Exportar PDF"), ("Std_Print", S, "Imprimir"), ("Std_ProjectInfo", S, "Info. do projeto"),
-            ("Usinix_CopiarProjeto", S, "Copiar projeto"), ("Std_Paste", L, "Colar"),
+            ("Usinix_CopiarProjeto", S, "Copiar projeto"), ("Usinix_Versoes", S, "Versões do arquivo"), ("Std_Paste", L, "Colar"),
         ]),
         # sem documento aberto: começar uma peça, um esboço ou uma montagem (somem depois de abrir)
         ("Começar", [
@@ -385,7 +385,7 @@ TABS = [
         ("4 · Cargas", [("FEM_ConstraintForce", L, "Força"), ("FEM_ConstraintPressure", S, "Pressão"),
                         ("Usinix_CargaNaPonta", S, "Carga na ponta"),
                         ("FEM_ConstraintSelfWeight", S, "Peso próprio"), ("FEM_ConstraintCentrif", S, "Centrífuga")]),
-        ("5 · Malha", [("FEM_MeshGmshFromShape", L, "Gerar\nmalha"), ("FEM_MeshRegion", S, "Refino local"),
+        ("5 · Malha", [("FEM_MeshGmshFromShape", L, "Gerar\nmalha"), ("Usinix_Simplificar", S, "Simplificar peça"), ("FEM_MeshRegion", S, "Refino local"),
                        ("FEM_MeshDisplayInfo", S, "Dados da malha"), ("FEM_MeshClear", S, "Limpar malha")]),
         ("6 · Calcular", [("FEM_SolverRun", L, "Calcular"), ("FEM_SolverControl", S, "Controle do solver")]),
         ("7 · Resultados", [("FEM_ResultShow", L, "Ver\nresultados"), ("FEM_PostFilterWarp", S, "Deformada"),

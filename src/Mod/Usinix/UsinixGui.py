@@ -1112,6 +1112,8 @@ def register_commands():
                              ("UsinixDetalhe", lambda m: m.registrar_comandos()),
                              ("UsinixEsqueletoMEF", lambda m: m.registrar_comandos()),
                              ("UsinixIsolarSolido", lambda m: m.registrar_comandos()),
+                             ("UsinixSimplificar", lambda m: m.registrar_comandos()),
+                             ("UsinixVersoes", lambda m: m.registrar_comandos()),
                              ("UsinixRegua", lambda m: (
                                  FreeCADGui.addCommand("Usinix_ReguaHistorico", m.CmdRegua()),
                                  FreeCADGui.getMainWindow().workbenchActivated.connect(m.ao_trocar_bancada),
@@ -1442,6 +1444,18 @@ def _start_guia():
         UsinixPainelComando.instalar()
     except Exception as exc:
         FreeCAD.Console.PrintError("Usinix: falha no painel de comando: {}\n".format(exc))
+    try:
+        import UsinixReferenciaPerdida
+
+        UsinixReferenciaPerdida.instalar()     # operação que perdeu a face/aresta: mostra onde estava e repara
+    except Exception as exc:
+        FreeCAD.Console.PrintError("Usinix: falha no aviso de referência perdida: {}\n".format(exc))
+    try:
+        import UsinixAjudaF1
+
+        UsinixAjudaF1.instalar()               # F1 sobre um botão explica a ferramenta
+    except Exception as exc:
+        FreeCAD.Console.PrintError("Usinix: falha no F1 das ferramentas: {}\n".format(exc))
 
 
 def _verificar_atualizacao():

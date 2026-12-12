@@ -343,6 +343,47 @@ class CampoNumero(QtWidgets.QDoubleSpinBox):
         self.setMinimumWidth(80)
         self.setMaximumWidth(140)
         self.setFocusPolicy(QtCore.Qt.StrongFocus)
+        self.setToolTip("Aceita conta: 10 + 2,5 · 40/3 · 2 * (15 + 3) · 1 pol + 5")
+        self.lineEdit().textEdited.connect(self._mostrar_conta)
+        self.editingFinished.connect(QtWidgets.QToolTip.hideText)
+
+    # ---- conta no campo (UsinixConta): "10 + 2,5" vira 12,50 e o resultado aparece enquanto se digita
+    def _unidade(self):
+        return self.suffix().strip()
+
+    def validate(self, texto, pos):
+        r = super().validate(texto, pos)
+        import UsinixConta as C
+        if not C.e_conta(texto, self.suffix()):
+            return r
+        ok = C.avaliar(texto, self._unidade(), self.suffix()) is not None
+        st = QtGui.QValidator.Acceptable if ok else QtGui.QValidator.Intermediate
+        return (st, texto, pos) if isinstance(r, tuple) else st
+
+    def valueFromText(self, texto):
+        import UsinixConta as C
+        if C.e_conta(texto, self.suffix()):
+            v = C.avaliar(texto, self._unidade(), self.suffix())
+            if v is not None:
+                return max(self.minimum(), min(self.maximum(), v))
+            return self.value()
+        return super().valueFromText(texto)
+
+    def resultado_da_conta(self):
+        """Texto "= 22,50 mm" da conta que está no campo, ou "" se não for conta (ou se ainda não fecha)."""
+        import UsinixConta as C
+        t = self.lineEdit().text()
+        if not C.e_conta(t, self.suffix()):
+            return ""
+        v = C.avaliar(t, self._unidade(), self.suffix())
+        return C.texto_resultado(v, self._unidade(), self.decimals()) if v is not None else ""
+
+    def _mostrar_conta(self, _texto=None):
+        r = self.resultado_da_conta()
+        if r:
+            QtWidgets.QToolTip.showText(self.mapToGlobal(QtCore.QPoint(0, self.height())), r, self)
+        else:
+            QtWidgets.QToolTip.hideText()
 
     def wheelEvent(self, ev):
         # a roda do mouse rola o painel, não muda a medida sem querer
