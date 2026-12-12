@@ -15,6 +15,34 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.7 — 12/12/2026
+
+![Cartão de referência perdida na vista 3D](.github/images/novidades/1.34.7.webp)
+
+### Melhorias
+
+- **Raio que cabe:** no Arredondar e no Chanfro, quando a medida não fecha, o painel avisa e mostra o botão
+  "Usar X mm" com o maior valor que cabe nas arestas escolhidas.
+- **Referência perdida:** quando uma operação perde a aresta ou face que usava (depois de mudar um esboço,
+  por exemplo), um cartão na vista mostra em vermelho onde ela estava e em verde a mais parecida. Dá para
+  usar a sugerida, escolher outra na vista ou deixar para depois.
+- **Simplificar peça** (Simulação › Malha): cria uma cópia sem arredondamentos, chanfros e furos pequenos,
+  com limites ajustáveis, para gerar malha mais leve. A peça original fica guardada, só oculta.
+- **Versões do arquivo** (Início › Arquivo): salve versões com nome e nota dentro do próprio .FCStd, abra
+  uma como cópia para comparar ou restaure (o estado atual vira outra versão antes).
+- **Conta nos campos de medida:** digite "2 * 15 + 2,5", "1 pol + 3" ou "2 m - 10 cm" e o resultado
+  aparece embaixo do campo enquanto você digita.
+- **F1 na ferramenta:** com o mouse sobre um botão, F1 abre um cartão com o que a ferramenta faz, o atalho,
+  "Usar agora" e o link da página no wiki do FreeCAD.
+- **Janela maximizada:** depois de uma atualização, o Usinix volta a abrir maximizado.
+
+### Correções
+
+- **Linha dupla:** Enter conclui e sai mesmo com o modo contínuo ligado, e "Fechar caminho" fica lembrado
+  na próxima vez.
+- **Erros na árvore em português:** mensagens de erro de objeto, incluindo "Invalid edge link", aparecem
+  traduzidas.
+
 ## 1.34.6 — 12/12/2026
 
 ![Barra de vistas no alto da vista 3D](.github/images/novidades/1.34.6.webp)

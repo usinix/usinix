@@ -35,9 +35,12 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.34.6** (12/12/2026): barra de vistas em cima ou embaixo (Preferências), botão de grade
-que desliga as linhas do esboço, árvore que não some mais para o modo sobreposto e mensagens do relatório em
-português.
+**Versão atual: 1.34.7** (12/12/2026): aviso com o raio que cabe no Arredondar e no Chanfro, cartão
+que mostra e troca a referência perdida, Simplificar peça para malha, Versões do arquivo, conta nos campos
+de medida e F1 sobre a ferramenta.
+
+Na 1.34.6: barra de vistas em cima ou embaixo (Preferências), botão de grade que desliga as linhas do
+esboço, árvore que não some mais para o modo sobreposto e mensagens do relatório em português.
 
 Na 1.34.5: o título da janela não fica mais com o nome do documento fechado e a faixa não guarda aba de
 bancada que já saiu.
