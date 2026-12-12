@@ -647,7 +647,8 @@ def criar(sk, pontos=None, esq=5.0, dir=5.0, fechado=False, arredondar=False, po
 PARAM = "User parameter:BaseApp/Preferences/Mod/Usinix/LinhaDupla"
 ENCAIXE_PX = 10          # distância (pixels) para encaixar num ponto que já existe
 ANGULO_EIXO = 2.5        # graus: perto disso da horizontal/vertical, o trecho fica exatamente nela
-AJUDA_CLIQUES = ("Clique os pontos da linha de centro. Enter, clique duplo ou botão direito conclui; "
+AJUDA_CLIQUES = ("Clique os pontos da linha de centro. Enter conclui e sai; clique duplo ou botão direito "
+                 "conclui e continua para a próxima; "
                  "Backspace desfaz o último ponto; Esc sai. Clicar no primeiro ponto fecha o caminho.")
 AJUDA_SELECAO = "A linha dupla segue as linhas selecionadas. Enter ou ✓ conclui."
 
@@ -833,9 +834,9 @@ if FreeCAD.GuiUp:
             grade.addRow("Largura direita", self.dir)
             lay.addLayout(grade)
             self.arred = P.marcar("Arredondar cantos", p.GetBool("Arredondar", False))
-            self.fechar = P.marcar("Fechar caminho", False)
-            self.fechar.setToolTip("Liga o último ponto ao primeiro. Vale para a linha em andamento: depois de "
-                                   "concluir volta a ficar desligado (clicar no primeiro ponto também fecha).")
+            self.fechar = P.marcar("Fechar caminho", p.GetBool("Fechar", False))
+            self.fechar.setToolTip("Liga o último ponto ao primeiro em toda linha dupla desenhada por cliques, "
+                                   "até você desmarcar (clicar no primeiro ponto fecha só aquela linha).")
             self.pontas = P.marcar("Fechar pontas", p.GetBool("Pontas", False))
             self.arred.setToolTip("Por fora, os cantos viram arcos com raio igual à largura daquele lado.")
             self.pontas.setToolTip("Liga as duas linhas nas pontas, formando um contorno fechado.")
@@ -1015,8 +1016,7 @@ if FreeCAD.GuiUp:
         # ---- pontos
         def adicionar(self, p, ref=None):
             if ref and ref[0] == "primeiro":
-                self.fechar.setChecked(True)
-                return self.concluir()
+                return self.concluir(fechar=True)      # fecha só esta, sem mexer na opção
             if self.pontos and (p - self.pontos[-1]).Length < 1e-6:
                 return False
             i = len(self.pontos)
@@ -1089,10 +1089,15 @@ if FreeCAD.GuiUp:
             p.SetFloat("Direita", self.dir.value())
             p.SetBool("Arredondar", self.arred.isChecked())
             p.SetBool("Pontas", self.pontas.isChecked())
+            if not self.geo_ids:
+                p.SetBool("Fechar", self.fechar.isChecked())
 
-        def concluir(self):
-            """Desenha a linha dupla do que foi clicado (ou selecionado). A ferramenta continua (cliques)."""
+        def concluir(self, fechar=False):
+            """Desenha a linha dupla do que foi clicado (ou selecionado). A ferramenta continua (cliques).
+            fechar=True fecha esta linha (clique no primeiro ponto) sem mudar a opção "Fechar caminho"."""
             o = self.opcoes()
+            if fechar:
+                o["fechado"] = True
             if not self.geo_ids and len(self.pontos) < 2:
                 self.mensagem("Clique pelo menos dois pontos.", "erro")
                 return False
@@ -1115,7 +1120,6 @@ if FreeCAD.GuiUp:
             self.ultimo_resultado = r
             self._pontos_esboco = None
             self.cursor = None
-            self.fechar.setChecked(False)
             self.limpar()
             nomes = [n for n in r["nomes"] if n]
             if len(nomes) == 2:
@@ -1132,11 +1136,12 @@ if FreeCAD.GuiUp:
                 self.sair()
             return True
 
-        def concluir_pelo_mouse_ou_tecla(self):
-            """Enter, clique duplo ou botão direito: desenha e, com o modo contínuo do esboço desligado
-            (Preferências › Esboço), sai da ferramenta, como as do FreeCAD."""
+        def concluir_pelo_mouse_ou_tecla(self, sair=False):
+            """Clique duplo ou botão direito: desenha e, com o modo contínuo do esboço desligado
+            (Preferências › Esboço), sai da ferramenta, como as do FreeCAD. O Enter passa sair=True: quem
+            aperta Enter terminou, então sai sempre (achado 68 da 1.34.6)."""
             feito = self.concluir()
-            if feito and not modo_continuo() and self.ativa():
+            if feito and (sair or not modo_continuo()) and self.ativa():
                 self.sair()
             return feito
 
@@ -1298,7 +1303,7 @@ if FreeCAD.GuiUp:
                         if self.geo_ids:
                             self.concluir()
                         elif len(self.pontos) >= 2:
-                            self.concluir_pelo_mouse_ou_tecla()
+                            self.concluir_pelo_mouse_ou_tecla(sair=True)
                     return True
                 desfaz = k == QtCore.Qt.Key_Backspace or (k == QtCore.Qt.Key_Z and
                                                          ev.modifiers() & QtCore.Qt.ControlModifier)

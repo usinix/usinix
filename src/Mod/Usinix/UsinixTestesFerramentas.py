@@ -25349,10 +25349,10 @@ class T197LinhaDupla(unittest.TestCase):
         g = FreeCAD.ParamGet(UsinixLinhaDupla.PARAM)
         self._opcoes = {k: (g.GetFloat(k, -1.0) if k in ("Esquerda", "Direita") else g.GetBool(k, False),
                             k in (g.GetFloats() if k in ("Esquerda", "Direita") else g.GetBools()))
-                        for k in ("Esquerda", "Direita", "Arredondar", "Pontas")}
+                        for k in ("Esquerda", "Direita", "Arredondar", "Pontas", "Fechar")}
         for k in ("Esquerda", "Direita"):
             g.RemFloat(k)
-        for k in ("Arredondar", "Pontas"):
+        for k in ("Arredondar", "Pontas", "Fechar"):
             g.RemBool(k)
         self.addCleanup(self._devolver_opcoes)
         self.doc = novo_doc("LinhaDupla")
@@ -25603,7 +25603,7 @@ class T197LinhaDupla(unittest.TestCase):
         self.assertIsNotNone(r, f.lb_msg.text())
         self.assertEqual(r["pontas"], [])
         self.assertEqual(len(r["centro"]), 3)
-        self.assertFalse(f.fechar.isChecked(), "a opção volta ao normal para a próxima")
+        self.assertFalse(f.fechar.isChecked(), "clicar no primeiro ponto fecha só aquela linha, sem ligar a opção")
 
     def test_selecao_vira_linha_de_centro(self):
         import Part
@@ -25869,6 +25869,73 @@ class T198Achados1341(unittest.TestCase):
         self._esp(5)
         self.assertIsNotNone(f.ultimo_resultado, f.lb_msg.text())
         self.assertIsNone(self.M.ferramenta(), "com o modo contínuo desligado, o Enter conclui e sai")
+
+    def test_68_enter_sai_mesmo_com_modo_continuo(self):
+        """1.34.7: quem aperta Enter terminou — sai mesmo com o modo contínuo ligado (o de fábrica). O clique
+        duplo e o botão direito continuam seguindo o modo contínuo."""
+        V = FreeCAD.Vector
+        doc = self._doc("LDenter")
+        sk = doc.addObject("Sketcher::SketchObject", "Esboco")
+        self._abrir(doc, sk)
+        FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/Sketcher").SetBool("ContinuousCreationMode", True)
+        f = self.M.iniciar(sk)
+        self._esp(5)
+        f.esq.setValue(5)
+        f.dir.setValue(5)
+        f.pontos = [V(0, 0, 0), V(60, 0, 0)]
+        self.assertTrue(f.concluir_pelo_mouse_ou_tecla(), f.lb_msg.text())
+        self._esp(5)
+        self.assertIs(self.M.ferramenta(), f, "clique duplo/botão direito com modo contínuo: continua")
+        n1 = sk.GeometryCount
+        f.pontos = [V(0, 30, 0), V(60, 30, 0)]
+        from PySide6.QtTest import QTest
+        f.viewport.setFocus()
+        QTest.keyClick(f.viewport, QtCore.Qt.Key_Return)
+        self._esp(5)
+        self.assertIsNotNone(f.ultimo_resultado, f.lb_msg.text())
+        self.assertGreater(sk.GeometryCount, n1, "a segunda linha dupla foi desenhada")
+        self.assertIsNone(self.M.ferramenta(), "o Enter conclui e sai, mesmo com o modo contínuo ligado")
+        self.assertIn("Enter conclui e sai", self.M.AJUDA_CLIQUES)
+
+    def test_70_fechar_caminho_fica_lembrado(self):
+        """1.34.7: "Fechar caminho" fica como o usuário deixou — para a próxima linha e na próxima vez que abrir."""
+        V = FreeCAD.Vector
+        g = FreeCAD.ParamGet(self.M.PARAM)
+        antes = g.GetBool("Fechar", False), "Fechar" in g.GetBools()
+        def devolver():
+            if antes[1]:
+                g.SetBool("Fechar", antes[0])
+            else:
+                g.RemBool("Fechar")
+        self.addCleanup(devolver)
+        g.RemBool("Fechar")
+        doc = self._doc("LDfechar")
+        sk = doc.addObject("Sketcher::SketchObject", "Esboco")
+        self._abrir(doc, sk)
+        f = self.M.iniciar(sk)
+        self._esp(5)
+        self.assertFalse(f.fechar.isChecked(), "de fábrica vem desligado")
+        self.assertNotIn("volta a ficar desligado", f.fechar.toolTip())
+        f.esq.setValue(3)
+        f.dir.setValue(3)
+        f.fechar.setChecked(True)
+        f.pontos = [V(0, 0, 0), V(80, 0, 0), V(40, 50, 0)]
+        self.assertTrue(f.concluir(), f.lb_msg.text())
+        self.assertEqual(len(f.ultimo_resultado["centro"]), 3, "o triângulo saiu fechado")
+        self.assertTrue(f.fechar.isChecked(), "depois de concluir a opção continua marcada")
+        f.pontos = [V(0, 100, 0), V(80, 100, 0), V(40, 150, 0)]
+        self.assertTrue(f.concluir(), f.lb_msg.text())
+        self.assertEqual(len(f.ultimo_resultado["centro"]), 3, "o segundo triângulo também sai fechado")
+        f.sair()
+        self._esp(5)
+        f = self.M.iniciar(sk)
+        self._esp(5)
+        self.assertTrue(f.fechar.isChecked(), "ao abrir de novo, a opção vem como foi deixada")
+        f.fechar.setChecked(False)
+        f.pontos = [V(0, 200, 0), V(80, 200, 0), V(40, 250, 0)]
+        self.assertTrue(f.concluir(), f.lb_msg.text())
+        self.assertEqual(len(f.ultimo_resultado["centro"]), 2, "desmarcada, o caminho fica aberto")
+        self.assertFalse(g.GetBool("Fechar", True), "e o desmarcado também fica guardado")
 
     # ---------------------------------------------------------------- 69: cotas legíveis
     def test_69_cota_com_nome_e_distancia_no_meio_do_trecho(self):
