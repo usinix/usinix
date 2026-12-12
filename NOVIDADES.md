@@ -15,6 +15,25 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.6 — 12/12/2026
+
+![Barra de vistas no alto da vista 3D](.github/images/novidades/1.34.6.webp)
+
+### Melhorias
+
+- **Barra de vistas em cima ou embaixo:** em Preferências › Faixa e menus, escolha se a barra flutuante
+  de vistas fica no rodapé ou no alto da vista 3D.
+
+### Correções
+
+- **Linhas do esboço:** dentro do esboço, o botão de grade da barra de vistas liga e desliga a grade do
+  próprio esboço (antes trocava só a grade 3D e as linhas continuavam).
+- **Árvore que sumia e botões soltos na vista:** quando a Árvore ou as Propriedades iam para o modo
+  sobreposto do FreeCAD (por atalho ou botão), a árvore saía das abas e ficava uma barrinha de botões solta
+  na vista. Agora os painéis voltam sozinhos para as abas.
+- **Mensagens em inglês no relatório:** "Wire is not closed." e outras mensagens do FreeCAD aparecem em
+  português também na Visão de relatório.
+
 ## 1.34.5 — 11/12/2026
 
 ### Correções

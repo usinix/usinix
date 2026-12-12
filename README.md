@@ -35,8 +35,12 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.34.5** (11/12/2026): o título da janela não fica mais com o nome do documento fechado e
-a faixa não guarda aba de bancada que já saiu.
+**Versão atual: 1.34.6** (12/12/2026): barra de vistas em cima ou embaixo (Preferências), botão de grade
+que desliga as linhas do esboço, árvore que não some mais para o modo sobreposto e mensagens do relatório em
+português.
+
+Na 1.34.5: o título da janela não fica mais com o nome do documento fechado e a faixa não guarda aba de
+bancada que já saiu.
 
 Na 1.34.4: situação do esboço numa pílula centralizada ("Totalmente restrito | 0 livres"), botão "Mais »"
 para as abas que não cabem em tela de 1366 px, e o Detalhe da ligação volta a calcular no CalculiX.
