@@ -201,7 +201,17 @@ def _erros_novos(rel, inicio):
                 ruins.append(l)
         elif any(p in baixo for p in PALAVRAS_ERRO):
             ruins.append(l)
+        elif _ja_traduzida(l):
+            ruins.append(l)          # erro do FreeCAD que o Relatório já mostrou em português
     return ruins
+
+
+def _ja_traduzida(linha):
+    try:
+        import UsinixErros
+        return UsinixErros.foi_traduzida(linha)
+    except Exception:
+        return False
 
 
 def _traduzir(msg):

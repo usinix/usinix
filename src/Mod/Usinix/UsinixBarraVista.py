@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """Usinix: barra de vistas flutuante, pequena, embaixo da vista 3D (como a barra "heads-up" dos outros CAD).
 
-Fica centralizada na parte de baixo de cada vista 3D, por cima do modelo: enquadrar, vistas padrão (com as
-demais num menu), estilo de exibição e plano de corte. Pode ser desligada em Preferências do Usinix
-(parâmetro BarraVista).
+Fica centralizada na parte de baixo de cada vista 3D (ou em cima, parâmetro BarraVistaPosicao = "superior",
+em Preferências › Painel e árvore › Faixa e menus), por cima do modelo: enquadrar, vistas padrão (com as
+demais num menu), estilo de exibição e plano de corte. Pode ser desligada pelo parâmetro BarraVista.
 """
 import os
 
@@ -60,8 +60,17 @@ QFrame#UsinixBarraVista QFrame#UsinixBarraVistaSep { background: #3A4450; }
 """
 
 
+POSICOES = [("inferior", "Embaixo"), ("superior", "Em cima")]
+
+
 def ligada():
     return FreeCAD.ParamGet(PARAM).GetBool("BarraVista", True)
+
+
+def posicao():
+    """"inferior" (padrão) ou "superior"."""
+    p = FreeCAD.ParamGet(PARAM).GetString("BarraVistaPosicao", "inferior")
+    return p if p in dict(POSICOES) else "inferior"
 
 
 def _escuro():
@@ -163,7 +172,8 @@ class BarraVista(QtWidgets.QFrame):
         b.setCheckable(True)
         b.setObjectName("UsinixBotaoGrade")
         # três estados a cada clique: no chão → frontal na tela toda → desligada
-        b.clicked.connect(lambda _on=False: (UsinixGrade.proximo(), UsinixGrade.ajustar_botao(b)))
+        # (dentro de um esboço: liga/desliga a grade do esboço)
+        b.clicked.connect(lambda _on=False: (UsinixGrade.clicar(), UsinixGrade.ajustar_botao(b)))
         self.botoes["Usinix_Grade"] = b
         UsinixGrade.ajustar_botao(b)
         return b
@@ -222,7 +232,10 @@ class BarraVista(QtWidgets.QFrame):
             return
         self.adjustSize()
         x = max(0, (p.width() - self.width()) // 2)
-        y = max(0, p.height() - self.height() - MARGEM)
+        if posicao() == "superior":
+            y = MARGEM
+        else:
+            y = max(0, p.height() - self.height() - MARGEM)
         self.move(x, y)
         self.raise_()
 

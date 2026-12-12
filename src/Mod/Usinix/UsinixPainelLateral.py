@@ -768,6 +768,101 @@ def _voltar_para(dock):
     return True
 
 
+def _tirar_do_sobreposto(mw, d):
+    """Tira um painel do modo sobreposto. O comando do FreeCAD (Std_DockOverlayToggle) age no painel sob o cursor
+    ou, se o cursor não está sobre painel nenhum, no que tem o foco: põe o cursor na barra de status, o foco no
+    painel e roda o comando. Quadro recolhido (só a barrinha de botões aparecendo) é aberto antes."""
+    g = _grupo_da_tela(d)
+    if g is None:
+        return False
+    if not g.isVisible() or not d.isVisible():
+        lado = {"OverlayLeft": "Left", "OverlayRight": "Right", "OverlayTop": "Top",
+                "OverlayBottom": "Bottom"}.get(g.objectName())
+        if lado:
+            FreeCADGui.runCommand("Std_DockOverlayToggle" + lado, 0)
+            QtWidgets.QApplication.processEvents()
+        d.show()
+        QtWidgets.QApplication.processEvents()
+    alvo = d.widget() or d
+    foco = alvo if alvo.focusPolicy() != QtCore.Qt.NoFocus else None
+    if foco is None:
+        for w in alvo.findChildren(QtWidgets.QWidget):
+            if w.isVisible() and w.focusPolicy() != QtCore.Qt.NoFocus:
+                foco = w
+                break
+    if foco is None:
+        alvo.setFocusPolicy(QtCore.Qt.StrongFocus)
+        foco = alvo
+    sb = mw.statusBar()
+    antes = QtGui.QCursor.pos()
+    try:
+        # 1º: cursor sobre o próprio painel (não depende de a janela estar ativa para ter foco)
+        if d.isVisible() and d.width() > 4 and d.height() > 4:
+            pt = d.mapToGlobal(QtCore.QPoint(d.width() // 2, d.height() // 2))
+            w = QtWidgets.QApplication.widgetAt(pt)
+            dono = w
+            while dono is not None and dono is not d:
+                dono = dono.parentWidget()
+            if dono is d:
+                QtGui.QCursor.setPos(pt)
+                QtWidgets.QApplication.processEvents()
+                FreeCADGui.runCommand("Std_DockOverlayToggle", 0)
+                QtWidgets.QApplication.processEvents()
+                if not sobreposto(d):
+                    return True
+        # 2º: cursor fora de qualquer painel (barra de status) e o foco no painel
+        if sb is not None and sb.isVisible():
+            QtGui.QCursor.setPos(sb.mapToGlobal(QtCore.QPoint(sb.width() // 2, sb.height() // 2)))
+            QtWidgets.QApplication.processEvents()
+        try:
+            mw.activateWindow()
+        except Exception:
+            pass
+        foco.setFocus(QtCore.Qt.OtherFocusReason)
+        QtWidgets.QApplication.processEvents()
+        f = QtWidgets.QApplication.focusWidget()
+        while f is not None and f is not d:
+            f = f.parentWidget()
+        if f is d:
+            FreeCADGui.runCommand("Std_DockOverlayToggle", 0)
+            QtWidgets.QApplication.processEvents()
+    finally:
+        QtGui.QCursor.setPos(antes)
+    return not sobreposto(d)
+
+
+def devolver_sobrepostos(mw=None, ds=None):
+    """O painel lateral do Usinix não fica no modo sobreposto do FreeCAD (salvo a Árvore transparente das
+    Preferências). Atalho sem querer ou botão do FreeCAD punham Árvore e Propriedades por cima da vista: a árvore
+    sumia das abas e, recolhido, o quadro deixava só uma barrinha de botões solta na vista. Devolve esses
+    painéis às abas. Retorna quantos voltaram."""
+    mw = mw or FreeCADGui.getMainWindow()
+    if mw is None:
+        return 0
+    ds = ds if ds is not None else docks(mw)
+    voltaram = 0
+    for n in (ARVORE, PROPRIEDADES, APARENCIA, TAREFA):
+        d = ds.get(n)
+        if d is None or not sobreposto(d):
+            continue
+        if n == ARVORE and transparente():
+            continue
+        tent = _estado.setdefault("tentou_sobreposto", {})
+        vezes, quando = tent.get(n, (0, 0.0))
+        agora = time.monotonic()
+        if vezes >= 3 and agora - quando < 10.0:
+            continue            # não deu três vezes: espera 10 s antes de tentar de novo (não a cada ciclo)
+        if vezes >= 3:
+            vezes = 0
+        tent[n] = (vezes + 1, agora)
+        if _tirar_do_sobreposto(mw, d):
+            tent[n] = (0, 0.0)
+            voltaram += 1
+    if voltaram:
+        _estado["juntou"] = False        # refaz as abas no próximo ciclo
+    return voltaram
+
+
 def organizar(no_inicio=False):
     """Chamada a cada 400 ms (UsinixInicio): mantém o painel arrumado. Barata quando nada mudou."""
     if not ligado():
@@ -786,6 +881,13 @@ def organizar(no_inicio=False):
             if not _estado.get("aviso_cartoes"):
                 _estado["aviso_cartoes"] = True
                 FreeCAD.Console.PrintWarning("Usinix: propriedades em cartões: {}\n".format(exc))
+    try:
+        if devolver_sobrepostos(mw, ds):
+            ds = docks(mw)
+    except Exception as exc:
+        if not _estado.get("aviso_sobreposto"):
+            _estado["aviso_sobreposto"] = True
+            FreeCAD.Console.PrintWarning("Usinix: painel sobreposto: {}\n".format(exc))
     _nomear(ds)
     grupo = nas_abas(ds)
     ancora = grupo[0] if grupo else None

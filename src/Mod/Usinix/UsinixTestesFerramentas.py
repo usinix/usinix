@@ -13707,6 +13707,66 @@ class T96BarraDeVistas(unittest.TestCase):
                 FreeCADGui.Control.closeDialog()
             fechar(doc)
 
+    def test_barra_em_cima_pelas_preferencias(self):
+        """1.34.6: Preferências › Faixa e menus › Barra de vistas: embaixo ou em cima, valendo na hora."""
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        from PySide import QtWidgets
+        import UsinixBarraVista as B
+        import UsinixPreferencias as P
+        g = FreeCAD.ParamGet(B.PARAM)
+        antes = g.GetString("BarraVistaPosicao", "")
+        doc = novo_doc("UsinixTesteBarraEmCima")
+        j = None
+
+        def andar():
+            import time
+            fim = time.time() + 0.5
+            while time.time() < fim:
+                QtWidgets.QApplication.processEvents()
+                time.sleep(0.02)
+        try:
+            g.RemString("BarraVistaPosicao")
+            self.assertEqual(B.posicao(), "inferior", "o padrão é embaixo")
+            v = FreeCADGui.getDocument(doc.Name).ActiveView
+            B.instalar_nas_vistas()
+            barra = v.graphicsView().findChild(QtWidgets.QFrame, B.NOME)
+            self.assertIsNotNone(barra)
+            andar()                 # a vista recém-aberta ainda muda de tamanho (painel lateral)
+            j = P.PaginaUsinix(cartoes=("interface",))
+            cb = j.campos["BarraVistaPosicao"]
+            self.assertEqual([cb.itemText(i) for i in range(cb.count())], ["Embaixo", "Em cima"])
+            self.assertEqual(cb.currentIndex(), 0)
+            # (o invólucro Python da vista perde a validade depois de processEvents: usa o pai da barra)
+            self.assertGreater(barra.geometry().top(), barra.parentWidget().height() / 2, "padrão: embaixo")
+            cb.setCurrentIndex(1)
+            andar()
+            self.assertEqual(g.GetString("BarraVistaPosicao", ""), "superior")
+            geo = barra.geometry()
+            self.assertEqual(geo.top(), B.MARGEM, "a barra não subiu na hora")
+            self.assertAlmostEqual(geo.center().x(), barra.parentWidget().width() / 2, delta=3)
+            # continua em cima depois de redimensionar a vista
+            barra._reposicionar_se_vivo()
+            self.assertLess(barra.geometry().bottom(), barra.parentWidget().height() / 2)
+            # a página reaberta mostra a escolha gravada
+            j.close()
+            j = P.PaginaUsinix(cartoes=("interface",))
+            self.assertEqual(j.campos["BarraVistaPosicao"].currentIndex(), 1)
+            j.campos["BarraVistaPosicao"].setCurrentIndex(0)
+            andar()
+            self.assertGreater(barra.geometry().top(), barra.parentWidget().height() / 2, "não voltou para baixo")
+            # valor estranho no parâmetro cai no padrão
+            g.SetString("BarraVistaPosicao", "lado")
+            self.assertEqual(B.posicao(), "inferior")
+        finally:
+            if j is not None:
+                j.close()
+            if antes:
+                g.SetString("BarraVistaPosicao", antes)
+            else:
+                g.RemString("BarraVistaPosicao")
+            fechar(doc)
+
 
 class T97CatalogoDePerfis(unittest.TestCase):
     """Seleção de perfil como catálogo: miniaturas na lista, prévia com cotas, detalhes técnicos e perfil
@@ -25928,6 +25988,46 @@ class T198Achados1341(unittest.TestCase):
         for texto in visto:
             self.assertNotIn("Wire is not closed", texto)
 
+    def test_66_relatorio_em_portugues(self):
+        """1.34.6: na bateria da 1.34.5 o "Extrusao: Wire is not closed." ainda aparecia no Relatório (o log do
+        FreeCAD). Agora a mensagem entra lá em português, e o aviso do clique continua vendo a falha."""
+        import Part
+        import UsinixErros
+        import UsinixAvisoClique
+        rel = UsinixErros.ligar_relatorio()
+        self.assertIsNotNone(rel, "o Relatório não foi encontrado")
+        self.assertTrue(rel.property("usinix_pt"))
+        inicio = len(rel.toPlainText())
+        V = FreeCAD.Vector
+        doc = self._doc("AbertoRelatorio")
+        corpo = doc.addObject("PartDesign::Body", "Body")
+        sk = corpo.newObject("Sketcher::SketchObject", "Sketch")
+        sk.Label = "PerfilRel"
+        sk.AttachmentSupport = [(corpo.Origin.OriginFeatures[3], "")]
+        sk.MapMode = "FlatFace"
+        sk.addGeometry(Part.LineSegment(V(0, 0), V(40, 0)))
+        sk.addGeometry(Part.LineSegment(V(40, 0), V(40, 25)))
+        pad = corpo.newObject("PartDesign::Pad", "Pad")
+        pad.Profile = sk
+        doc.recompute()
+        # e uma linha escrita direto, como o FreeCAD faz, com prefixo de operação
+        FreeCAD.Console.PrintError("Extrusao: Wire is not closed.\n")
+        FreeCAD.Console.PrintWarning("Chanfro: Invalid edge link: Edge1\n")
+        self._esp(30)
+        novo = rel.toPlainText()[inicio:]
+        self.assertNotIn("Wire is not closed", novo)
+        self.assertNotIn("Invalid edge link", novo)
+        self.assertIn("Extrusao: O perfil do esboço está aberto", novo)
+        self.assertIn('"PerfilRel"', novo, "diz qual esboço tem o contorno aberto")
+        self.assertIn("Chanfro: Aresta escolhida inválida.: Edge1", novo)
+        ruins = UsinixAvisoClique._erros_novos(rel, inicio)
+        self.assertTrue(any("perfil do esboço está aberto" in r for r in ruins),
+                        "o aviso do clique deixou de perceber a falha: %r" % ruins)
+        # mensagem que não é erro conhecido fica como está
+        FreeCAD.Console.PrintMessage("Usinix teste: linha qualquer sem tradução\n")
+        self._esp(20)
+        self.assertIn("linha qualquer sem tradução", rel.toPlainText()[inicio:])
+
     # ---------------------------------------------------------------- 64 e 65: esboço no corpo
     def test_64_esboco_do_inicio_nasce_numa_peca(self):
         import UsinixInicio
@@ -26412,6 +26512,110 @@ class T200Achados1343(unittest.TestCase):
         self._esp(0.5)
         self.assertNotIn("UsinixTesteTituloA", mw.windowTitle(), "o título ficou com o documento fechado")
         self.assertIn("Usinix", mw.windowTitle())
+
+
+class T201Achados1345(unittest.TestCase):
+    """1.34.6: no esboço o botão Grade não apagava as linhas (era a grade do próprio esboço) e, com o painel
+    lateral no modo sobreposto do FreeCAD, a Árvore sumia das abas e ficava uma barrinha de botões solta na vista
+    ("não consigo desativar as linhas e fica uns botões flutuantes", "e a árvore sumiu")."""
+
+    def setUp(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        self.g = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/Sketcher/General")
+        self.grade_antes = self.g.GetBool("ShowGrid", True)
+        self.doc = None
+
+    def tearDown(self):
+        try:
+            if FreeCADGui.ActiveDocument is not None and FreeCADGui.ActiveDocument.getInEdit():
+                FreeCADGui.ActiveDocument.resetEdit()
+        except Exception:
+            pass
+        if FreeCADGui.Control.activeDialog():
+            FreeCADGui.Control.closeDialog()
+        self.g.SetBool("ShowGrid", self.grade_antes)
+        if self.doc is not None:
+            fechar(self.doc)
+
+    def _esp(self, s=0.6):
+        import time
+        fim = time.time() + s
+        while time.time() < fim:
+            QtWidgets.QApplication.processEvents()
+            time.sleep(0.02)
+
+    def _esboco(self, nome):
+        import Part
+        self.doc = novo_doc(nome)
+        corpo = self.doc.addObject("PartDesign::Body", "Body")
+        sk = corpo.newObject("Sketcher::SketchObject", "Sketch")
+        sk.AttachmentSupport = [(corpo.Origin.OriginFeatures[3], "")]
+        sk.MapMode = "FlatFace"
+        sk.addGeometry(Part.LineSegment(FreeCAD.Vector(0, 0, 0), FreeCAD.Vector(20, 0, 0)))
+        self.doc.recompute()
+        return sk
+
+    def test_grade_do_esboco_pelo_botao(self):
+        import UsinixBarraVista as B
+        import UsinixGrade as G
+        sk = self._esboco("UsinixTesteGradeEsboco")
+        grade_3d = G.modo()
+        sk.ViewObject.ShowGrid = True
+        FreeCADGui.ActiveDocument.setEdit(sk.Name)
+        self._esp(1.5)
+        self.assertIs(G.esboco_em_edicao(), sk)
+        B.instalar_nas_vistas()
+        b = FreeCADGui.getDocument(self.doc.Name).ActiveView.graphicsView().findChild(
+            QtWidgets.QToolButton, "UsinixBotaoGrade")
+        self.assertIsNotNone(b, "a barra de vistas não tem o botão Grade")
+        G.ajustar_botao(b)
+        self.assertTrue(b.isChecked(), "no esboço com grade, o botão fica marcado")
+        self.assertIn("Grade do esboço", b.toolTip())
+        b.click()
+        self._esp(0.3)
+        self.assertFalse(sk.ViewObject.ShowGrid, "o clique não desligou as linhas do esboço")
+        self.assertFalse(b.isChecked())
+        self.assertFalse(self.g.GetBool("ShowGrid", True), "o próximo esboço segue a escolha")
+        self.assertEqual(G.modo(), grade_3d, "a grade 3D não muda por baixo")
+        b.click()
+        self._esp(0.3)
+        self.assertTrue(sk.ViewObject.ShowGrid)
+        self.assertTrue(b.isChecked())
+        # fora do esboço o botão volta a ser o da grade 3D
+        FreeCADGui.ActiveDocument.resetEdit()
+        self._esp(0.8)
+        self.assertIsNone(G.esboco_em_edicao())
+        G.ajustar_botao(b)
+        self.assertNotIn("Grade do esboço", b.toolTip())
+
+    def test_painel_nao_fica_sobreposto(self):
+        import UsinixPainelLateral as PL
+        if not PL.ligado():
+            self.skipTest("painel lateral único desligado")
+        if PL.transparente():
+            self.skipTest("árvore transparente ligada nas Preferências")
+        sk = self._esboco("UsinixTestePainelSobreposto")
+        self._esp(1.5)
+        mw = FreeCADGui.getMainWindow()
+        arv = PL.docks(mw)[PL.ARVORE]
+        # o que acontecia: Árvore no modo sobreposto e o quadro recolhido (só a barrinha de botões aparecendo)
+        PL._apertar_cursor_em(arv, "Std_DockOverlayToggle")
+        FreeCADGui.runCommand("Std_DockOverlayToggleLeft", 0)
+        QtWidgets.QApplication.processEvents()
+        FreeCADGui.ActiveDocument.setEdit(sk.Name)
+        self._esp(3)
+        ds = PL.docks(mw)
+        for n in (PL.ARVORE, PL.PROPRIEDADES):
+            self.assertFalse(PL.sobreposto(ds[n]), "%s continuou no modo sobreposto" % n)
+        bar = PL.barra_de_abas(mw)
+        self.assertIsNotNone(bar, "o painel lateral ficou sem abas")
+        abas = [bar.tabText(i) for i in range(bar.count())]
+        self.assertIn("Árvore", abas, "a árvore sumiu das abas: %r" % abas)
+        soltos = [w.objectName() for w in mw.findChildren(QtWidgets.QWidget)
+                  if w.metaObject().className() in ("Gui::OverlayTitleBar", "Gui::OverlayToolButton")
+                  and w.isVisible()]
+        self.assertEqual(soltos, [], "botões do modo sobreposto soltos na vista")
 
 
 class _ColetorDeJanelas(QtCore.QObject):

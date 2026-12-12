@@ -61,6 +61,50 @@ def proximo():
     return definir_modo({DESLIGADA: CHAO, CHAO: TELA, TELA: DESLIGADA}[modo()])
 
 
+SKETCHER_GERAL = "User parameter:BaseApp/Preferences/Mod/Sketcher/General"
+
+
+def esboco_em_edicao():
+    """O esboço aberto para edição (as linhas quadriculadas dele são a grade do próprio esboço), ou None."""
+    if FreeCADGui is None:
+        return None
+    try:
+        gd = FreeCADGui.ActiveDocument
+        vp = gd.getInEdit() if gd is not None else None
+        o = getattr(vp, "Object", None)
+        if o is not None and o.isDerivedFrom("Sketcher::SketchObject"):
+            return o
+    except Exception:
+        pass
+    return None
+
+
+def grade_do_esboco(sk):
+    try:
+        return bool(sk.ViewObject.ShowGrid)
+    except Exception:
+        return False
+
+
+def alternar_grade_do_esboco(sk, ligar=None):
+    """Liga/desliga a grade do esboço em edição; vale também para os próximos esboços (preferência do Esboço)."""
+    on = (not grade_do_esboco(sk)) if ligar is None else bool(ligar)
+    sk.ViewObject.ShowGrid = on
+    FreeCAD.ParamGet(SKETCHER_GERAL).SetBool("ShowGrid", on)
+    return on
+
+
+def clicar():
+    """Clique no botão Grade: dentro de um esboço liga/desliga a grade do esboço (1.34.6: "não consigo desativar
+    as linhas" — o botão mexia só na grade 3D, por baixo); fora dele, chão → frontal → desligada."""
+    sk = esboco_em_edicao()
+    if sk is not None:
+        alternar_grade_do_esboco(sk)
+        _atualizar_botao()
+        return
+    proximo()
+
+
 def passo_para(tamanho, celulas=20):
     """Passo da série 1-2-5 (mm) que dá cerca de `celulas` quadrados no tamanho do modelo."""
     alvo = max(float(tamanho), 1.0) / float(celulas)
@@ -430,7 +474,21 @@ def _fmt(p):
 
 
 def ajustar_botao(b):
-    """Botão (marcado = ligada; ícone diferente na frontal) e dica com o tamanho do quadrado."""
+    """Botão (marcado = ligada; ícone diferente na frontal) e dica com o tamanho do quadrado. Dentro de um
+    esboço, mostra a grade do esboço."""
+    sk = esboco_em_edicao()
+    if sk is not None:
+        on = grade_do_esboco(sk)
+        if b.isChecked() != on:
+            b.blockSignals(True)
+            b.setChecked(on)
+            b.blockSignals(False)
+        if b.property("grade_modo") != -1:
+            b.setProperty("grade_modo", -1)
+            b.setIcon(_icone("grade.svg"))
+        b.setToolTip("Grade do esboço: %s.\nClique para %s." % (("ligada", "desligar") if on else
+                                                                ("desligada", "ligar")))
+        return
     m = modo()
     on = m != DESLIGADA
     p = passo_atual()
@@ -505,7 +563,7 @@ class CmdGrade:
         return True
 
     def Activated(self):
-        proximo()
+        clicar()
 
 
 def install():

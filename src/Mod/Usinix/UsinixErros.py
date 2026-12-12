@@ -362,7 +362,92 @@ try:
 except ImportError:  # pragma: no cover
     FiltroAvisos = None
 
-_estado = {"filtro": None}
+_estado = {"filtro": None, "relatorio": None, "ocupado": False, "desde": None}
+
+
+def foi_traduzida(linha):
+    """A linha (do Relatório) já traz uma das mensagens de erro em português?"""
+    return bool(linha) and any(pt in linha for pt in set(ERROS.values()))
+
+
+def _relatorio():
+    try:
+        import FreeCADGui
+        mw = FreeCADGui.getMainWindow()
+    except Exception:
+        return None
+    if mw is None:
+        return None
+    for w in mw.findChildren(QtWidgets.QTextEdit):
+        if w.metaObject().className() == "Gui::DockWnd::ReportOutput" or w.objectName() == "ReportOutput":
+            return w
+    return None
+
+
+def _traduzir_relatorio():
+    """Troca, nas linhas novas do Relatório, as mensagens de erro conhecidas pelo português (mantém a cor)."""
+    rel, desde = _estado["relatorio"], _estado["desde"]
+    _estado["desde"] = None
+    if rel is None or desde is None:
+        return
+    try:
+        import shiboken6
+        if not shiboken6.isValid(rel):
+            _estado["relatorio"] = None
+            return
+    except ImportError:
+        pass
+    chaves = [en for en in sorted(ERROS, key=len, reverse=True) if len(en) >= 12]
+    doc = rel.document()
+    _estado["ocupado"] = True
+    try:
+        bloco = doc.findBlock(max(0, desde))
+        while bloco.isValid():
+            texto = bloco.text()
+            for en in chaves:
+                i = texto.find(en)
+                while i >= 0:
+                    if en in PERFIL_ABERTO:
+                        onde = onde_esta_aberto()
+                        pt = ERROS[en] + ((" " + onde) if onde else "")
+                    else:
+                        pt = ERROS[en]
+                    cur = QtGui.QTextCursor(doc)
+                    cur.setPosition(bloco.position() + i)
+                    cur.setPosition(bloco.position() + i + len(en), QtGui.QTextCursor.KeepAnchor)
+                    fmt = cur.charFormat()
+                    cur.insertText(pt, fmt)
+                    texto = bloco.text()
+                    i = texto.find(en)
+            bloco = bloco.next()
+    finally:
+        _estado["ocupado"] = False
+
+
+def ligar_relatorio():
+    """Relatório (Report view): as mensagens de erro das operações chegam em inglês direto do FreeCAD; troca
+    pelo português assim que entram (66: "Extrusao: Wire is not closed.")."""
+    rel = _relatorio()
+    if rel is None:
+        return None
+    if rel.property("usinix_pt"):
+        return rel
+    rel.setProperty("usinix_pt", True)
+    _estado["relatorio"] = rel
+
+    def mudou(pos, _removidos, adicionados):
+        if _estado["ocupado"] or adicionados <= 0:
+            return
+        if _estado["desde"] is None:
+            _estado["desde"] = pos
+            QtCore.QTimer.singleShot(0, _traduzir_relatorio)
+        else:
+            _estado["desde"] = min(_estado["desde"], pos)
+    rel.document().contentsChange.connect(mudou)
+    # o que já estava escrito antes de ligar
+    _estado["desde"] = 0
+    _traduzir_relatorio()
+    return rel
 
 
 def instalar():
@@ -376,6 +461,11 @@ def instalar():
     _estado["filtro"] = f
     try:
         f.ligar_listas()
+    except Exception:
+        pass
+    try:
+        if ligar_relatorio() is None:
+            QtCore.QTimer.singleShot(3000, ligar_relatorio)   # o Relatório ainda não foi criado
     except Exception:
         pass
     return f

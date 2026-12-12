@@ -143,7 +143,8 @@ CARTOES = {
         ("lista", "NaviCube", "CornerNaviCube", 1, "Canto do cubo de navegação",
          [(0, "Superior esquerdo"), (1, "Superior direito"), (2, "Inferior esquerdo"), (3, "Inferior direito")],
          "int")], None),
-    "interface": ("Faixa e menus", "lista", [("ubool", k, d, r) for k, r, d, _x in INTERFACE], None),
+    "interface": ("Faixa e menus", "lista", [("ubool", k, d, r) for k, r, d, _x in INTERFACE]
+                  + [("especial", "barra_vista")], None),
     "arvore_sel": ("Árvore", "arvore", [
         ("bool", "TreeView", "SyncSelection", True, "Abrir a árvore até o item clicado na vista 3D"),
         ("bool", "TreeView", "PreSelection", True, "Destacar na vista 3D o item sob o cursor na árvore"),
@@ -383,6 +384,21 @@ class PaginaUsinix(QtWidgets.QWidget):
         cb.currentIndexChanged.connect(mudar)
         c.linha("Câmera", cb)
         self.campos["View/Orthographic"] = cb
+
+    def _esp_barra_vista(self, c):
+        """Barra de vistas flutuante: embaixo ou em cima da vista 3D (vale na hora)."""
+        import UsinixBarraVista as B
+        cb = self._lista(B.POSICOES, B.posicao())
+
+        def mudar(i):
+            _p().SetString("BarraVistaPosicao", B.POSICOES[i][0])
+            try:
+                B.instalar_nas_vistas()
+            except Exception as exc:
+                FreeCAD.Console.PrintWarning("Usinix: barra de vistas: {}\n".format(exc))
+        cb.currentIndexChanged.connect(mudar)
+        c.linha("Barra de vistas (flutuante)", cb)
+        self.campos["BarraVistaPosicao"] = cb
 
     def _esp_dxf_modo(self, c):
         """Como importar DXF: o importador lê DxfImportMode e a página antiga, quatro chaves de rádio."""
