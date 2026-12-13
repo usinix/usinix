@@ -133,15 +133,42 @@ def caixa_r(dx, dy, dz, r, x=0, y=0, z=0, centro=True):
     return arred(caixa(dx, dy, dz, x, y, z, centro), min(r, 0.45 * min(dx, dy, dz)))
 
 
+def cortar(sh, ferramentas):
+    """Corta várias ferramentas num corte só (um corte por ferramenta custava o mesmo que a peça inteira a cada
+    vez). Se o corte junto der forma inválida, volta a cortar uma a uma."""
+    if not ferramentas:
+        return sh
+    try:
+        novo = sh.cut(ferramentas)
+        if novo.isValid() and not novo.isNull():
+            return novo
+    except Exception:
+        pass
+    for f in ferramentas:
+        sh = sh.cut(f)
+    return sh
+
+
 def sextavado(s, h, base=(0, 0, 0), eixo=(0, 0, 1)):
-    """Prisma sextavado de medida s entre faces (cabeça de parafuso, porca), chanfrado em cima."""
+    """Prisma sextavado de medida s entre faces (cabeça de parafuso, porca), chanfrado em cima. O prisma de cada
+    medida é feito uma vez só (o chanfro é a parte cara, e um flange tem dezenas de porcas iguais)."""
+    chave = (round(s, 6), round(h, 6))
+    sol = _SEXTAVADOS.get(chave)
+    if sol is None:
+        sol = _SEXTAVADOS[chave] = _sextavado_na_origem(s, h)
+    return orientar(sol, base, eixo)
+
+
+_SEXTAVADOS = {}
+
+
+def _sextavado_na_origem(s, h):
     import Part
     rr = s / math.sqrt(3.0)
     pts = [_V(rr * math.cos(math.radians(60 * i + 30)), rr * math.sin(math.radians(60 * i + 30)), 0)
            for i in range(6)]
     sol = Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(_V(0, 0, h))
-    sol = chanfro(sol, min(h * 0.25, s * 0.08), lambda e: abs(e.BoundBox.ZMin - h) < 1e-6 and e.BoundBox.ZLength < 1e-6)
-    return orientar(sol, base, eixo)
+    return chanfro(sol, min(h * 0.25, s * 0.08), lambda e: abs(e.BoundBox.ZMin - h) < 1e-6 and e.BoundBox.ZLength < 1e-6)
 
 
 def furos_em_circulo(n, R, ang0=0.0):
@@ -205,8 +232,8 @@ def motor_partes(H, A, B, D, E, L, cor="maquina", com_pes=True, z_eixo=None):
     xt = x0 + lc * 0.78
     tv = revolver([(0, 0), (rc * 1.02, 0), (rc * 1.02, lc * 0.17), (rc * 0.8, lc * 0.21), (0, lc * 0.21)],
                   base=(xt, 0, H), eixo=(1, 0, 0))
-    for k in range(3):
-        tv = tv.cut(toro(rc * (0.25 + 0.2 * k), rc * 0.03, c=(xt + lc * 0.21, 0, H), eixo=(1, 0, 0)))
+    tv = cortar(tv, [toro(rc * (0.25 + 0.2 * k), rc * 0.03, c=(xt + lc * 0.21, 0, H), eixo=(1, 0, 0))
+                     for k in range(3)])
     partes.append((tv, "escuro"))
     # ponta de eixo com rasgo de chaveta
     eixo = cilindro(D / 2.0, E + lc * 0.02, base=(x0 - E, 0, H), eixo=(1, 0, 0))
@@ -220,8 +247,8 @@ def motor_partes(H, A, B, D, E, L, cor="maquina", com_pes=True, z_eixo=None):
         pes = Hc * 0.14
         for s in (-1, 1):
             pe = caixa_r(B + 0.45 * Hc, 0.22 * Hc, pes, pes * 0.3, x=lc * 0.45, y=s * A / 2.0, z=0)
-            for xx in (lc * 0.45 - B / 2.0, lc * 0.45 + B / 2.0):
-                pe = pe.cut(cilindro(Hc * 0.05, pes + 2, base=(xx, s * A / 2.0, -1)))
+            pe = cortar(pe, [cilindro(Hc * 0.05, pes + 2, base=(xx, s * A / 2.0, -1))
+                             for xx in (lc * 0.45 - B / 2.0, lc * 0.45 + B / 2.0)])
             partes.append((pe, cor))
         # sapata fundida: une os pés à carcaça
         sap = caixa(lc * 0.52, A + 0.1 * Hc, H - pes, x=lc * 0.45, z=pes * 0.5)
@@ -403,9 +430,11 @@ def _flanges(dn, face, eixo_x=True):
     for lado, x in ((-1, -face / 2.0), (1, face / 2.0 - e)):
         fl = cilindro(Df / 2.0, e, base=(x, 0, 0), eixo=(1, 0, 0))
         fl = arred(fl, e * 0.15, lambda ed: ed.BoundBox.YLength > Df * 0.9)
-        for (yy, zz) in furos_em_circulo(nf, pcd / 2.0, math.pi / nf):
-            fl = fl.cut(cilindro(df / 2.0, e + 2, base=(x - 1, yy, zz), eixo=(1, 0, 0)))
-        fl = fl.cut(cilindro(dn / 2.0, e + 2, base=(x - 1, 0, 0), eixo=(1, 0, 0)))
+        # furação e passagem num corte só (um corte por furo custava o mesmo que o flange inteiro)
+        furos = [cilindro(df / 2.0, e + 2, base=(x - 1, yy, zz), eixo=(1, 0, 0))
+                 for (yy, zz) in furos_em_circulo(nf, pcd / 2.0, math.pi / nf)]
+        furos.append(cilindro(dn / 2.0, e + 2, base=(x - 1, 0, 0), eixo=(1, 0, 0)))
+        fl = cortar(fl, furos)
         partes.append((fl, "escuro"))
         # ressalto da face, com a passagem
         xr = -face / 2.0 - 2 if lado < 0 else face / 2.0
@@ -546,8 +575,8 @@ def caldeira(kgh):
     zch = zc + r * 0.9
     partes.append((cilindro(D * 0.14, D * 0.32, base=(xc, 0, zch)), "escuro"))
     fl = cilindro(D * 0.2, D * 0.03, base=(xc, 0, zch + D * 0.32))
-    for (xx, yy) in furos_em_circulo(8, D * 0.17):
-        fl = fl.cut(cilindro(D * 0.01, D * 0.05, base=(xc + xx, yy, zch + D * 0.31)))
+    fl = cortar(fl, [cilindro(D * 0.01, D * 0.05, base=(xc + xx, yy, zch + D * 0.31))
+                     for (xx, yy) in furos_em_circulo(8, D * 0.17)])
     partes.append((fl, "escuro"))
     # boca de visita, válvulas de segurança com alavanca, tomada de vapor com flange
     partes.append((caixa_r(D * 0.26, D * 0.2, D * 0.06, D * 0.03, x=-L * 0.25, z=zc + r * 0.97), "cinza"))
@@ -628,8 +657,7 @@ def trole(faixa):
         baixo = faixa_z(-200, zb2).extrude(_V(0, t, 0))
         baixo.translate(_V(0, s * yi - t / 2.0, 0))
         placa = cima.fuse(meio).fuse(baixo).removeSplitter()
-        for (x, z, r) in furos:
-            placa = placa.cut(cilindro(r, 400, base=(x, -200, z), eixo=(0, 1, 0)))
+        placa = cortar(placa, [cilindro(r, 400, base=(x, -200, z), eixo=(0, 1, 0)) for (x, z, r) in furos])
         partes.append((placa, "amarelo"))
 
         def y_em(z):
@@ -691,10 +719,9 @@ def frl(rosca):
         else:
             # regulador: manopla raiada e manômetro na frente
             man = cilindro(w * 0.3, w * 0.5, base=(x, 0, w * 2.9))
-            for k in range(12):
-                a = 2 * math.pi * k / 12
-                man = man.cut(cilindro(w * 0.03, w * 0.5, base=(x + w * 0.3 * math.cos(a), w * 0.3 * math.sin(a),
-                                                                 w * 2.9)))
+            man = cortar(man, [cilindro(w * 0.03, w * 0.5, base=(x + w * 0.3 * math.cos(2 * math.pi * k / 12),
+                                                                 w * 0.3 * math.sin(2 * math.pi * k / 12), w * 2.9))
+                               for k in range(12)])
             partes.append((arred(man, w * 0.04, lambda e: e.BoundBox.ZMin > w * 3.3), "escuro"))
             partes.append((cilindro(w * 0.3, w * 0.12, base=(x, -w / 2, w * 2.45), eixo=(0, -1, 0)), "escuro"))
             partes.append((cilindro(w * 0.26, w * 0.02, base=(x, -w / 2 - w * 0.12, w * 2.45), eixo=(0, -1, 0)),
@@ -882,9 +909,8 @@ def bomba(dn):
     partes = []
     # base em perfil U com furos de chumbador
     base = caixa(900 * k, 300 * k, 60 * k, x=150 * k, z=0).cut(caixa(880 * k, 280 * k, 52 * k, x=150 * k, z=-1))
-    for xx in (-280 * k, 580 * k):
-        for yy in (-120 * k, 120 * k):
-            base = base.cut(cilindro(9 * k, 70 * k, base=(xx, yy, -2)))
+    base = cortar(base, [cilindro(9 * k, 70 * k, base=(xx, yy, -2))
+                         for xx in (-280 * k, 580 * k) for yy in (-120 * k, 120 * k)])
     partes.append((base, "escuro"))
     zc = 60 * k + 160 * k
     # voluta em caracol (anel excêntrico) e tampa
@@ -899,15 +925,15 @@ def bomba(dn):
     partes.append((cilindro(dn / 2.0 + 8, 140 * k, base=(sx, 0, zc), eixo=(-1, 0, 0)), "maquina"))
     Dfs = dn * 1.9 + 60
     fl = cilindro(Dfs / 2.0, 16 * k, base=(sx - 140 * k, 0, zc), eixo=(-1, 0, 0))
-    for (yy, zz) in furos_em_circulo(4, Dfs * 0.39, math.pi / 4):
-        fl = fl.cut(cilindro(8 * k, 20 * k, base=(sx - 135 * k, yy, zc + zz), eixo=(-1, 0, 0)))
+    fl = cortar(fl, [cilindro(8 * k, 20 * k, base=(sx - 135 * k, yy, zc + zz), eixo=(-1, 0, 0))
+                     for (yy, zz) in furos_em_circulo(4, Dfs * 0.39, math.pi / 4)])
     partes.append((fl, "maquina"))
     zr = zc + 170 * k
     partes.append((cilindro(dn * 0.4 + 8, 90 * k, base=(-65 * k, 0, zr)), "maquina"))
     Dfr = dn * 1.6 + 60
     fl = cilindro(Dfr / 2.0, 16 * k, base=(-65 * k, 0, zr + 90 * k))
-    for (xx, yy) in furos_em_circulo(4, Dfr * 0.39, math.pi / 4):
-        fl = fl.cut(cilindro(8 * k, 20 * k, base=(-65 * k + xx, yy, zr + 88 * k)))
+    fl = cortar(fl, [cilindro(8 * k, 20 * k, base=(-65 * k + xx, yy, zr + 88 * k))
+                     for (xx, yy) in furos_em_circulo(4, Dfr * 0.39, math.pi / 4)])
     partes.append((fl, "maquina"))
     # suporte de mancal, protetor do acoplamento e motor aletado
     partes.append((caixa_r(110 * k, 130 * k, 150 * k, 10 * k, x=30 * k, z=60 * k), "maquina"))
@@ -966,9 +992,8 @@ def rolamento(tam):
     esferas = [esfera(re, (rp * math.cos(2 * math.pi * i / n), rp * math.sin(2 * math.pi * i / n), B / 2.0))
                for i in range(n)]
     gaiola = tubo(rp + re * 0.25, rp - re * 0.25, re * 0.5, base=(0, 0, B / 2.0 - re * 1.05))
-    for i in range(n):
-        gaiola = gaiola.cut(esfera(re * 1.02, (rp * math.cos(2 * math.pi * i / n),
-                                               rp * math.sin(2 * math.pi * i / n), B / 2.0)))
+    gaiola = cortar(gaiola, [esfera(re * 1.02, (rp * math.cos(2 * math.pi * i / n),
+                                                rp * math.sin(2 * math.pi * i / n), B / 2.0)) for i in range(n)])
     return [(ext, "metal"), (inn, "metal"), (Part.makeCompound(esferas), "aco"), (gaiola, "laranja")], {
         "Rolamento": cod, "Furo d": "%d mm" % d, "Diâmetro externo D": "%d mm" % D, "Largura B": "%d mm" % B,
         "Medidas": "d, D e B conferidas em duas fontes; desenho simplificado"}
@@ -1300,9 +1325,8 @@ def abrigo(tam):
         xm = (i - (n - 1) / 2.0) * (l / n)
         rr = min(a, l / n) * 0.33
         rolo = tubo(rr, rr * 0.35, p * 0.45, base=(xm, -p * 0.25, z0 + a * 0.42), eixo=(0, -1, 0))
-        for k in range(1, 5):
-            rolo = rolo.cut(tubo(rr * (0.35 + 0.16 * k) + 1.2, rr * (0.35 + 0.16 * k) - 1.2, p * 0.5,
-                                 base=(xm, -p * 0.2, z0 + a * 0.42), eixo=(0, -1, 0)))
+        rolo = cortar(rolo, [tubo(rr * (0.35 + 0.16 * k) + 1.2, rr * (0.35 + 0.16 * k) - 1.2, p * 0.5,
+                                  base=(xm, -p * 0.2, z0 + a * 0.42), eixo=(0, -1, 0)) for k in range(1, 5)])
         partes.append((rolo, "branco"))
         partes.append((cone(14, 8, 220, base=(xm - rr * 0.6, -p * 0.75, z0 + 60), eixo=(1, 0, 0.15)), "metal"))
     partes.append((caixa(160, 10, 18, x=l / 2 - 120, y=-p * 0.7, z=z0 + 25), "escuro"))
@@ -1375,8 +1399,7 @@ def talha_cabo(cap):
     partes = []
     # tambor ranhurado
     tamb = cilindro(Rt, Lt, base=(-Lt / 2, 0, zc), eixo=(1, 0, 0))
-    for i in range(1, 16):
-        tamb = tamb.cut(toro(Rt, 5 * k, c=(-Lt / 2 + i * Lt / 16.0, 0, zc), eixo=(1, 0, 0)))
+    tamb = cortar(tamb, [toro(Rt, 5 * k, c=(-Lt / 2 + i * Lt / 16.0, 0, zc), eixo=(1, 0, 0)) for i in range(1, 16)])
     partes.append((tamb, "metal"))
     # motor de elevação aletado de um lado, redutor do outro
     mp = motor_partes(110 * k, 0, 0, 30 * k, 10, 420 * k, cor="amarelo", com_pes=False, z_eixo=0)
@@ -1676,8 +1699,7 @@ def _flange_local(r, t, parafusos=False):
     n = 4 if r < 50 else (8 if r < 130 else 12)
     rf, rp, rh = r * 1.9, r * 1.45, max(5.0, r * 0.13)
     anel = cilindro(rf, t).cut(cilindro(r * 0.86, t + 2, base=(0, 0, -1)))
-    for (x, y) in furos_em_circulo(n, rp, math.pi / n):
-        anel = anel.cut(cilindro(rh, t + 2, base=(x, y, -1)))
+    anel = cortar(anel, [cilindro(rh, t + 2, base=(x, y, -1)) for (x, y) in furos_em_circulo(n, rp, math.pi / n)])
     res = [anel]
     if parafusos:
         for (x, y) in furos_em_circulo(n, rp, math.pi / n):

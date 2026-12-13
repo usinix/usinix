@@ -145,6 +145,41 @@ def guardar_ia(caso):
     caso.addCleanup(religar)
 
 
+def _laco_que_engole_erro(seg):
+    """Para o teste do tempo máximo do executar_python (achado 76)."""
+    t0 = time.time()
+    while time.time() - t0 < seg:
+        try:
+            abs(-1)
+            os.path.join("a", "b")
+        except Exception:
+            pass
+
+
+def _bateria_lenta():
+    import io
+
+    class _Lentos(unittest.TestCase):
+        def test_1(self):
+            _laco_que_engole_erro(3)
+
+        def test_2(self):
+            _laco_que_engole_erro(3)
+
+        def test_3(self):
+            _laco_que_engole_erro(3)
+    unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(unittest.TestLoader().loadTestsFromTestCase(_Lentos))
+
+
+def pasta_testes():
+    """Pasta própria para os arquivos dos testes. Ao regravar um arquivo, o FreeCAD varre a pasta inteira atrás das
+    cópias .FCBak; na pasta temporária do Windows, com centenas de milhares de itens de outros programas, um saveAs
+    levava 45 s (T24 no PC do Ronne, 13/12/2026)."""
+    p = os.path.join(tempfile.gettempdir(), "usinix-testes")
+    os.makedirs(p, exist_ok=True)
+    return p
+
+
 def novo_doc(nome):
     return FreeCAD.newDocument(nome)
 
@@ -1365,7 +1400,7 @@ class T17Estrutura(unittest.TestCase):
     def test_salvar_e_reabrir(self):
         import UsinixEstrutura
         sk, est, bs = self._quadro()
-        caminho = os.path.join(tempfile.gettempdir(), "usinix_teste_estrutura.FCStd")
+        caminho = os.path.join(pasta_testes(), "usinix_teste_estrutura.FCStd")
         self.doc.saveAs(caminho)
         nome = self.doc.Name
         FreeCAD.closeDocument(nome)
@@ -2011,7 +2046,7 @@ class T24EstruturaExtras(unittest.TestCase):
         est, bs = self._quadro(perfil=TQ50, uniao="Topo")
         X.criar_reforco(bs[0], bs[1])
         X.criar_solda([bs[0], bs[1]])
-        caminho = os.path.join(tempfile.gettempdir(), "usinix_teste_extras.FCStd")
+        caminho = os.path.join(pasta_testes(), "usinix_teste_extras.FCStd")
         self.doc.saveAs(caminho)
         nome = self.doc.Name
         FreeCAD.closeDocument(nome)
@@ -22053,6 +22088,13 @@ class T163PorticoComTirantes(unittest.TestCase):
             self.assertLess(time.time() - t0, 5.0)
             r = UsinixIA.FERRAMENTAS["executar_python"]["funcao"](codigo="resultado = 2 + 2")
             self.assertEqual(r["resultado"], 4)
+            # achado 76: código que engole o erro (ou uma bateria de testes) seguia rodando depois do tempo
+            for cod in ("import UsinixTestesFerramentas as T\nT._laco_que_engole_erro(8)",
+                        "import UsinixTestesFerramentas as T\nT._bateria_lenta()"):
+                t0 = time.time()
+                with self.assertRaises(UsinixIA.TempoEsgotado):
+                    UsinixIA.FERRAMENTAS["executar_python"]["funcao"](codigo=cod, tempo_max_s=1)
+                self.assertLess(time.time() - t0, 3.0, cod)
         finally:
             p.SetBool("IAPermitirCodigo", antes)
 
@@ -22623,19 +22665,59 @@ class T171TesteDeInterface1293(unittest.TestCase):
         UsinixIA.ligar(0)
         ok, txt = UsinixIA.conferir_conexao()
         self.assertTrue(ok, txt)
-        # outro Usinix regravou o arquivo: o painel não pode dizer só "Ligada"
+        import socket
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class _Vivo(BaseHTTPRequestHandler):
+            def log_message(self, *_a):
+                pass
+
+            def do_POST(self):
+                corpo = b'{"ok": true, "resultado": {}}'
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(corpo)))
+                self.end_headers()
+                self.wfile.write(corpo)
+        vivo = HTTPServer(("127.0.0.1", 0), _Vivo)
+        threading.Thread(target=vivo.serve_forever, daemon=True).start()
+        travado = socket.socket()                 # aceita a conexão na rede, mas nunca responde (Usinix travado)
+        travado.bind(("127.0.0.1", 0))
+        travado.listen(5)
         cam = UsinixIA.arquivo_conexao()
-        with open(cam, encoding="utf-8") as fh:
-            con = json.load(fh)
-        with open(cam, "w", encoding="utf-8") as fh:
-            json.dump(dict(con, token="outro"), fh)
-        ok, txt = UsinixIA.conferir_conexao()
-        self.assertFalse(ok)
-        self.assertIn("outro Usinix", txt)
-        # desligar este não apaga o arquivo do outro
-        UsinixIA.desligar()
-        self.assertTrue(os.path.exists(cam))
-        os.remove(cam)
+        try:
+            with open(cam, encoding="utf-8") as fh:
+                con = json.load(fh)
+            # outro Usinix, vivo, regravou o arquivo: o painel não pode dizer só "Ligada"
+            with open(cam, "w", encoding="utf-8") as fh:
+                json.dump(dict(con, porta=vivo.server_address[1], token="outro", pid=os.getpid() + 1), fh)
+            ok, txt = UsinixIA.conferir_conexao()
+            self.assertFalse(ok)
+            self.assertIn("outro Usinix", txt)
+            # achado 81: o dono do arquivo está travado: este Usinix retoma a conexão sozinho
+            with open(cam, "w", encoding="utf-8") as fh:
+                json.dump(dict(con, porta=travado.getsockname()[1], token="outro", pid=os.getpid() + 1), fh)
+            ok, txt = UsinixIA.conferir_conexao()
+            self.assertTrue(ok, txt)
+            with open(cam, encoding="utf-8") as fh:
+                self.assertEqual(json.load(fh)["token"], UsinixIA._estado["token"])
+            # e o vigia faz o mesmo sem o painel aberto
+            self.assertIsNotNone(UsinixIA._estado.get("vigia"))
+            with open(cam, "w", encoding="utf-8") as fh:
+                json.dump(dict(con, porta=travado.getsockname()[1], token="outro", pid=os.getpid() + 1), fh)
+            self.assertTrue(UsinixIA.retomar_conexao(1.0))
+            # outro vivo de novo, e desligar este não apaga o arquivo do outro
+            with open(cam, "w", encoding="utf-8") as fh:
+                json.dump(dict(con, porta=vivo.server_address[1], token="outro", pid=os.getpid() + 1), fh)
+            self.assertFalse(UsinixIA.retomar_conexao(1.0))
+            UsinixIA.desligar()
+            self.assertTrue(os.path.exists(cam))
+        finally:
+            vivo.shutdown()
+            vivo.server_close()
+            travado.close()
+            if os.path.exists(cam):
+                os.remove(cam)
 
     def test_mensagens_do_conector(self):
         import importlib.util
@@ -26743,12 +26825,26 @@ class T201Achados1345(unittest.TestCase):
         # rede de segurança na abertura, para qualquer jeito de abrir
         mw = FreeCADGui.getMainWindow()
         pm = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/MainWindow")
-        era, estava = pm.GetBool("Maximized", False), mw.isMaximized()
+        era, estava, geo = pm.GetBool("Maximized", False), mw.isMaximized(), mw.normalGeometry()
         try:
             mw.showNormal()
             self._esp(0.5)
+            tela = mw.screen().availableGeometry()
+            mw.resize(int(tela.width() * 0.7), int(tela.height() * 0.7))
+            self._esp(0.5)
             pm.SetBool("Maximized", False)
             self.assertFalse(UG.manter_maximizada(mw), "fechado em janela normal: fica normal")
+            # janela acanhada (o 640 × 480 que o Qt grava quando fecha sem a janela montada): maximiza mesmo assim
+            mw.resize(640, 480)
+            self._esp(0.5)
+            self.assertTrue(UG.janela_acanhada(mw))
+            self.assertTrue(UG.manter_maximizada(mw), "abriu com 640 × 480 e não maximizou")
+            self._esp(0.5)
+            self.assertTrue(mw.isMaximized())
+            mw.showNormal()
+            self._esp(0.5)
+            mw.resize(int(tela.width() * 0.7), int(tela.height() * 0.7))
+            self._esp(0.5)
             pm.SetBool("Maximized", True)
             self.assertTrue(UG.manter_maximizada(mw))
             self._esp(0.5)
@@ -26756,7 +26852,12 @@ class T201Achados1345(unittest.TestCase):
             self.assertFalse(UG.manter_maximizada(mw), "já maximizada: não mexe")
         finally:
             pm.SetBool("Maximized", era)
-            mw.showMaximized() if estava else mw.showNormal()
+            mw.showNormal()
+            self._esp(0.3)
+            if geo.isValid():
+                mw.setGeometry(geo)       # sem isto a janela ficava em 640 × 480 para os testes seguintes
+            if estava:
+                mw.showMaximized()
             self._esp(0.5)
 
 
@@ -27315,3 +27416,22 @@ class T202IdeiasDeOutrosCAD(unittest.TestCase):
             c = A.cartao()
             self.assertIsNotNone(c, "F1 com o mouse sobre Salvar devia abrir o cartão")
             c.close()
+
+
+class T203Achados1347(unittest.TestCase):
+    """Depois da 1.34.7: avisos do VTK em janela à parte (74). O tempo máximo do executar_python (76) e a conexão
+    presa num Usinix travado (81) estão em T163 e T171."""
+
+    def test_74_vtk_sem_janela_de_avisos(self):
+        try:
+            from vtkmodules.vtkCommonCore import vtkObject
+        except Exception:
+            self.skipTest("VTK sem Python nesta instalação")
+        import UsinixGui
+        self.assertEqual(vtkObject.GetGlobalWarningDisplay(), 0, "avisos do VTK continuam ligados ao abrir")
+        vtkObject.GlobalWarningDisplayOn()
+        try:
+            self.assertTrue(UsinixGui.silenciar_vtk())
+            self.assertEqual(vtkObject.GetGlobalWarningDisplay(), 0)
+        finally:
+            vtkObject.GlobalWarningDisplayOff()

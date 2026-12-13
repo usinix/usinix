@@ -1284,6 +1284,23 @@ def _start_ferramentas():
         UsinixDWG.instalar()                    # ODA como conversor de DWG e aviso em português
     except Exception as exc:
         FreeCAD.Console.PrintWarning("Usinix: conversor de DWG: {}\n".format(exc))
+    silenciar_vtk()
+
+
+def silenciar_vtk():
+    """Achado 74: a simulação abria a janela "vtkOutputWindow" com avisos internos do VTK em inglês (por exemplo
+    "vtkArrayCalculator... Variable name is not valid"), que não dizem nada a quem usa o Usinix. O Python do VTK usa a
+    mesma biblioteca do FreeCAD, então desligar aqui desliga para a simulação inteira."""
+    try:
+        from vtkmodules.vtkCommonCore import vtkObject, vtkOutputWindow
+    except Exception:
+        return False
+    vtkObject.GlobalWarningDisplayOff()
+    try:
+        vtkOutputWindow.GetInstance().SetDisplayModeToNever()
+    except Exception:
+        pass
+    return True
 
 
 class _ManipuladorMenu:
@@ -1584,10 +1601,22 @@ def manter_maximizada(mw=None):
     mw = mw or FreeCADGui.getMainWindow()
     if mw is None or not mw.isVisible() or mw.isMinimized() or mw.isMaximized() or mw.isFullScreen():
         return False
-    if not FreeCAD.ParamGet("User parameter:BaseApp/Preferences/MainWindow").GetBool("Maximized", False):
+    if not FreeCAD.ParamGet("User parameter:BaseApp/Preferences/MainWindow").GetBool("Maximized", False) \
+            and not janela_acanhada(mw):
         return False
     mw.showMaximized()
     return True
+
+
+def janela_acanhada(mw):
+    """Janela normal menor que metade da tela nas duas direções: tamanho que ninguém escolhe para trabalhar (o
+    640 × 480 no canto que o Qt grava quando o Usinix é fechado sem a janela montada, ou depois de um teste
+    interrompido que tinha tirado do maximizado)."""
+    try:
+        tela = (mw.screen() or QtWidgets.QApplication.primaryScreen()).availableGeometry()
+    except Exception:
+        return False
+    return mw.width() < tela.width() * 0.5 and mw.height() < tela.height() * 0.5
 
 
 def startup():

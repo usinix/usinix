@@ -252,6 +252,8 @@ class _Despachante(QtCore.QObject):
         except queue.Empty:
             raise TimeoutError("o Usinix não respondeu em %d s (há uma janela aberta esperando?)" % tempo)
         if not ok:
+            if not isinstance(valor, Exception):
+                raise TempoEsgotado("a ferramenta foi interrompida pelo tempo máximo de um executar_python em curso")
             raise valor
         return valor
 
@@ -263,7 +265,7 @@ class _Despachante(QtCore.QObject):
                 return
             try:
                 resposta.put((True, funcao()))
-            except Exception as exc:     # o erro volta para a IA, com o texto
+            except BaseException as exc:     # o erro volta para a IA, com o texto (também a parada do tempo)
                 resposta.put((False, exc))
 
 
@@ -925,6 +927,12 @@ class TempoEsgotado(Exception):
     pass
 
 
+class _Interromper(KeyboardInterrupt):
+    """Parada do tempo máximo por dentro do código. É KeyboardInterrupt para passar pelos "except Exception" e pelo
+    unittest (que guarda qualquer outro erro como falha do teste e segue para o próximo): com Exception, uma bateria
+    de testes chamada pela IA continuava rodando por trás depois do tempo (achado 76). Vira TempoEsgotado na saída."""
+
+
 @ferramenta("executar_python", "Executa código Python no Usinix (FreeCAD, Part, Sketcher...). Só funciona se o usuário "
             "ligou 'Permitir código Python' em Conectar IA. A variável 'resultado' volta como resposta. "
             "tempo_max_s (padrão 60, até 170): o código é interrompido quando passa do tempo, para o Usinix e a "
@@ -941,17 +949,26 @@ def f_python(codigo, tempo_max_s=TEMPO_PYTHON):
     ns = {"FreeCAD": FreeCAD, "App": FreeCAD, "FreeCADGui": FreeCADGui, "Gui": FreeCADGui}
     anterior = sys.gettrace()
 
+    estourou = []
+
     def vigia(frame, evento, arg):
-        if time.time() > limite:
-            raise TempoEsgotado("o código passou de %.0f s e foi interrompido (aumente tempo_max_s ou divida "
-                                "o trabalho)" % float(tempo_max_s or TEMPO_PYTHON))
+        if estourou or time.time() > limite:
+            # depois do tempo, cada nova chamada de função para de novo: um "except Exception" que engole o erro
+            # ou uma bateria de testes não seguram o código rodando (achado 76)
+            estourou.append(1)
+            raise _Interromper()
         return vigia if frame.f_code.co_filename == "<ia>" else None
 
     sys.settrace(vigia)
     try:
         exec(compile(codigo, "<ia>", "exec"), ns)
+    except _Interromper:
+        estourou.append(1)
     finally:
         sys.settrace(anterior)
+    if estourou:
+        raise TempoEsgotado("o código passou de %.0f s e foi interrompido (aumente tempo_max_s ou divida "
+                            "o trabalho)" % float(tempo_max_s or TEMPO_PYTHON))
     r = ns.get("resultado")
     try:
         json.dumps(r)
@@ -999,7 +1016,7 @@ def executar(nome, argumentos):
             return False
     try:
         r = t["funcao"](**argumentos)
-    except Exception:
+    except BaseException:              # também a parada do tempo máximo de um executar_python que chamou esta
         if aberto():
             try:
                 doc.abortTransaction()
@@ -1116,12 +1133,12 @@ def conferir_conexao(tempo=5.0):
     import urllib.request
     if not ligada():
         return False, "desligada"
-    try:
-        with open(arquivo_conexao(), encoding="utf-8") as fh:
-            con = json.load(fh)
-    except (OSError, ValueError):
+    con = _ler_arquivo_conexao()
+    if not _e_meu(con) and retomar_conexao(min(tempo, 3.0)):
+        con = _ler_arquivo_conexao()            # o outro Usinix não respondia: a conexão voltou para este
+    if con is None:
         return False, "o arquivo da conexão (%s) sumiu" % arquivo_conexao()
-    if int(con.get("porta", 0)) != _estado["porta"] or con.get("token") != _estado["token"]:
+    if not _e_meu(con):
         return False, "o arquivo da conexão é de outro Usinix aberto"
     req = urllib.request.Request("http://127.0.0.1:%d/ferramentas" % _estado["porta"], data=b"{}", method="POST",
                                  headers={"Content-Type": "application/json", "X-Usinix-Token": _estado["token"]})
@@ -1135,6 +1152,98 @@ def conferir_conexao(tempo=5.0):
     except Exception as exc:
         return False, "a porta %d não respondeu (%s)" % (_estado["porta"], exc)
     return True, "conferida"
+
+
+def _gravar_arquivo_conexao():
+    caminho = arquivo_conexao()
+    with open(caminho, "w", encoding="utf-8") as fh:
+        json.dump({"porta": _estado["porta"], "token": _estado["token"], "pid": os.getpid()}, fh)
+    try:
+        os.chmod(caminho, 0o600)
+    except OSError:
+        pass
+
+
+def _ler_arquivo_conexao():
+    try:
+        with open(arquivo_conexao(), encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def _e_meu(con):
+    return bool(con) and int(con.get("porta", 0) or 0) == _estado["porta"] and con.get("token") == _estado["token"]
+
+
+def outro_responde(con, tempo=3.0):
+    """O Usinix dono do arquivo responde de verdade? Pede a ferramenta 'estado', que passa pela linha da interface
+    dele: um Usinix travado ainda aceita a conexão na rede, mas não responde a ela."""
+    import urllib.request
+    try:
+        porta = int(con.get("porta", 0) or 0)
+    except (TypeError, ValueError):
+        return False
+    if not porta or not con.get("token"):
+        return False
+    req = urllib.request.Request("http://127.0.0.1:%d/chamar" % porta,
+                                 data=json.dumps({"ferramenta": "estado", "argumentos": {}}).encode("utf-8"),
+                                 method="POST", headers={"Content-Type": "application/json",
+                                                         "X-Usinix-Token": con["token"]})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=tempo) as r:
+            return bool(json.loads(r.read().decode("utf-8")).get("ok"))
+    except Exception:
+        return False
+
+
+def retomar_conexao(tempo=3.0):
+    """Achado 81: um Usinix travado (janela sumida, processo aberto) ficava com o arquivo da conexão, e o Usinix novo
+    não conseguia assumir nem com Desligar e Ligar. Se o arquivo é de outro Usinix que não responde, grava o deste.
+    Devolve True quando retomou."""
+    if not ligada():
+        return False
+    con = _ler_arquivo_conexao()
+    if _e_meu(con):
+        return False
+    if con and con.get("pid") != os.getpid() and outro_responde(con, tempo):
+        return False                         # o outro está vivo: quem ligou por último fica com a conexão
+    if not ligada():
+        return False
+    _gravar_arquivo_conexao()
+    FreeCAD.Console.PrintMessage("Usinix: a conexão de IA voltou para este Usinix (o outro não respondia).\n")
+    return True
+
+
+def _vigiar_arquivo():
+    """Confere o arquivo da conexão de tempos em tempos. A pergunta ao outro Usinix vai numa linha à parte: um
+    Usinix travado só responde no fim do tempo, e a tela daqui não pode ficar parada esperando."""
+    if _estado.get("vigia") is not None:
+        return
+    vigia = QtCore.QTimer()
+    vigia.setInterval(10000)
+
+    def conferir():
+        if not ligada():
+            vigia.stop()
+            _estado["vigia"] = None
+            return
+        if _estado.get("conferindo") or _e_meu(_ler_arquivo_conexao()):
+            return
+        _estado["conferindo"] = True
+
+        def rodar():
+            try:
+                retomar_conexao()
+            except Exception as exc:
+                FreeCAD.Console.PrintLog("Usinix IA: retomar a conexão: %s\n" % exc)
+            finally:
+                _estado["conferindo"] = False
+        threading.Thread(target=rodar, name="UsinixIAVigia", daemon=True).start()
+
+    vigia.timeout.connect(conferir)
+    vigia.start()
+    _estado["vigia"] = vigia
 
 
 def ligar(porta=None):
@@ -1159,13 +1268,8 @@ def ligar(porta=None):
     th = threading.Thread(target=srv.serve_forever, name="UsinixIA", daemon=True)
     th.start()
     _estado["thread"] = th
-    caminho = arquivo_conexao()
-    with open(caminho, "w", encoding="utf-8") as fh:
-        json.dump({"porta": _estado["porta"], "token": _estado["token"], "pid": os.getpid()}, fh)
-    try:
-        os.chmod(caminho, 0o600)
-    except OSError:
-        pass
+    _gravar_arquivo_conexao()
+    _vigiar_arquivo()
     gravar_lista_ferramentas()
     script_mcp()      # o servidor que o assistente roda é uma cópia: sem isto ficava a da 1ª conexão, sem as correções
     FreeCAD.Console.PrintMessage("Usinix: IA conectável na porta local %d.\n" % _estado["porta"])
@@ -1177,6 +1281,10 @@ def desligar():
     if srv is None:
         return False
     _estado["servidor"] = None
+    vigia = _estado.get("vigia")
+    if vigia is not None:
+        vigia.stop()
+        _estado["vigia"] = None
     try:
         srv.shutdown()
         srv.server_close()
