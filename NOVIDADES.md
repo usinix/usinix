@@ -15,6 +15,22 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.8 — 13/12/2026
+
+### Melhorias
+
+- **Componentes mais rápidos:** parafusos, porcas e demais componentes da biblioteca são gerados em cerca de
+  metade do tempo, com o mesmo resultado.
+- **Janela pequena:** se o Usinix abrir ocupando menos da metade da tela, ele maximiza.
+
+### Correções
+
+- **Janela de avisos na simulação:** a janela "vtkOutputWindow" não aparece mais durante a simulação.
+- **Tempo máximo do código pela IA:** o código enviado pela IA que passa do tempo máximo é interrompido de
+  verdade, em vez de continuar rodando por trás.
+- **Conexão de IA presa:** se o Usinix que tinha a conexão de IA travar, o Usinix aberto retoma a conexão
+  sozinho, sem precisar desligar e ligar.
+
 ## 1.34.7 — 12/12/2026
 
 ![Cartão de referência perdida na vista 3D](.github/images/novidades/1.34.7.webp)

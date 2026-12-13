@@ -35,7 +35,11 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.34.7** (12/12/2026): aviso com o raio que cabe no Arredondar e no Chanfro, cartão
+**Versão atual: 1.34.8** (13/12/2026): componentes da biblioteca gerados em metade do tempo, fim da
+janela de avisos do VTK na simulação, tempo máximo do código da IA que para de verdade e conexão de IA
+retomada quando o outro Usinix trava.
+
+Na 1.34.7: aviso com o raio que cabe no Arredondar e no Chanfro, cartão
 que mostra e troca a referência perdida, Simplificar peça para malha, Versões do arquivo, conta nos campos
 de medida e F1 sobre a ferramenta.
 
