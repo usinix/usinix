@@ -23,12 +23,10 @@ AO_ABRIR = [("TelaInicial", "Mostrar a tela inicial ao abrir", True, False),
 INTERFACE = [("RibbonContextual", "Faixa só com as ferramentas do momento (as raras no “Mais”)", True, False),
              ("CaixaS", "Tecla S na vista 3D abre a caixa de ferramentas no cursor", True, False),
              ("MenuContextoEnxuto", "Botão direito na árvore enxuto (o resto em “Mais opções”)", True, False)]
-PAINEL = [("PainelLateralUnico", "Painel lateral único (árvore, propriedades e comando em abas)", True, True),
-          ("PropriedadesEmCartoes", "Propriedades em cartões", True, False),
-          ("PropriedadesADireita", "Propriedades separadas, do lado direito da tela", False, False),
-          ("ArvoreTransparente", "Árvore transparente, por cima da vista 3D", False, False),
-          ("PainelDeComando", "Comandos em cartões (no lugar dos formulários do FreeCAD)", True, False),
-          ("AbasCompactas", "Abas só com ícone quando falta espaço", True, False)]
+# o arranjo dos painéis é uma lista (UsinixPainelLateral.ARRANJOS): um só vale por vez
+PAINEL = [("PropriedadesEmCartoes", "Propriedades em cartões", True, True),
+          ("AbasCompactas", "Abas só com ícone quando falta espaço", True, False),
+          ("PainelDeComando", "Comandos em cartões (no lugar dos formulários do FreeCAD)", True, False)]
 ESBOCO = [("RetirarAutomaticasEmConflito", "Retirar relações automáticas que não cabem no desenho", True, False),
           ("RecusarSuperRestricao", "Cota a mais vira cota de referência (o esboço não fica vermelho)", True, False),
           ("ReferenciasAutomaticas", "Referências automáticas ao editar (arestas e faces da peça)", True, False)]
@@ -237,7 +235,7 @@ class PaginaUsinix(QtWidgets.QWidget):
         col.setSpacing(10)
         self.col = col
         montar = {"tema": self._tema, "vista": self._vista, "mouse": self._mouse, "cadastro": self._cadastro,
-                  "painel": lambda: self._grupo("Painel lateral", "arvore", PAINEL),
+                  "painel": self._painel,
                   "esboco": self._esboco,
                   "unidades": self._unidades, "desenho": self._desenho, "atualizacao": self._atualizacao,
                   "programacao": self._programacao}
@@ -507,6 +505,49 @@ class PaginaUsinix(QtWidgets.QWidget):
         return c
 
     # ---------------------------------------------------------------- cartões
+    def _painel(self):
+        """Painel lateral: onde ficam os painéis (um arranjo só) e as opções que valem em cada arranjo; as que não
+        se aplicam ao escolhido ficam apagadas, com o motivo."""
+        import UsinixPainelLateral as PL
+        c = UI.Cartao("Painel lateral", "arvore")
+        cb = self._lista([(k, t) for k, t, _v in PL.ARRANJOS], PL.arranjo())
+        c.linha("Onde ficam os painéis", cb)
+        self.campos["ArranjoPainel"] = cb
+        for chave, rotulo, padrao, reabrir in PAINEL:
+            sw = UI.Interruptor(_p().GetBool(chave, padrao))
+            sw.toggled.connect(lambda on, k=chave: (_p().SetBool(k, bool(on)), self._aplicar(k)))
+            c.linha(rotulo + (" (vale ao reabrir)" if reabrir else ""), sw, chave=chave)
+            self.campos[chave] = sw
+        aviso = Nota("", "UsinixDica")
+        c.widget(aviso)
+        self.campos["painel_aviso"] = aviso
+
+        def valer():
+            atual = PL.arranjo()
+            motivo = {}
+            if atual == "freecad":
+                motivo["PropriedadesEmCartoes"] = motivo["AbasCompactas"] = \
+                    "Não se aplica aos painéis do FreeCAD."
+            elif atual == "transparente_direita":
+                motivo["AbasCompactas"] = "Neste arranjo não há abas para encolher."
+            for chave, _r, _d, _x in PAINEL:
+                for w in c.linhas[chave]:
+                    w.setEnabled(chave not in motivo)
+                    w.setToolTip(motivo.get(chave, ""))
+            aviso.setText("Feche e abra o Usinix para este arranjo valer." if PL.precisa_reabrir() else "")
+            aviso.setVisible(PL.precisa_reabrir())
+
+        def mudar(i):
+            try:
+                PL.escolher_arranjo(PL.ARRANJOS[i][0])
+            except Exception as exc:
+                FreeCAD.Console.PrintWarning("Usinix: painel lateral: {}\n".format(exc))
+            valer()
+        cb.currentIndexChanged.connect(mudar)
+        valer()
+        self.col.addWidget(c)
+        return c
+
     def _grupo(self, titulo, icone, itens):
         c = UI.Cartao(titulo, icone)
         for chave, rotulo, padrao, reabrir in itens:
@@ -561,12 +602,6 @@ class PaginaUsinix(QtWidgets.QWidget):
 
     def _aplicar(self, chave):
         """Opções que valem na hora."""
-        if chave in ("PropriedadesADireita", "ArvoreTransparente"):
-            try:
-                import UsinixPainelLateral
-                UsinixPainelLateral.aplicar_arranjo()
-            except Exception as exc:
-                FreeCAD.Console.PrintWarning("Usinix: painel lateral: {}\n".format(exc))
         if chave == "RibbonContextual":
             try:
                 import UsinixRibbon

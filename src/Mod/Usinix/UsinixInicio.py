@@ -138,6 +138,7 @@ def _new(kind):
         "planilha": ("SpreadsheetWorkbench", "Spreadsheet_CreateSheet"),
     }[kind]
     novo_documento()
+    _side["abrir_arvore"] = True          # peça nova: a árvore sempre abre, mesmo se tinha sido fechada antes
     try:
         FreeCADGui.activateWorkbench(wb)
     except Exception:
@@ -525,6 +526,10 @@ def _on_subwindow(sub):
     ao fechar, e a barra voltaria escondida na próxima abertura.
     """
     if not _params().GetBool("OcultarLateralNoInicio", True):
+        if _hidden_names():
+            # opção desligada com os painéis escondidos: devolve, senão ninguém mais os reabria
+            _side["no_inicio"] = False
+            _devolver_laterais()
         return
     mw = FreeCADGui.getMainWindow()
     if mw is None:
@@ -556,15 +561,26 @@ def _on_subwindow(sub):
         if newly:
             _set_hidden_names(hidden + newly)
     elif hidden:
-        try:
-            comando = bool(FreeCADGui.Control.activeDialog())
-        except Exception:
-            comando = False
-        for d in docks:
-            # o painel de tarefas só volta com um comando aberto: vazio, ele aparecia sozinho como "Comando"
-            if d.objectName() in hidden and (d.objectName() != "Tasks" or comando):
-                d.show()
-        _set_hidden_names([])
+        _devolver_laterais()
+
+
+def _devolver_laterais():
+    """Reabre os painéis que o Usinix escondeu na tela inicial, com a Árvore na frente."""
+    mw = FreeCADGui.getMainWindow()
+    hidden = _hidden_names()
+    if mw is None or not hidden:
+        return
+    try:
+        comando = bool(FreeCADGui.Control.activeDialog())
+    except Exception:
+        comando = False
+    for d in mw.findChildren(QtWidgets.QDockWidget):
+        # o painel de tarefas só volta com um comando aberto: vazio, ele aparecia sozinho como "Comando"
+        if d.objectName() in SIDE_DOCKS and d.objectName() in hidden and (d.objectName() != "Tasks" or comando):
+            d.show()
+    _set_hidden_names([])
+    if "Tree view" in hidden:
+        _side["abrir_arvore"] = True
 
 
 def _poll_side():
@@ -572,6 +588,10 @@ def _poll_side():
     if area is None:
         return
     _on_subwindow(area.currentSubWindow())
+    if _side.get("abrir_arvore") and FreeCAD.listDocuments() and not _is_start(area.currentSubWindow()):
+        _side["abrir_arvore"] = False
+        import UsinixPainelLateral
+        _safe(UsinixPainelLateral.abrir_arvore)
     try:
         import UsinixPainelLateral
         if UsinixPainelLateral.organizar(no_inicio=bool(_side.get("no_inicio"))):

@@ -10561,7 +10561,7 @@ class T73Preferencias(unittest.TestCase):
             nomes = [campos["esquema"].itemText(i) for i in range(campos["esquema"].count())]
             self.assertTrue(any(n.startswith("Padrão") for n in nomes), nomes)
             self.assertFalse(any(n in ("Internal", "MKS") for n in nomes), nomes)
-            for k in ("PainelLateralUnico", "RetirarAutomaticasEmConflito", "VerificarAtualizacoes", "tema",
+            for k in ("ArranjoPainel", "RetirarAutomaticasEmConflito", "VerificarAtualizacoes", "tema",
                       "decimais", "esquema_vista", "cubo_vista", "programacao", P.AVANCADO, "Document/CountBackupFiles",
                       "View/AntiAliasing", "Mod/Part/STEP/Scheme", "Mod/Draft/DxfImportMode",
                       "Mod/Sketcher/LeaveSketchWithEscape", "Mod/PartDesign/RefineModel", "NotificationArea/NotificationTime"):
@@ -24903,9 +24903,7 @@ class T193VistaEPainel(unittest.TestCase):
             self.assertEqual(E.esquema_vista(), "grafite")
             cub.botoes["vidro"].click()
             self.assertEqual(E.cubo_vista(), "vidro")
-            for chave in ("PropriedadesADireita", "ArvoreTransparente"):
-                self.assertIn(chave, j.campos)
-                self.assertFalse(j.campos[chave].isChecked(), "desligado por padrão")
+            self.assertEqual(j.campos["ArranjoPainel"].currentIndex(), 0, "tudo em abas por padrão")
         finally:
             j.deleteLater()
 
@@ -27453,3 +27451,103 @@ class T203Achados1347(unittest.TestCase):
             self.assertEqual(vtkObject.GetGlobalWarningDisplay(), 0)
         finally:
             vtkObject.GlobalWarningDisplayOff()
+
+
+class T204ArvoreEArranjo(unittest.TestCase):
+    """Depois da 1.34.9: "Nova peça" às vezes abria com Propriedades na frente (alternava a cada peça) e, com o painel fechado
+    uma vez, não abria mais a árvore; e as opções do painel lateral que se contradiziam podiam ficar ligadas juntas."""
+
+    CHAVES = ("PainelLateralUnico", "PropriedadesADireita", "ArvoreTransparente", "OcultarLateralNoInicio")
+
+    def setUp(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        import UsinixPainelLateral as PL
+        if not PL.ligado():
+            self.skipTest("painel lateral único desligado")
+        self.p = PL._params()
+        self.antes = {k: self.p.GetBool(k, k in ("PainelLateralUnico", "OcultarLateralNoInicio")) for k in self.CHAVES}
+
+    def tearDown(self):
+        import UsinixPainelLateral as PL
+        for d in list(FreeCAD.listDocuments()):
+            FreeCAD.closeDocument(d)
+        for k, v in self.antes.items():
+            self.p.SetBool(k, v)
+        PL.aplicar_arranjo()
+        self._esp(0.8)
+
+    def _esp(self, s):
+        import time
+        fim = time.time() + s
+        while time.time() < fim:
+            FreeCADGui.updateGui()
+            time.sleep(0.01)
+
+    def _inicio(self):
+        import UsinixInicio
+        for d in list(FreeCAD.listDocuments()):
+            FreeCAD.closeDocument(d)
+        UsinixInicio.show()
+        self._esp(1.2)
+
+    def _nova_peca_com_arvore(self, msg):
+        import UsinixPainelLateral as PL
+        FreeCADGui.runCommand("Usinix_NovaPeca")
+        self._esp(2.0)
+        self.assertTrue(PL._visivel(PL.docks()[PL.ARVORE]), msg)
+
+    def test_nova_peca_sempre_abre_a_arvore(self):
+        import UsinixPainelLateral as PL
+        for i in range(4):
+            self._inicio()
+            self.assertFalse(PL.docks()[PL.ARVORE].isVisible(), "escondida na tela inicial")
+            self._nova_peca_com_arvore("peça %d: a árvore não veio para a frente" % (i + 1))
+        for nome in (PL.ARVORE, PL.PROPRIEDADES):
+            d = PL.docks()[nome]
+            if d.isVisible():
+                d.toggleViewAction().trigger()
+        self._esp(0.5)
+        self.assertFalse(PL.docks()[PL.ARVORE].isVisible())
+        self._inicio()
+        self._nova_peca_com_arvore("painel fechado antes: a peça nova devia abrir a árvore")
+
+    def test_opcao_de_esconder_desligada_devolve_o_painel(self):
+        import UsinixPainelLateral as PL
+        self._inicio()
+        self.p.SetBool("OcultarLateralNoInicio", False)
+        self._esp(1.0)
+        self.assertTrue(PL.docks()[PL.ARVORE].isVisible())
+
+    def test_um_arranjo_por_vez(self):
+        import UsinixPreferencias as P
+        import UsinixPainelLateral as PL
+        vistos = [tuple(sorted(v.items())) for _k, _t, v in PL.ARRANJOS]
+        self.assertEqual(len(set(vistos)), len(vistos))
+        self._inicio()
+        self._nova_peca_com_arvore("base")
+        j = P.PaginaUsinix(("painel",))
+        try:
+            for chave in ("PainelLateralUnico", "PropriedadesADireita", "ArvoreTransparente"):
+                self.assertNotIn(chave, j.campos, "as chaves soltas saíram da página")
+            cb = j.campos["ArranjoPainel"]
+            apagadas = {"abas": set(), "direita": set(), "transparente": set(),
+                        "transparente_direita": {"AbasCompactas"},
+                        "freecad": {"PropriedadesEmCartoes", "AbasCompactas"}}
+            for i in (1, 4, 3, 0):
+                chave, _t, valores = PL.ARRANJOS[i]
+                cb.setCurrentIndex(i)
+                self._esp(0.5)
+                self.assertEqual(PL.arranjo(), chave)
+                for k, v in valores.items():
+                    self.assertEqual(self.p.GetBool(k, not v), v, (chave, k))
+                self.assertEqual({k for k, *_x in P.PAINEL if not j.campos[k].isEnabled()}, apagadas[chave], chave)
+                self.assertEqual(bool(j.campos["painel_aviso"].text()), chave == "freecad")
+            # saindo da árvore transparente sobra uma barra de abas antiga: a que está à vista é a do Usinix
+            self._esp(1.0)
+            bar = PL.barra_de_abas()
+            mw = FreeCADGui.getMainWindow()
+            self.assertIs(mw.childAt(bar.geometry().center()), bar, "barra de abas errada")
+            self.assertEqual(bar.styleSheet(), PL.estilo_abas(), "abas sem o visual do Usinix")
+        finally:
+            j.deleteLater()

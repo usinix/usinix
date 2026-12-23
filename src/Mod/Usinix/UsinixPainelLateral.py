@@ -176,16 +176,24 @@ def barra_de_abas(mw=None):
     if mw is None:
         return None
     ds = docks(mw)
-    alvos = [_ptr(d) for d in nas_abas(ds)]
-    if not alvos:
-        return None
-    for alvo in alvos:
+    mapa = _mapa(ds)
+    achadas = []
+    for d in nas_abas(ds):
+        alvo = _ptr(d)
         for bar in mw.findChildren(QtWidgets.QTabBar):
-            if bar.parent() is not mw:
-                continue
-            for i in range(bar.count()):
-                if bar.tabData(i) == alvo:
-                    return bar
+            if bar.parent() is mw and any(bar.tabData(i) == alvo for i in range(bar.count())):
+                achadas.append(bar)
+        if achadas:
+            # depois da árvore transparente o Qt deixa para trás uma barra antiga, escondida atrás da nova e com as
+            # mesmas abas, no mesmo lugar: vale a que confere com os painéis juntos, está à vista e, entre
+            # iguais, a mais nova (a que o Qt continua usando)
+            juntos = {n for n, x in ds.items() if x is d or x in mw.tabifiedDockWidgets(d)}
+
+            def nota(i_bar):
+                i_ordem, bar = i_bar
+                nomes = {mapa.get(bar.tabData(i)) for i in range(bar.count())} - {None}
+                return (nomes <= juntos, not bar.visibleRegion().isEmpty(), i_ordem)
+            return max(enumerate(achadas), key=nota)[1]
     return None
 
 
@@ -664,6 +672,74 @@ def ligar_transparencia(ligar):
     return not sobreposto(arv)
 
 
+def abrir_arvore():
+    """Árvore aberta e na frente das outras abas. Chamada ao sair da tela inicial e ao criar uma peça: antes os
+    painéis só voltavam na ordem em que o Qt os guardava (numa vez vinha a Árvore, na outra Propriedades, com a
+    árvore escondida atrás), e um painel fechado uma vez não voltava nunca mais. Com um comando aberto a aba dele
+    continua na frente. Devolve True se a árvore ficou aberta."""
+    arv = docks().get(ARVORE)
+    if arv is None:
+        # painel do FreeCAD ("Modelo"): a árvore está dentro dele
+        import UsinixGui
+        return UsinixGui.mostrar_arvore(True)
+    if not arv.isVisible():
+        act = arv.toggleViewAction()
+        if act is not None and not act.isChecked():
+            act.trigger()          # pela ação do menu, o FreeCAD grava que o painel está aberto
+        if not arv.isVisible():
+            arv.show()
+    try:
+        comando = bool(FreeCADGui.Control.activeDialog())
+    except Exception:
+        comando = False
+    _estado["antes"] = ARVORE
+    if not comando:
+        arv.raise_()
+    return arv.isVisible()
+
+
+# Arranjos do painel lateral: um só vale por vez (chave, texto, {parâmetro: valor}). Antes eram três chaves
+# soltas, e dava para ligar juntas "tudo em abas" e "propriedades à direita", que se contradizem.
+ARRANJOS = [
+    ("abas", "Tudo em abas, à esquerda", {"PainelLateralUnico": True, "PropriedadesADireita": False,
+                                          "ArvoreTransparente": False}),
+    ("direita", "Propriedades à direita", {"PainelLateralUnico": True, "PropriedadesADireita": True,
+                                           "ArvoreTransparente": False}),
+    ("transparente", "Árvore transparente sobre a vista 3D", {
+        "PainelLateralUnico": True, "PropriedadesADireita": False, "ArvoreTransparente": True}),
+    ("transparente_direita", "Árvore transparente e propriedades à direita", {
+        "PainelLateralUnico": True, "PropriedadesADireita": True, "ArvoreTransparente": True}),
+    ("freecad", "Painéis do FreeCAD", {"PainelLateralUnico": False, "PropriedadesADireita": False,
+                                       "ArvoreTransparente": False}),
+]
+
+
+def arranjo():
+    """Chave do arranjo em uso, lida dos parâmetros (configuração antiga com chaves que se contradizem cai no
+    arranjo que ela de fato produzia)."""
+    if not ligado():
+        return "freecad"
+    return {(False, False): "abas", (True, False): "direita", (False, True): "transparente",
+            (True, True): "transparente_direita"}[(direita(), transparente())]
+
+
+def escolher_arranjo(chave):
+    """Grava o arranjo e o aplica na hora. Devolve True se falta reabrir o Usinix (ida e volta do painel do
+    FreeCAD: ele só cria os painéis ao montar a janela)."""
+    valores = {k: v for k, _t, v in ARRANJOS}[chave]
+    for nome, valor in valores.items():
+        _params().SetBool(nome, valor)
+    if not precisa_reabrir() and chave != "freecad":
+        aplicar_arranjo()
+    return precisa_reabrir()
+
+
+def precisa_reabrir():
+    """True se o arranjo escolhido só passa a valer quando o Usinix for reaberto."""
+    ds = docks()
+    return ligado() != (ARVORE in ds and PROPRIEDADES in ds)
+
+
 def aplicar_arranjo():
     """Depois de mudar Propriedades à direita ou Árvore transparente nas preferências: arruma na hora."""
     mw = FreeCADGui.getMainWindow()
@@ -924,8 +1000,8 @@ def organizar(no_inicio=False):
         _estilizar(bar)
         _titulos(bar, ds)
         _icones_das_abas(bar, ds)
-        if not _estado.get("ligou_troca"):
-            _estado["ligou_troca"] = True
+        if not bar.property("usinix_troca"):
+            bar.setProperty("usinix_troca", True)
             # troca de aba: o nome passa para a aba aberta na hora (sem esperar o próximo ciclo)
             bar.currentChanged.connect(lambda _i: _titulos_agora())
     return True
