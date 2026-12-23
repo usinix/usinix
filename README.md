@@ -35,7 +35,10 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.34.8** (13/12/2026): componentes da biblioteca gerados em metade do tempo, fim da
+**Versão atual: 1.34.9** (23/12/2026): o Usinix volta a abrir maximizado em notebook com escala de tela
+alta e em computador mais lento.
+
+Na 1.34.8: componentes da biblioteca gerados em metade do tempo, fim da
 janela de avisos do VTK na simulação, tempo máximo do código da IA que para de verdade e conexão de IA
 retomada quando o outro Usinix trava.
 

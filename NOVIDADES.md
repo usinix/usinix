@@ -15,6 +15,13 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.9 — 23/12/2026
+
+### Correções
+
+- **Janela pequena no notebook:** o Usinix volta a abrir maximizado também em notebook com escala de tela alta
+  (125%, 150%) e em computador mais lento, quando a janela demorava a aparecer.
+
 ## 1.34.8 — 13/12/2026
 
 ### Melhorias
