@@ -15,6 +15,20 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.10 — 23/12/2026
+
+### Melhorias
+
+- **Um arranjo do painel lateral por vez:** em Preferências › Painel e árvore, a lista **Onde ficam os painéis**
+  substitui as três chaves que se contradiziam (painel único em abas, propriedades à direita e árvore
+  transparente). As opções que não valem no arranjo escolhido ficam apagadas, com o motivo.
+
+### Correções
+
+- **Árvore ao criar uma peça:** toda peça nova abre com a Árvore na frente. Antes ela alternava com Propriedades
+  a cada peça e, se o painel tivesse sido fechado uma vez, não voltava mais.
+- **Abas do painel lateral:** ao sair da árvore transparente, as abas voltam com o visual do Usinix.
+
 ## 1.34.9 — 23/12/2026
 
 ### Correções

@@ -35,7 +35,10 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.34.9** (23/12/2026): o Usinix volta a abrir maximizado em notebook com escala de tela
+**Versão atual: 1.34.10** (23/12/2026): toda peça nova abre com a árvore na frente e o painel lateral tem um
+arranjo só por vez, escolhido numa lista nas preferências.
+
+Na 1.34.9: o Usinix volta a abrir maximizado em notebook com escala de tela
 alta e em computador mais lento.
 
 Na 1.34.8: componentes da biblioteca gerados em metade do tempo, fim da
