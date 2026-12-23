@@ -26838,6 +26838,24 @@ class T201Achados1345(unittest.TestCase):
             mw.resize(640, 480)
             self._esp(0.5)
             self.assertTrue(UG.janela_acanhada(mw))
+            # notebook com escala de 150%: 1280 × 680 úteis; o 640 × 480 passa da metade na altura
+            class _Tela:
+                def __init__(self, w, h):
+                    self.r = QtCore.QRect(0, 0, w, h)
+                def availableGeometry(self):
+                    return self.r
+            class _Janela:
+                def __init__(self, w, h, tw, th):
+                    self.w, self.h, self.t = w, h, _Tela(tw, th)
+                def width(self):
+                    return self.w
+                def height(self):
+                    return self.h
+                def screen(self):
+                    return self.t
+            self.assertTrue(UG.janela_acanhada(_Janela(640, 480, 1280, 680)), "notebook: 640 × 480 é pequena")
+            self.assertTrue(UG.janela_acanhada(_Janela(640, 480, 1366, 728)))
+            self.assertFalse(UG.janela_acanhada(_Janela(1000, 600, 1280, 680)), "janela grande escolhida: fica")
             self.assertTrue(UG.manter_maximizada(mw), "abriu com 640 × 480 e não maximizou")
             self._esp(0.5)
             self.assertTrue(mw.isMaximized())

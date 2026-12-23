@@ -48,7 +48,7 @@ Arquivos: `Mod/Sketcher/Gui/SnapManager.cpp/.h`, `DrawSketchHandler.cpp/.h`,
 ## Aplicar (PowerShell, na pasta do clone)
 
 ```powershell
-cd C:\dev\Usinix
+cd C:\Projetos\Usinix\publico
 git apply --check --ignore-whitespace usinix-patches\0001-correcoes-ferramentas-inacabadas.patch
 git apply --ignore-whitespace usinix-patches\0001-correcoes-ferramentas-inacabadas.patch
 git add src

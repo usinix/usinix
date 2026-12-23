@@ -8,16 +8,16 @@
 # Uso (PowerShell comum, não precisa ser administrador):
 #   1. No GitHub: usinix/usinix -> Settings -> Actions -> Runners -> New self-hosted runner -> Windows.
 #      Copie só o código que aparece depois de "--token" (vale por cerca de 1 hora).
-#   2. powershell -ExecutionPolicy Bypass -File C:\dev\usinix-scripts\instalar_runner_windows.ps1
+#   2. powershell -ExecutionPolicy Bypass -File C:\Projetos\Usinix\scripts\instalar_runner_windows.ps1
 #   3. Cole o código quando pedir.
 #   4. Para ligar o runner: C:\ar\run.cmd  (deixe a janela aberta enquanto compila).
 #
 # Pastas: runner em C:\ar (caminho curto, evita limite de caminho do Windows);
-#         pacotes prontos em C:\dev\Usinix-pacotes\<rótulo>.
+#         pacotes prontos em C:\Projetos\Usinix\pacotes\<rótulo>.
 
 $ErrorActionPreference = "Stop"
 $Pasta = "C:\ar"
-$Pacotes = "C:\dev\Usinix-pacotes"
+$Pacotes = "C:\Projetos\Usinix\pacotes"
 $Repo = "https://github.com/usinix/usinix"
 
 Write-Host "== Usinix: runner próprio ==" -ForegroundColor Cyan

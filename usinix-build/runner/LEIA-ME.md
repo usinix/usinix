@@ -11,7 +11,7 @@ registrado como *runner*, sem custo.
 2. No PowerShell:
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File C:\dev\usinix-scripts\instalar_runner_windows.ps1
+   powershell -ExecutionPolicy Bypass -File C:\Projetos\Usinix\scripts\instalar_runner_windows.ps1
    ```
 
 3. Cole o código quando pedir. O runner fica em `C:\ar`, com o rótulo `usinix`.
@@ -23,7 +23,7 @@ compilação local), uns 40 GB livres.
 
 1. Ligue o runner: `C:\ar\run.cmd` (deixe a janela aberta).
 2. GitHub → **Actions → Publicar versão → Run workflow**: máquina `pc`, plataformas `win-64`.
-3. Os pacotes ficam em `C:\dev\Usinix-pacotes\<rótulo>-<número>`.
+3. Os pacotes ficam em `C:\Projetos\Usinix\pacotes\<rótulo>-<número>`.
 
 A primeira execução baixa o ambiente do pixi (alguns GB); as seguintes reaproveitam.
 

@@ -1599,7 +1599,9 @@ def manter_maximizada(mw=None):
     como a reabertura depois de uma atualização, que pede janela normal ao Windows), maximiza de novo.
     Só na abertura; depois, vale o que o usuário fizer."""
     mw = mw or FreeCADGui.getMainWindow()
-    if mw is None or not mw.isVisible() or mw.isMinimized() or mw.isMaximized() or mw.isFullScreen():
+    if mw is None or mw.isMinimized() or mw.isMaximized() or mw.isFullScreen():
+        return False
+    if not mw.isVisible():
         return False
     if not FreeCAD.ParamGet("User parameter:BaseApp/Preferences/MainWindow").GetBool("Maximized", False) \
             and not janela_acanhada(mw):
@@ -1609,14 +1611,29 @@ def manter_maximizada(mw=None):
 
 
 def janela_acanhada(mw):
-    """Janela normal menor que metade da tela nas duas direções: tamanho que ninguém escolhe para trabalhar (o
-    640 × 480 no canto que o Qt grava quando o Usinix é fechado sem a janela montada, ou depois de um teste
-    interrompido que tinha tirado do maximizado)."""
+    """Janela normal com menos de 60% da tela na largura ou na altura: tamanho que ninguém escolhe para trabalhar
+    (o 640 × 480 no canto que o Qt grava quando o Usinix é fechado sem a janela montada, ou depois de um teste
+    interrompido que tinha tirado do maximizado). Antes pedia metade nas duas direções, e num notebook com
+    escala de 150% (1280 × 680 úteis) o 640 × 480 passava da metade na altura e abria pequeno."""
     try:
         tela = (mw.screen() or QtWidgets.QApplication.primaryScreen()).availableGeometry()
     except Exception:
         return False
-    return mw.width() < tela.width() * 0.5 and mw.height() < tela.height() * 0.5
+    if tela.width() <= 0 or tela.height() <= 0:
+        return False
+    return mw.width() < tela.width() * 0.6 or mw.height() < tela.height() * 0.6
+
+
+def _maximizar_ao_abrir(tentativas=60):
+    """Chama manter_maximizada quando a janela principal já está na tela. Num notebook mais lento a janela ainda
+    não aparecia aos 1,2 s (a tela de abertura segura) e a única tentativa desistia: tenta a cada 0,5 s por até
+    30 s."""
+    mw = FreeCADGui.getMainWindow()
+    if mw is not None and mw.isVisible():
+        manter_maximizada(mw)
+        return
+    if tentativas > 0:
+        QtCore.QTimer.singleShot(500, lambda: _maximizar_ao_abrir(tentativas - 1))
 
 
 def startup():
@@ -1658,7 +1675,7 @@ def startup():
     QtCore.QTimer.singleShot(4000, apply_modo_distribuicao)   # depois que o FreeCAD restaura os painéis
     # Executa depois que a janela principal termina de montar.
     QtCore.QTimer.singleShot(0, apply_window_branding)
-    QtCore.QTimer.singleShot(1200, manter_maximizada)
+    QtCore.QTimer.singleShot(1200, _maximizar_ao_abrir)
     if not _params().GetBool("QualityApplied", False):
         _params().SetBool("QualityApplied", True)
         apply_quality()

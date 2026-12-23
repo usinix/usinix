@@ -31,7 +31,7 @@ Write-Host ""
 # 1) Caminho sem espaços (ambientes conda/pixi costumam falhar com espaços no caminho)
 if ($repo -match " ") {
     Aviso "O caminho tem espaços ('$repo'). Ferramentas do pixi/conda podem falhar."
-    Aviso "Recomendado: mover o clone para um caminho curto, ex.: C:\dev\Usinix"
+    Aviso "Recomendado: mover o clone para um caminho curto, ex.: C:\Projetos\Usinix\publico"
 } else { Ok "Caminho sem espaços" }
 
 # 2) Espaço em disco (ambiente pixi + compilação ocupam dezenas de GB)

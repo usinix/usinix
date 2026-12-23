@@ -15,14 +15,14 @@ automatizado pelo `compilar.ps1`.
    ```
    Feche e abra o PowerShell depois.
 4. **Caminho sem espaços** — recomendado mover o clone de
-   da pasta Downloads para algo como `C:\dev\Usinix`
+   da pasta Downloads para algo como `C:\Projetos\Usinix\publico`
    (ferramentas do ambiente conda/pixi costumam falhar com espaços no caminho).
 5. **Espaço em disco** — deixe ao menos 40 GB livres.
 
 ## 2. Verificar o ambiente
 
 ```powershell
-cd C:\dev\Usinix
+cd C:\Projetos\Usinix\publico
 powershell -ExecutionPolicy Bypass -File .\usinix-build\compilar.ps1 -SomenteVerificar
 ```
 
