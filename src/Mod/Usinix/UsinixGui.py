@@ -390,12 +390,49 @@ def garantir_overlay_qss():
     estiver vazio e o arquivo existir na instalação (no 1.1.4 não muda nada visível).
     """
     mw = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/MainWindow")
-    if mw.GetString("OverlayActiveStyleSheet", ""):
-        return False
     caminho = os.path.join(FreeCAD.getResourceDir(), "Gui", "Stylesheets", "overlay", OVERLAY_QSS)
-    if not os.path.isfile(caminho):
+    nosso = os.path.join(FreeCAD.getUserAppDataDir(), "UsinixOverlay.qss").replace("\\", "/")
+    atual = mw.GetString("OverlayActiveStyleSheet", "")
+    if atual not in ("", OVERLAY_QSS, nosso) or not os.path.isfile(caminho):
         return False
-    mw.SetString("OverlayActiveStyleSheet", OVERLAY_QSS)
+    try:
+        with open(caminho, encoding="utf-8") as f:
+            css = estilo_sobreposto(f.read())
+        antigo = None
+        if os.path.isfile(nosso):
+            with open(nosso, encoding="utf-8") as f:
+                antigo = f.read()
+        if antigo != css:
+            with open(nosso, "w", encoding="utf-8") as f:
+                f.write(css)
+        valor = nosso
+    except OSError:
+        css = antigo = None
+        valor = OVERLAY_QSS
+    if atual == valor and antigo == css:
+        return False
+    if atual == valor:
+        mw.SetString("OverlayActiveStyleSheet", OVERLAY_QSS)   # mesmo nome, conteúdo novo: força a releitura
+    mw.SetString("OverlayActiveStyleSheet", valor)
+    return True
+
+
+def estilo_sobreposto(css):
+    """Folha do FreeCAD para os painéis por cima da vista 3D, sem o contorno em volta das letras: ele redesenhava o
+    painel como imagem, e com a tela em 125% ou 150% o texto saía borrado. (A legibilidade sobre a peça vem do véu
+    atrás das linhas: UsinixPainelLateral.VeuDaArvore.)"""
+    return css.replace("qproperty-enableEffect: 1;", "qproperty-enableEffect: 0;") + (
+        "\n/* Usinix: linhas encostadas no cabeçalho */\nGui--OverlayTabWidget Gui--TreeWidget { padding: 0; }\n")
+
+
+def linha_inteira_na_arvore():
+    """Seleção da árvore na linha toda. Com só a coluna do nome à mostra o FreeCAD corta o fundo no fim do texto; a
+    folga do fundo (ItemBackgroundPadding) maior que o painel tira o corte. Quem já pôs um valor fica com ele."""
+    p = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/TreeView")
+    if p.GetInt("ItemBackgroundPadding", 0) > 0 and p.GetInt("ItemBackgroundPadding", 0) != 10000:
+        return False
+    if p.GetInt("ItemBackgroundPadding", 0) != 10000:
+        p.SetInt("ItemBackgroundPadding", 10000)
     return True
 
 
@@ -483,6 +520,10 @@ def mostrar_arvore(mostrar=None):
         return False
     if mostrar is None:
         mostrar = not (d.isVisible() and not d.visibleRegion().isEmpty())
+    import UsinixPainelLateral
+    if not mostrar and UsinixPainelLateral.sobreposto(d):
+        UsinixPainelLateral.fechar_arvore()
+        return d.isVisible()
     # Pela ação do menu Exibir → Painéis: o FreeCAD grava o estado do painel quando ela é usada
     # (sem disparar a reaplicação do estado de todos os painéis, o que mexeria nos outros).
     act = d.toggleViewAction()
@@ -1653,7 +1694,7 @@ def startup():
     except Exception as exc:
         FreeCAD.Console.PrintWarning("Usinix: pacotes externos: {}\n".format(exc))
     for fn in (aplicar_bancadas_padrao, instalar_nomes, install_materials, apply_document_prefs, apply_template_prefs,
-               install_folha_observer, garantir_overlay_qss):
+               install_folha_observer, garantir_overlay_qss, linha_inteira_na_arvore):
         try:
             fn()
         except Exception as exc:

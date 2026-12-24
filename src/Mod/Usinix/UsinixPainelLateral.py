@@ -326,7 +326,7 @@ def _sem_titulo(d):
 
 def _com_titulo(d, titulo):
     tb = _barra_titulo(d)
-    if tb is not None and tb.objectName() == "UsinixSemTitulo":
+    if tb is not None and tb.objectName() in ("UsinixSemTitulo", "UsinixCabecalho"):
         d.setTitleBarWidget(None)
         tb.deleteLater()
     if titulo and d.windowTitle() != titulo:
@@ -664,12 +664,263 @@ def ligar_transparencia(ligar):
         a = _acao_transparente(grupo)
         if a is not None and not a.isChecked():
             a.trigger()
-        _com_titulo(arv, titulo_real(ARVORE))
+        _uma_barra_so(arv, grupo)
         return sobreposto(arv)
     if sobreposto(arv):
         _apertar_cursor_em(arv, "Std_DockOverlayToggle")
         QtWidgets.QApplication.processEvents()
     return not sobreposto(arv)
+
+
+class VeuDaArvore(QtCore.QObject):
+    """Véu claro (escuro no tema escuro) atrás das linhas da árvore transparente: os nomes continuam legíveis com a
+    peça passando por baixo. Só vai até a última linha; o resto do painel deixa a vista 3D livre."""
+
+    def eventFilter(self, vp, ev):
+        if ev.type() == QtCore.QEvent.Paint and vp.testAttribute(QtCore.Qt.WA_NoSystemBackground):
+            try:
+                t = vp.parentWidget()
+                fim, it = 0, t.itemAt(4, vp.height() - 1)
+                if it is not None:
+                    fim = vp.height()
+                else:
+                    it = t.topLevelItem(t.topLevelItemCount() - 1)
+                    while it is not None:
+                        if not it.isHidden():
+                            fim = max(fim, t.visualItemRect(it).bottom() + 4)
+                        filhos = [it.child(i) for i in range(it.childCount())] if it.isExpanded() else []
+                        filhos = [f for f in filhos if not f.isHidden()]
+                        it = filhos[-1] if filhos else None
+                if fim > 0:
+                    p = QtGui.QPainter(vp)
+                    p.setClipRegion(ev.region())
+                    p.setRenderHint(QtGui.QPainter.Antialiasing)
+                    p.setPen(QtCore.Qt.NoPen)
+                    p.setBrush(QtGui.QColor(22, 26, 32, 175) if _escuro() else QtGui.QColor(255, 255, 255, 185))
+                    p.drawRoundedRect(QtCore.QRect(0, -8, vp.width(), fim + 8), 6, 6)
+                    p.end()
+            except Exception:
+                pass
+        return False
+
+
+class Cabecalho(QtWidgets.QWidget):
+    """Cabeçalho de um painel que está fora das abas (árvore transparente, propriedades à direita): o mesmo visual das
+    abas do painel lateral, com ícone, nome, traço amarelo e um botão de fechar. Não arrasta nem solta o painel: o
+    lugar dele se escolhe nas preferências."""
+
+    ALTURA = 34
+
+    def __init__(self, dock, nome, fechar):
+        super().__init__(dock)
+        self.setObjectName("UsinixCabecalho")
+        self.setFixedHeight(self.ALTURA)
+        self.nome = nome
+        self.titulo = titulo_real(nome) or ""
+        self.fechar = QtWidgets.QToolButton(self)
+        self.fechar.setObjectName("UsinixFechar")
+        self.fechar.setFixedSize(22, 22)
+        self.fechar.setToolTip("Fechar " + self.titulo)
+        self.fechar.setCursor(QtCore.Qt.ArrowCursor)
+        self.fechar.setStyleSheet("QToolButton { border: 0; padding: 0; background: transparent; }")
+        self.fechar.installEventFilter(self)
+        self.fechar.clicked.connect(lambda *_a: QtCore.QTimer.singleShot(0, fechar))
+
+    def sizeHint(self):
+        return QtCore.QSize(120, self.ALTURA)
+
+    def minimumSizeHint(self):
+        return QtCore.QSize(80, self.ALTURA)
+
+    def resizeEvent(self, ev):
+        self.fechar.move(self.width() - 28, (self.ALTURA - 22) // 2)
+
+    def eventFilter(self, w, ev):
+        if ev.type() == QtCore.QEvent.Paint:
+            esc = _escuro()
+            p = QtGui.QPainter(w)
+            p.setRenderHint(QtGui.QPainter.Antialiasing)
+            if w.underMouse():
+                p.setPen(QtCore.Qt.NoPen)
+                p.setBrush(QtGui.QColor("#222A33" if esc else "#DCE8F5"))
+                p.drawRoundedRect(QtCore.QRectF(w.rect()), 5, 5)
+            caneta = QtGui.QPen(QtGui.QColor("#9AA7B4" if esc else "#5B6876"), 1.5)
+            caneta.setCapStyle(QtCore.Qt.RoundCap)
+            p.setPen(caneta)
+            p.drawLine(QtCore.QPointF(7, 7), QtCore.QPointF(15, 15))
+            p.drawLine(QtCore.QPointF(15, 7), QtCore.QPointF(7, 15))
+            p.end()
+            return True
+        if ev.type() in (QtCore.QEvent.Enter, QtCore.QEvent.Leave):
+            w.update()
+        return False
+
+    def paintEvent(self, ev):
+        esc = _escuro()
+        r = QtCore.QRectF(self.rect())
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        p.setPen(QtCore.Qt.NoPen)
+        p.setBrush(QtGui.QColor("#161A20" if esc else "#F5F8FC"))
+        solto = sobreposto(self.parentWidget())
+        if solto:        # cantos de cima arredondados, como um cartão por cima da vista
+            p.drawRoundedRect(r, 6, 6)
+            p.drawRect(r.adjusted(0, 8, 0, 0))
+        else:
+            p.drawRect(r)
+        p.fillRect(QtCore.QRectF(0, r.height() - 1, r.width(), 1), QtGui.QColor("#2E3742" if esc else "#DCE4EC"))
+        icone(self.nome).paint(p, QtCore.QRect(9, (self.ALTURA - 18) // 2, 18, 18))
+        f = QtGui.QFont(self.font())
+        f.setWeight(QtGui.QFont.DemiBold)
+        p.setFont(f)
+        p.setPen(QtGui.QColor("#E6EEF7" if esc else "#003A70"))
+        larg = int(r.width()) - 33 - 34
+        texto = QtGui.QFontMetrics(f).elidedText(self.titulo, QtCore.Qt.ElideRight, max(larg, 0))
+        p.drawText(QtCore.QRect(33, 0, max(larg, 0), self.ALTURA - 2), QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft,
+                   texto)
+        p.fillRect(QtCore.QRectF(6, r.height() - 3, 31 + QtGui.QFontMetrics(f).horizontalAdvance(texto) + 4, 3),
+                   QtGui.QColor("#F7BE00"))
+        p.end()
+
+    def mousePressEvent(self, ev):
+        ev.accept()
+
+    def mouseMoveEvent(self, ev):
+        ev.accept()
+
+    def mouseReleaseEvent(self, ev):
+        ev.accept()
+
+    def mouseDoubleClickEvent(self, ev):
+        ev.accept()
+
+
+def _cabecalho_proprio(d, nome, fechar):
+    """Põe o cabeçalho do Usinix no painel (uma vez)."""
+    atual = _barra_titulo(d)
+    if atual is not None and atual.objectName() == "UsinixCabecalho":
+        return
+    novo = Cabecalho(d, nome, fechar)
+    d.setTitleBarWidget(novo)
+    novo.show()
+    if atual is not None:
+        atual.hide()
+        atual.deleteLater()
+
+
+def _fechar_propriedades():
+    d = docks().get(PROPRIEDADES)
+    if d is not None and d.isVisible():
+        d.toggleViewAction().trigger()
+
+
+class BordaDaArvore(QtWidgets.QWidget):
+    """Borda da árvore transparente: arrastar muda a largura, como nos outros painéis (a alça pontilhada do FreeCAD
+    ficava na barra de título e parecia servir para mover o painel). O FreeCAD é quem muda a largura: os movimentos
+    vão para a alça dele, escondida."""
+
+    LARGURA = 5
+    FOLGA = 6
+
+    def __init__(self, grupo, alca):
+        super().__init__(grupo)
+        self.setObjectName("UsinixBordaArvore")
+        self.alca = alca
+        self.setCursor(QtCore.Qt.SizeHorCursor)
+        self.setToolTip("Arraste para mudar a largura")
+        self.divisor = grupo.findChild(QtWidgets.QSplitter)
+        grupo.installEventFilter(self)
+        if self.divisor is not None:
+            self.divisor.installEventFilter(self)
+        self._encostar()
+
+    def _encostar(self):
+        g = self.parentWidget()
+        x = 0 if g.objectName() == "OverlayRight" else g.width() - self.LARGURA
+        self.setGeometry(x, 0, self.LARGURA, g.height())
+        self.raise_()
+        if self.divisor is not None and self.divisor.y() != self.FOLGA and self.divisor.x() == 0:
+            # sobe para o lugar do cabeçalho do FreeCAD, que ficou com altura zero
+            self.divisor.setGeometry(0, self.FOLGA, self.divisor.width(), g.height() - self.FOLGA)
+
+    def eventFilter(self, w, ev):
+        if ev.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Move):
+            self._encostar()
+        return False
+
+    def paintEvent(self, ev):
+        p = QtGui.QPainter(self)
+        # quase invisível, mas não de todo: no que é transparente de verdade o FreeCAD passa o clique à vista 3D
+        p.fillRect(self.rect(), QtGui.QColor(0, 58, 112, 60 if self.underMouse() else 3))
+
+    def enterEvent(self, ev):
+        self.update()
+
+    def leaveEvent(self, ev):
+        self.update()
+
+    def mousePressEvent(self, ev):
+        ev.accept()
+
+    def mouseReleaseEvent(self, ev):
+        ev.accept()
+
+    def mouseMoveEvent(self, ev):
+        if ev.buttons() & QtCore.Qt.LeftButton:
+            QtWidgets.QApplication.sendEvent(self.alca, QtGui.QMouseEvent(
+                QtCore.QEvent.MouseMove, QtCore.QPointF(self.alca.mapFromGlobal(ev.globalPosition().toPoint())),
+                ev.globalPosition(), QtCore.Qt.NoButton, QtCore.Qt.LeftButton, ev.modifiers()))
+        ev.accept()
+
+
+def _uma_barra_so(arv, grupo):
+    """Árvore transparente com um cabeçalho só, o do Usinix. O FreeCAD punha dois: o do painel e o do quadro, que
+    aparecia com o mouse em cima, com botões (transparência, sobrepor, alça) que mudavam o que se escolhe nas
+    preferências. O do quadro fica com altura zero."""
+    _cabecalho_proprio(arv, ARVORE, fechar_arvore)
+    for t in arv.findChildren(QtWidgets.QTreeWidget):
+        if t.metaObject().className() == "Gui::TreeWidget" and not t.property("usinix_veu"):
+            t.setProperty("usinix_veu", True)
+            if _estado.get("veu") is None:
+                _estado["veu"] = VeuDaArvore(FreeCADGui.getMainWindow())
+            t.viewport().installEventFilter(_estado["veu"])
+            t.viewport().update()
+    for barra in grupo.findChildren(QtWidgets.QWidget, "OverlayTitle", QtCore.Qt.FindDirectChildrenOnly):
+        if barra.maximumHeight() != 0:
+            barra.setMaximumHeight(0)
+        if grupo.findChild(QtWidgets.QWidget, "UsinixBordaArvore") is None:
+            for alca in barra.findChildren(QtWidgets.QWidget):
+                if alca.metaObject().className() == "Gui::OverlaySizeGrip":
+                    BordaDaArvore(grupo, alca).show()
+    # "ocultar automaticamente" do FreeCAD, ligado antes pelo botão que saiu: sem ele não haveria como desligar
+    g = FreeCAD.ParamGet("User parameter:BaseApp/MainWindow/DockWindows/" + grupo.objectName())
+    for k in ("AutoHide", "EditHide", "EditShow", "TaskShow"):
+        if g.GetBool(k, False):
+            g.SetBool(k, False)
+
+
+def fechar_arvore():
+    """Fecha a árvore. Sozinha no quadro sobreposto o FreeCAD a reabria em meio segundo: sai do quadro antes de
+    fechar, e volta transparente quando for reaberta (_juntar)."""
+    arv = docks().get(ARVORE)
+    if arv is None:
+        return False
+    _estado["fechando"] = True       # sair do quadro processa eventos: o ciclo não pode devolvê-la ao quadro no meio
+    try:
+        for _i in range(3):
+            if not sobreposto(arv):
+                break
+            ligar_transparencia(False)
+        act = arv.toggleViewAction()
+        if arv.isVisible() and act is not None and act.isChecked():
+            act.trigger()
+        if arv.isVisible():
+            arv.hide()
+    finally:
+        _estado["fechando"] = False
+    _estado["juntou"] = False
+    _estado["tentativas_transp"] = 0
+    return not arv.isVisible()
 
 
 def abrir_arvore():
@@ -941,7 +1192,7 @@ def devolver_sobrepostos(mw=None, ds=None):
 
 def organizar(no_inicio=False):
     """Chamada a cada 400 ms (UsinixInicio): mantém o painel arrumado. Barata quando nada mudou."""
-    if not ligado():
+    if not ligado() or _estado.get("fechando"):
         return False
     mw = FreeCADGui.getMainWindow()
     if mw is None:
@@ -970,11 +1221,17 @@ def organizar(no_inicio=False):
     juntos = set(mw.tabifiedDockWidgets(ancora)) | {ancora} if ancora is not None else set()
     for n, d in ds.items():
         if n == ARVORE and sobreposto(d):
-            _com_titulo(d, titulo_real(n))     # cabeçalho do FreeCAD, com os botões do modo sobreposto
+            if d.windowTitle() != titulo_real(n):     # a barra única é cuidada em _uma_barra_so
+                d.setWindowTitle(titulo_real(n))
             continue
         if n == PROPRIEDADES and direita() and not d.isFloating() and \
                 mw.dockWidgetArea(d) == QtCore.Qt.RightDockWidgetArea:
-            _com_titulo(d, titulo_real(n))     # sozinha à direita: o título diz o que é
+            so_fecha = QtWidgets.QDockWidget.DockWidgetClosable      # sem arrastar nem soltar da janela
+            if d.features() != so_fecha:
+                d.setFeatures(so_fecha)
+            if d.windowTitle() != titulo_real(n):
+                d.setWindowTitle(titulo_real(n))
+            _cabecalho_proprio(d, n, _fechar_propriedades)      # sozinha à direita: o cabeçalho diz o que é
             continue
         separado = d.isFloating() or mw.dockWidgetArea(d) != QtCore.Qt.LeftDockWidgetArea or \
             (n in (ARVORE, PROPRIEDADES, APARENCIA, TAREFA) and d is not ancora and d.isVisible() and
@@ -984,6 +1241,17 @@ def organizar(no_inicio=False):
             _com_titulo(d, titulo_real(n))
             continue
         _sem_titulo(d)
+    if transparente():
+        arv = ds[ARVORE]
+        grupo_tela = _grupo_da_tela(arv)
+        if grupo_tela is not None:
+            _estado["tentativas_transp"] = 0
+            _uma_barra_so(arv, grupo_tela)
+        elif (not no_inicio and _estado["juntou"] and arv.isVisible() and not arv.isFloating()
+              and _estado.get("tentativas_transp", 0) < 5
+              and not QtWidgets.QApplication.mouseButtons()):
+            # recém-reaberta, o painel ainda não tinha tamanho na primeira tentativa: tenta de novo no ciclo seguinte
+            ligar_transparencia(True)
     if not _estado["juntou"] and not no_inicio:
         _juntar(mw, ds)
     _comando(ds, no_inicio)

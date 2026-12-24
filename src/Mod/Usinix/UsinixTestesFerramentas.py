@@ -27551,3 +27551,67 @@ class T204ArvoreEArranjo(unittest.TestCase):
             self.assertEqual(bar.styleSheet(), PL.estilo_abas(), "abas sem o visual do Usinix")
         finally:
             j.deleteLater()
+
+    def _transparente(self, chave):
+        import UsinixPainelLateral as PL
+        self._inicio()
+        self._nova_peca_com_arvore("base")
+        PL.escolher_arranjo(chave)
+        self._esp(2.0)
+        arv = PL.docks()[PL.ARVORE]
+        self.assertTrue(PL.sobreposto(arv), "a árvore não ficou transparente")
+        return arv
+
+    def test_arvore_transparente_com_cabecalho_do_usinix(self):
+        """Dois cabeçalhos com botões repetidos, texto borrado e alça de arrastar na árvore transparente."""
+        import UsinixPainelLateral as PL
+        arv = self._transparente("transparente_direita")
+        g = PL._grupo_da_tela(arv)
+        self.assertFalse(g.property("enableEffect"), "contorno do FreeCAD ligado: texto borrado")
+        barras = g.findChildren(QtWidgets.QWidget, "OverlayTitle", QtCore.Qt.FindDirectChildrenOnly)
+        self.assertTrue(barras)
+        self.assertEqual({b.height() for b in barras}, {0}, "cabeçalho do FreeCAD à mostra")
+        for nome in (PL.ARVORE, PL.PROPRIEDADES):
+            d = PL.docks()[nome]
+            self.assertEqual(d.titleBarWidget().objectName(), "UsinixCabecalho", nome)
+            self.assertEqual(len(d.titleBarWidget().findChildren(QtWidgets.QToolButton)), 1, "só o fechar")
+            self.assertFalse(d.isFloating())
+        PL.escolher_arranjo("abas")
+        self._esp(1.5)
+        self.assertEqual(arv.titleBarWidget().objectName(), "UsinixSemTitulo", "nas abas não há cabeçalho")
+
+    def test_fechar_e_reabrir_a_arvore_transparente(self):
+        """O FreeCAD reabria em meio segundo o painel sozinho no quadro sobreposto."""
+        import UsinixPainelLateral as PL
+        arv = self._transparente("transparente")
+        for _i in range(2):
+            arv.titleBarWidget().fechar.click()
+            self._esp(2.0)
+            self.assertFalse(arv.isVisible(), "reabriu sozinha")
+            FreeCADGui.runCommand("Usinix_Arvore")
+            self._esp(3.0)
+            self.assertTrue(arv.isVisible())
+            self.assertTrue(PL.sobreposto(arv), "voltou sem a transparência")
+        FreeCADGui.runCommand("Usinix_Arvore")
+        self._esp(1.5)
+        self.assertFalse(arv.isVisible(), "o botão da faixa também fecha")
+
+    def test_selecao_na_linha_inteira(self):
+        """O fundo da linha selecionada parava no fim do nome."""
+        self._inicio()
+        self._nova_peca_com_arvore("base")
+        import UsinixPainelLateral as PL
+        t = [x for x in PL.docks()[PL.ARVORE].findChildren(QtWidgets.QTreeWidget)
+             if x.metaObject().className() == "Gui::TreeWidget"][0]
+        doc = FreeCAD.ActiveDocument
+        obj = [o for o in doc.Objects if o.TypeId == "PartDesign::Body"] or [doc.addObject("App::FeaturePython", "Obj")]
+        FreeCADGui.Selection.clearSelection()
+        FreeCADGui.Selection.addSelection(obj[0])
+        self._esp(1.0)
+        it = t.selectedItems()[0]
+        r = t.visualItemRect(it)
+        img = t.viewport().grab().toImage()
+        k = img.devicePixelRatio()
+        y = int((r.top() + 3) * k)
+        perto, longe = img.pixelColor(int((r.left() + 4) * k), y), img.pixelColor(int((r.right() - 12) * k), y)
+        self.assertEqual(perto.name(), longe.name(), "o fundo da seleção para no fim do nome")
