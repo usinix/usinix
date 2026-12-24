@@ -15,6 +15,21 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.11 — 24/12/2026
+
+### Melhorias
+
+- **Cabeçalho da árvore transparente:** um só, com o visual das abas do Usinix e um botão de fechar. Saíram os
+  botões repetidos e a alça de arrastar: o lugar do painel se escolhe em Preferências › Painel e árvore. A largura
+  muda arrastando a borda. O painel Propriedades à direita usa o mesmo cabeçalho.
+- **Seleção na árvore:** o fundo vai até o fim da linha, em todos os arranjos.
+
+### Correções
+
+- **Texto borrado na árvore transparente:** os nomes ficam nítidos também com a tela em 125% ou 150%, com um véu
+  leve atrás das linhas para ler por cima da peça.
+- **Fechar a árvore transparente:** ela fecha de verdade; antes reabria sozinha em seguida.
+
 ## 1.34.10 — 23/12/2026
 
 ### Melhorias

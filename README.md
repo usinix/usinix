@@ -35,7 +35,10 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.34.10** (23/12/2026): toda peça nova abre com a árvore na frente e o painel lateral tem um
+**Versão atual: 1.34.11** (24/12/2026): árvore transparente com o cabeçalho do Usinix, texto nítido e seleção na
+linha inteira.
+
+Na 1.34.10: toda peça nova abre com a árvore na frente e o painel lateral tem um
 arranjo só por vez, escolhido numa lista nas preferências.
 
 Na 1.34.9: o Usinix volta a abrir maximizado em notebook com escala de tela
