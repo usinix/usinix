@@ -15,6 +15,14 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.12 — 28/12/2026
+
+### Correções
+
+- **Árvore transparente sempre à esquerda:** ao abrir uma ferramenta, a árvore fica parada na borda esquerda e as
+  opções abrem à direita dela. Antes as opções tomavam o lugar da árvore e a empurravam.
+- **Opções da ferramenta sem texto cortado:** o painel alarga quando o conteúdo não cabe.
+
 ## 1.34.11 — 24/12/2026
 
 ### Melhorias
