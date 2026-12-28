@@ -27615,3 +27615,42 @@ class T204ArvoreEArranjo(unittest.TestCase):
         y = int((r.top() + 3) * k)
         perto, longe = img.pixelColor(int((r.left() + 4) * k), y), img.pixelColor(int((r.right() - 12) * k), y)
         self.assertEqual(perto.name(), longe.name(), "o fundo da seleção para no fim do nome")
+
+    def test_arvore_fica_na_esquerda_com_a_ferramenta_aberta(self):
+        """As opções da ferramenta empurravam a árvore transparente para dentro da vista 3D."""
+        import Part
+        import UsinixPainelLateral as PL
+        arv = self._transparente("transparente_direita")
+        mw = FreeCADGui.getMainWindow()
+        tar = PL.docks()[PL.TAREFA]
+        doc = FreeCAD.ActiveDocument
+        corpo = ([o for o in doc.Objects if o.TypeId == "PartDesign::Body"] or
+                 [doc.addObject("PartDesign::Body", "Corpo")])[0]
+        esb = corpo.newObject("Sketcher::SketchObject", "Esb")
+        esb.addGeometry(Part.Circle(FreeCAD.Vector(), FreeCAD.Vector(0, 0, 1), 10))
+        pad = corpo.newObject("PartDesign::Pad", "Ext")
+        pad.Profile = esb
+        doc.recompute()
+        mdi = mw.findChild(QtWidgets.QMdiArea)
+        g = PL._grupo_da_tela(arv)
+        self.assertEqual(g.x(), 0)
+        try:
+            for _i in range(2):
+                FreeCADGui.ActiveDocument.setEdit(pad.Name)
+                for espera in (0.3, 1.2):      # logo ao abrir e depois de assentar
+                    self._esp(espera)
+                    self.assertTrue(tar.isVisible())
+                    self.assertEqual(g.x(), 0, "a árvore saiu da esquerda")
+                    self.assertGreaterEqual(tar.x(), g.width(), "as opções ficam à direita da árvore")
+                    self.assertGreaterEqual(mdi.x(), tar.x() + tar.width(), "a vista 3D vem depois")
+                self.assertEqual(tar.titleBarWidget().objectName(), "UsinixSemTitulo")
+                FreeCADGui.ActiveDocument.resetEdit()
+                FreeCADGui.Control.closeDialog()
+                self._esp(1.2)
+                self.assertFalse(tar.isVisible())
+                self.assertEqual((g.x(), mdi.x()), (0, 0), "sem ferramenta, a árvore volta para cima da vista")
+        finally:
+            FreeCADGui.Control.closeDialog()
+        PL.escolher_arranjo("abas")
+        self._esp(1.5)
+        self.assertFalse(PL._faixa_da_arvore().isVisible(), "sobrou a faixa vazia")

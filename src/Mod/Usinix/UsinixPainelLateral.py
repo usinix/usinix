@@ -42,6 +42,7 @@ LARGURA_TITULO = 18          # caracteres na aba do comando
 # achado 63: o painel abria com uns 145 px e cortava o comando (na Extrusão sumiam a Altura e o "Remover
 # material"; na escolha do plano os nomes saíam truncados). Com 340 px o painel da Extrusão aparece inteiro.
 LARGURA_COMANDO = 340        # px: largura com que o painel fica quando um comando abre
+LARGURA_MAXIMA_COMANDO = 460 # px: até onde ele alarga quando as opções não cabem
 LARGURA_MINIMA = 250         # px: abaixo disso o painel não estreita (nem arrastando a borda)
 
 # Ícones das abas (mesmo traço dos quadros do painel: 24 × 24, linha 1,8)
@@ -551,6 +552,16 @@ def _juntar(mw, ds):
     garantir_largura(mw, ds, LARGURA_MINIMA)
 
 
+def largura_do_comando(tar):
+    """Largura para as opções da ferramenta caberem sem cortar os textos (até LARGURA_MAXIMA_COMANDO)."""
+    alvo = LARGURA_COMANDO
+    for sa in tar.findChildren(QtWidgets.QScrollArea):
+        w = sa.widget()
+        if w is not None and sa.isVisible():
+            alvo = max(alvo, w.minimumSizeHint().width() + sa.verticalScrollBar().sizeHint().width() + 6)
+    return min(alvo, LARGURA_MAXIMA_COMANDO)
+
+
 def garantir_largura(mw=None, ds=None, alvo=LARGURA_COMANDO):
     """Painel lateral (à esquerda, em abas) com largura mínima e, se estiver mais estreito que `alvo`, alargado
     até ele. Devolve a largura final (ou None se não há painel na lateral)."""
@@ -846,6 +857,8 @@ class BordaDaArvore(QtWidgets.QWidget):
     def eventFilter(self, w, ev):
         if ev.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Move):
             self._encostar()
+            if w is self.parentWidget():
+                _prender_na_esquerda(w)
         return False
 
     def paintEvent(self, ev):
@@ -867,10 +880,90 @@ class BordaDaArvore(QtWidgets.QWidget):
 
     def mouseMoveEvent(self, ev):
         if ev.buttons() & QtCore.Qt.LeftButton:
+            pos = ev.globalPosition()
+            g = self.parentWidget()
+            mdi = FreeCADGui.getMainWindow().findChild(QtWidgets.QMdiArea)
+            if mdi is not None and g.objectName() != "OverlayRight":
+                # o FreeCAD mede a largura a partir da borda da vista 3D; com um painel aberto a árvore não está nela
+                pos = pos + QtCore.QPointF(mdi.x() - g.x(), 0)
             QtWidgets.QApplication.sendEvent(self.alca, QtGui.QMouseEvent(
-                QtCore.QEvent.MouseMove, QtCore.QPointF(self.alca.mapFromGlobal(ev.globalPosition().toPoint())),
-                ev.globalPosition(), QtCore.Qt.NoButton, QtCore.Qt.LeftButton, ev.modifiers()))
+                QtCore.QEvent.MouseMove, QtCore.QPointF(self.alca.mapFromGlobal(pos.toPoint())), pos,
+                QtCore.Qt.NoButton, QtCore.Qt.LeftButton, ev.modifiers()))
         ev.accept()
+
+
+class _Faixa(QtCore.QObject):
+    """Prende a árvore quando a faixa reservada muda de lugar ou de tamanho."""
+
+    def eventFilter(self, w, ev):
+        if ev.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Move, QtCore.QEvent.Show):
+            g = _grupo_da_tela(docks().get(ARVORE))
+            if g is not None:
+                _prender_na_esquerda(g)
+        return False
+
+
+def _faixa_da_arvore(criar=False):
+    """Faixa vazia na borda esquerda da janela, da largura da árvore transparente (uma barra de ferramentas sem
+    nada: fica por fora de todos os painéis encaixados)."""
+    mw = FreeCADGui.getMainWindow()
+    fx = mw.findChild(QtWidgets.QToolBar, "UsinixFaixaDaArvore", QtCore.Qt.FindDirectChildrenOnly)
+    if fx is None and criar:
+        fx = QtWidgets.QToolBar(mw)
+        fx.setObjectName("UsinixFaixaDaArvore")
+        fx.setMovable(False)
+        fx.setFloatable(False)
+        fx.setContextMenuPolicy(QtCore.Qt.PreventContextMenu)
+        fx.toggleViewAction().setVisible(False)      # não aparece no menu de barras
+        fx.setStyleSheet("QToolBar { border: 0; padding: 0; margin: 0; background: %s; }"
+                         % ("#161A20" if _escuro() else "#F5F8FC"))
+        fx.hide()
+        _estado["filtro_faixa"] = _Faixa(mw)
+        fx.installEventFilter(_estado["filtro_faixa"])
+        mw.addToolBar(QtCore.Qt.LeftToolBarArea, fx)
+        fx.hide()
+    return fx
+
+
+def _prender_na_esquerda(grupo):
+    """Com a faixa à mostra, a árvore fica em cima dela (o FreeCAD a põe na borda da vista 3D, que anda quando um
+    painel abre à esquerda)."""
+    fx = _faixa_da_arvore()
+    if fx is None or not fx.isVisible() or grupo.objectName() == "OverlayRight":
+        return
+    if fx.width() != grupo.width():
+        fx.setFixedWidth(grupo.width())
+    if grupo.x() != fx.x():
+        grupo.move(fx.x(), grupo.y())
+
+
+def arvore_na_esquerda(ds=None):
+    """A árvore transparente fica sempre encostada à esquerda; as opções da ferramenta (e Propriedades, quando
+    estão desse lado) abrem à direita dela. Sem painel aberto à esquerda a faixa some e a árvore volta a ficar por
+    cima da vista 3D."""
+    mw = FreeCADGui.getMainWindow()
+    ds = ds or docks(mw)
+    arv = ds.get(ARVORE)
+    grupo = _grupo_da_tela(arv) if arv is not None else None
+    vizinho = grupo is not None and grupo.isVisible() and arv.isVisible() and any(
+        d is not arv and d.isVisible() and not d.isFloating() and not sobreposto(d) and
+        mw.dockWidgetArea(d) == QtCore.Qt.LeftDockWidgetArea for d in mw.findChildren(QtWidgets.QDockWidget))
+    fx = _faixa_da_arvore(criar=vizinho)
+    if fx is None:
+        return
+    if vizinho:
+        if not fx.isVisible():
+            fx.setFixedWidth(grupo.width())
+            fx.show()
+        _prender_na_esquerda(grupo)
+        grupo.raise_()
+    elif fx.isVisible():
+        fx.hide()
+        if grupo is not None:
+            mdi = mw.findChild(QtWidgets.QMdiArea)
+            mw.layout().activate()
+            if mdi is not None and grupo.x() != mdi.x():
+                grupo.move(mdi.x(), grupo.y())
 
 
 def _uma_barra_so(arv, grupo):
@@ -1057,7 +1150,7 @@ def _comando(ds, no_inicio):
             tar.show()
         tar.raise_()
         try:
-            garantir_largura(FreeCADGui.getMainWindow(), ds)
+            garantir_largura(FreeCADGui.getMainWindow(), ds, largura_do_comando(tar))
         except Exception:
             pass
     else:
@@ -1233,6 +1326,14 @@ def organizar(no_inicio=False):
                 d.setWindowTitle(titulo_real(n))
             _cabecalho_proprio(d, n, _fechar_propriedades)      # sozinha à direita: o cabeçalho diz o que é
             continue
+        if n == TAREFA and transparente() and not d.isFloating() and not sobreposto(d):
+            # as opções da ferramenta ficam sempre à direita da árvore e sem a barra de título do FreeCAD
+            if mw.dockWidgetArea(d) != QtCore.Qt.LeftDockWidgetArea:
+                visivel = d.isVisible()
+                mw.addDockWidget(QtCore.Qt.LeftDockWidgetArea, d)
+                d.setVisible(visivel)
+            _sem_titulo(d)
+            continue
         separado = d.isFloating() or mw.dockWidgetArea(d) != QtCore.Qt.LeftDockWidgetArea or \
             (n in (ARVORE, PROPRIEDADES, APARENCIA, TAREFA) and d is not ancora and d.isVisible() and
              d not in juntos)
@@ -1255,6 +1356,13 @@ def organizar(no_inicio=False):
     if not _estado["juntou"] and not no_inicio:
         _juntar(mw, ds)
     _comando(ds, no_inicio)
+    if transparente() or _faixa_da_arvore() is not None:
+        arvore_na_esquerda(ds)
+        for d in (ds.get(TAREFA), ds.get(PROPRIEDADES), ds.get(ARVORE)):
+            if d is not None and not d.property("usinix_faixa"):
+                d.setProperty("usinix_faixa", True)
+                # na hora em que o painel abre ou fecha, sem esperar o próximo ciclo
+                d.visibilityChanged.connect(lambda _v: QtCore.QTimer.singleShot(0, _faixa_agora))
     if not no_inicio:
         _acomodar_extras(ds)
     bar = barra_de_abas(mw)
@@ -1273,6 +1381,14 @@ def organizar(no_inicio=False):
             # troca de aba: o nome passa para a aba aberta na hora (sem esperar o próximo ciclo)
             bar.currentChanged.connect(lambda _i: _titulos_agora())
     return True
+
+
+def _faixa_agora():
+    try:
+        if ligado() and not _estado.get("fechando"):
+            arvore_na_esquerda()
+    except Exception:
+        pass
 
 
 def _titulos_agora():

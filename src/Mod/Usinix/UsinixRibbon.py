@@ -2464,8 +2464,8 @@ def _hide_native_toolbars():
     if bar is not None and mw.isVisible() and not bar.isVisible() and not mw.isFullScreen():
         bar.show()
     for tb in mw.findChildren(QtWidgets.QToolBar):
-        if tb is bar or tb.parent() is not mw:
-            continue
+        if tb is bar or tb.parent() is not mw or tb.objectName() == "UsinixFaixaDaArvore":
+            continue      # (a faixa da árvore só reserva o lugar dela: UsinixPainelLateral.arvore_na_esquerda)
         if tb.isVisible():
             tb.hide()
 
