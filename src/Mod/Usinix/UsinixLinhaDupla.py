@@ -1150,6 +1150,35 @@ if FreeCAD.GuiUp:
             import time
             return time.monotonic() <= getattr(self, "_cota_ate", 0.0)
 
+        def _segundo_clique_atrasado(self, ev):
+            """Segundo clique do duplo clique (pela hora do evento) que o esboço já não reconheceria."""
+            import time
+            c = getattr(self, "_cota_clique", None)
+            if not c or not c["soltou"]:
+                return False
+            limite = QtWidgets.QApplication.doubleClickInterval()
+            d = ev.position() - c["pos"]
+            return 0 <= ev.timestamp() - c["ts"] <= limite and abs(d.x()) + abs(d.y()) <= 5 and \
+                (time.monotonic() - c["hora"]) * 1000.0 > limite * 0.9
+
+        def _nome_da_cota_sob_cursor(self):
+            """"Constraint3" quando o que está sob o mouse é uma cota com valor; senão None."""
+            try:
+                for n in FreeCADGui.Selection.getPreselection().SubElementNames:
+                    n = n.split(".")[-1]
+                    if n.startswith("Constraint") and \
+                            self.sk.Constraints[int(n[10:]) - 1].Type in ("Distance", "DistanceX", "DistanceY",
+                                                                          "Angle", "Radius", "Diameter"):
+                        return n
+            except Exception:
+                pass
+            return None
+
+        def _editar_cota(self, nome):
+            FreeCADGui.Selection.clearSelection()
+            FreeCADGui.Selection.addSelection(self.sk, nome)
+            FreeCADGui.runCommand("Sketcher_ChangeDimensionConstraint")
+
         def _cota_sob_cursor(self):
             """Uma cota (ou outra restrição) do esboço está sob o mouse: o clique é dela (o duplo clique abre a
             edição do valor), não um ponto novo da linha."""
@@ -1243,19 +1272,36 @@ if FreeCAD.GuiUp:
                         self.atualizar()
                     return False
                 if t in (QtCore.QEvent.MouseButtonPress, QtCore.QEvent.MouseButtonDblClick) and \
-                        ev.button() == QtCore.Qt.LeftButton and not self.pontos and \
-                        (self._na_janela_da_cota() or self._cota_sob_cursor()):
-                    # clique numa cota sem linha em andamento: vai para o esboço, com o segundo clique do duplo
-                    # (depois do primeiro a cota fica selecionada e deixa de estar "sob o mouse") e cada soltar
-                    # do botão (sem o soltar, o esboço ficava arrastando a cota)
-                    import time
-                    self._da_cota = True
-                    self._cota_ate = time.monotonic() + \
-                        QtWidgets.QApplication.doubleClickInterval() / 1000.0 + 0.15
-                    return False
+                        ev.button() == QtCore.Qt.LeftButton and not self.pontos:
+                    self._comer_soltar = False
+                    if self._segundo_clique_atrasado(ev):
+                        # o esboço mede o intervalo pela hora em que processa o clique: com o computador ocupado
+                        # o segundo "chegava tarde" e a janela do valor não abria. Vale a hora do clique.
+                        nome, self._cota_clique = self._cota_clique["nome"], None
+                        self._da_cota = self._comer_soltar = True
+                        self._cota_ate = 0.0
+                        QtCore.QTimer.singleShot(0, lambda: self._editar_cota(nome))
+                        return True
+                    if self._na_janela_da_cota() or self._cota_sob_cursor():
+                        # clique numa cota sem linha em andamento: vai para o esboço, com o segundo clique do duplo
+                        # (depois do primeiro a cota fica selecionada e deixa de estar "sob o mouse") e cada soltar
+                        # do botão (sem o soltar, o esboço ficava arrastando a cota)
+                        import time
+                        self._da_cota = True
+                        self._cota_ate = time.monotonic() + \
+                            QtWidgets.QApplication.doubleClickInterval() / 1000.0 + 0.15
+                        nome = self._nome_da_cota_sob_cursor()
+                        if nome:
+                            self._cota_clique = {"nome": nome, "ts": ev.timestamp(), "hora": time.monotonic(),
+                                                 "pos": ev.position(), "soltou": False}
+                        return False
+                if t == QtCore.QEvent.MouseButtonRelease and getattr(self, "_comer_soltar", False):
+                    return True
                 if t == QtCore.QEvent.MouseButtonRelease and getattr(self, "_da_cota", False):
                     # não zera aqui: o mesmo evento passa por mais de um filtro (aplicação e vista) e o segundo
                     # o engolia; zera no próximo clique que vira ponto
+                    if getattr(self, "_cota_clique", None):
+                        self._cota_clique["soltou"] = True
                     return False
                 if t == QtCore.QEvent.MouseButtonPress:
                     self._da_cota = False

@@ -25874,10 +25874,16 @@ class T198Achados1341(unittest.TestCase):
         self.assertEqual(len(f.pontos), 2)
 
     def test_68_duplo_clique_de_verdade_abre_a_edicao_da_cota(self):
+        self._duplo_clique_na_cota(0)
+
+    def test_68_duplo_clique_com_o_computador_ocupado(self):
+        """O primeiro clique demora a ser processado: o segundo, dado a tempo, ainda abre a janela do valor."""
+        self._duplo_clique_na_cota(QtWidgets.QApplication.doubleClickInterval() + 200)
+
+    def _duplo_clique_na_cota(self, demora):
         """Pelo mouse (dois cliques seguidos na cota, como o esboço reconhece o duplo clique), com a Linha dupla
         aberta: abre a janela do valor e não cria ponto. Na 1.34.2 o soltar do botão era engolido e a janela não
         abria (a cota ficava presa ao cursor)."""
-        from PySide6.QtTest import QTest
         V = FreeCAD.Vector
         doc = self._doc("LDcotaReal")
         corpo = doc.addObject("PartDesign::Body", "Body")
@@ -25920,9 +25926,19 @@ class T198Achados1341(unittest.TestCase):
         col = Col()
         QtWidgets.QApplication.instance().installEventFilter(col)
         try:
-            for _ in range(2):
-                QTest.mousePress(vp, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, achou)
-                QTest.mouseRelease(vp, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, achou)
+            hora = 1000000
+            for tipo, botoes in ((QtCore.QEvent.MouseButtonPress, QtCore.Qt.LeftButton),
+                                 (QtCore.QEvent.MouseButtonRelease, QtCore.Qt.NoButton),
+                                 (QtCore.QEvent.MouseButtonPress, QtCore.Qt.LeftButton),
+                                 (QtCore.QEvent.MouseButtonRelease, QtCore.Qt.NoButton)):
+                ev = QtGui.QMouseEvent(tipo, QtCore.QPointF(achou), QtCore.QPointF(vp.mapToGlobal(achou)),
+                                       QtCore.Qt.LeftButton, botoes, QtCore.Qt.NoModifier)
+                hora += 60
+                ev.setTimestamp(hora)
+                QtWidgets.QApplication.sendEvent(vp, ev)
+                if tipo == QtCore.QEvent.MouseButtonRelease and demora:
+                    QtCore.QThread.msleep(demora)
+                    demora = 0
             for _ in range(10):
                 QtCore.QThread.msleep(100)
                 self._esp(3)
@@ -27654,3 +27670,124 @@ class T204ArvoreEArranjo(unittest.TestCase):
         PL.escolher_arranjo("abas")
         self._esp(1.5)
         self.assertFalse(PL._faixa_da_arvore().isVisible(), "sobrou a faixa vazia")
+
+
+class T205PainelEAvisoSeAjeitam(unittest.TestCase):
+    """1.34.13: painel da ferramenta espremido embaixo da Árvore (82), tela inicial tomando a frente ao concluir o
+    esboço (83), aviso do esboço que ficava depois de fechar a peça e queda ao fechar durante o enquadramento."""
+
+    def setUp(self):
+        import UsinixPainelLateral as PL
+        self.PL = PL
+        self.antes = PL.arranjo()
+        PL.escolher_arranjo("abas")
+        self._esp(1.0)
+
+    def tearDown(self):
+        try:
+            FreeCADGui.Control.closeDialog()
+            if FreeCADGui.ActiveDocument and FreeCADGui.ActiveDocument.getInEdit():
+                FreeCADGui.ActiveDocument.resetEdit()
+        except Exception:
+            pass
+        for d in list(FreeCAD.listDocuments()):
+            if d.startswith("T205"):
+                FreeCAD.closeDocument(d)
+        self.PL.escolher_arranjo(self.antes)
+        self._esp(0.8)
+
+    def _esp(self, s):
+        import time
+        fim = time.monotonic() + s
+        while time.monotonic() < fim:
+            QtWidgets.QApplication.processEvents()
+            QtCore.QThread.msleep(10)
+
+    def _esboco(self, nome, editar=True, aberto=False):
+        import Part
+        doc = novo_doc(nome)
+        FreeCADGui.setActiveDocument(doc.Name)
+        sk = doc.addObject("Sketcher::SketchObject", "Esb")
+        if aberto:
+            sk.addGeometry(Part.LineSegment(FreeCAD.Vector(0, 0, 0), FreeCAD.Vector(40, 0, 0)))
+            sk.addGeometry(Part.LineSegment(FreeCAD.Vector(40.05, 0, 0), FreeCAD.Vector(40, 30, 0)))
+        else:
+            sk.addGeometry(Part.Circle(FreeCAD.Vector(), FreeCAD.Vector(0, 0, 1), 10))
+        doc.recompute()
+        if editar:
+            FreeCADGui.ActiveDocument.setEdit(sk.Name)
+            self._esp(1.2)
+        return doc, sk
+
+    def test_82_painel_sem_encaixe_volta_para_as_abas(self):
+        PL, mw = self.PL, FreeCADGui.getMainWindow()
+        self._esboco("T205a")
+        PL.abrir_arvore()
+        self._esp(0.8)
+        ds = PL.docks()
+        tar, arv = ds[PL.TAREFA], ds[PL.ARVORE]
+        mw.removeDockWidget(tar)
+        mw.addDockWidget(QtCore.Qt.LeftDockWidgetArea, tar)
+        tar.show()
+        self.assertNotIn(arv, mw.tabifiedDockWidgets(tar))
+        self._esp(1.5)
+        self.assertIn(arv, mw.tabifiedDockWidgets(tar), "o painel ficou espremido embaixo da Árvore")
+        self.assertTrue(PL._visivel(tar), "as opções da ferramenta ficam na frente")
+
+    def test_trocar_o_arranjo_com_ferramenta_aberta(self):
+        PL = self.PL
+        self._esboco("T205b")
+        PL.abrir_arvore()
+        for a in ("direita", "abas", "transparente_direita", "abas"):
+            PL.escolher_arranjo(a)
+            self._esp(1.5)
+            self.assertTrue(PL._visivel(PL.docks()[PL.TAREFA]), "%s: a Árvore cobriu as opções" % a)
+
+    def test_83_tela_inicial_nao_toma_a_frente_ao_concluir(self):
+        import UsinixInicio as I
+        mdi = FreeCADGui.getMainWindow().findChild(QtWidgets.QMdiArea)
+        doc, sk = self._esboco("T205c", editar=False)
+        peca = mdi.activeSubWindow()
+        I.show()
+        self._esp(0.6)
+        ini = [w for w in mdi.subWindowList() if I._is_start(w)][0]
+        mdi.setActiveSubWindow(peca)
+        self._esp(0.6)
+        FreeCADGui.ActiveDocument.setEdit(sk.Name)
+        self._esp(1.2)
+        FreeCADGui.ActiveDocument.resetEdit()
+        mdi.setActiveSubWindow(ini)               # o que o foco fazia sozinho
+        self._esp(0.8)
+        self.assertIs(mdi.activeSubWindow(), peca, "ao concluir, continua na peça")
+        self._esp(1.2)
+        mdi.setActiveSubWindow(ini)               # depois, por escolha da pessoa
+        self._esp(0.8)
+        self.assertIs(mdi.activeSubWindow(), ini, "a tela inicial continua podendo ser aberta")
+
+    def test_86_aviso_do_esboco_sai_com_a_peca(self):
+        import UsinixValidarEsboco as V
+        doc, sk = self._esboco("T205d", aberto=True)
+        FreeCADGui.ActiveDocument.resetEdit()
+        self._esp(1.5)
+        a = V._estado["aviso"]
+        if a is None:
+            V.conferir_e_avisar(sk)
+            self._esp(0.6)
+            a = V._estado["aviso"]
+        self.assertIsNotNone(a)
+        self.assertTrue(a.isVisible(), "com a peça na frente o aviso aparece")
+        FreeCAD.closeDocument(doc.Name)
+        self._esp(1.0)
+        self.assertIsNone(V._estado["aviso"], "o aviso ficou depois de fechar a peça")
+
+    def test_enquadrar_ao_sair_do_esboco_nao_espera_animacao(self):
+        """O enquadramento animado roda um laço de eventos: fechar a peça no meio derrubava o programa."""
+        import UsinixGui
+        self._esboco("T205e", editar=False)
+        v = FreeCADGui.ActiveDocument.ActiveView
+        v.setAnimationEnabled(True)
+        rodou = []
+        QtCore.QTimer.singleShot(0, lambda: rodou.append(1))
+        UsinixGui._enquadrar_vista()
+        self.assertEqual(rodou, [], "o enquadramento não pode atender outros eventos no meio")
+        self.assertTrue(v.isAnimationEnabled(), "a animação das vistas continua ligada")

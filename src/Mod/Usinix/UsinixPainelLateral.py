@@ -545,11 +545,41 @@ def _juntar(mw, ds):
             if d not in mw.tabifiedDockWidgets(primeiro):
                 mw.tabifyDockWidget(anterior, d)
             anterior = d
-        if primeiro.isVisible() and primeiro is not tar:
+        if tar in grupo and tar.isVisible() and _comando_aberto():
+            tar.raise_()           # trocou o arranjo com uma ferramenta aberta: as opções dela continuam na frente
+        elif primeiro.isVisible() and primeiro is not tar:
             primeiro.raise_()      # começa pela árvore
     if transparente() and not sobreposto(arv) and _estado.get("tentativas_transp", 0) < 3:
         QtCore.QTimer.singleShot(0, lambda: ligar_transparencia(True))
     garantir_largura(mw, ds, LARGURA_MINIMA)
+
+
+def _comando_aberto():
+    try:
+        return bool(FreeCADGui.Control.activeDialog())
+    except Exception:
+        return False
+
+
+def _refazer_abas(mw, ds):
+    """Painel da esquerda que perdeu o encaixe volta para as abas. Antes isso só era feito uma vez por sessão: se o
+    encaixe se desfazia, a ferramenta abria espremida embaixo da Árvore até reiniciar. (O lugar dos painéis se
+    escolhe nas preferências; painel solto da janela continua solto.)"""
+    if QtWidgets.QApplication.mouseButtons():
+        return False
+    esq = [d for d in nas_abas(ds) if d.isVisible() and not d.isFloating() and not sobreposto(d)
+           and mw.dockWidgetArea(d) == QtCore.Qt.LeftDockWidgetArea]
+    if len(esq) < 2:
+        return False
+    juntos = mw.tabifiedDockWidgets(esq[0])
+    fora = [d for d in esq[1:] if d not in juntos]
+    if not fora:
+        return False
+    for d in fora:
+        mw.tabifyDockWidget(esq[0], d)
+    tar = ds.get(TAREFA)
+    (tar if tar in esq and _comando_aberto() else esq[0]).raise_()
+    return True
 
 
 def largura_do_comando(tar):
@@ -1355,6 +1385,8 @@ def organizar(no_inicio=False):
             ligar_transparencia(True)
     if not _estado["juntou"] and not no_inicio:
         _juntar(mw, ds)
+    elif not no_inicio:
+        _refazer_abas(mw, ds)
     _comando(ds, no_inicio)
     if transparente() or _faixa_da_arvore() is not None:
         arvore_na_esquerda(ds)
@@ -1464,6 +1496,12 @@ def _saida_do_comando():
     """True logo depois que a aba do comando sumiu: nesse instante o Qt põe à vista a aba vizinha sozinho,
     e isso não é escolha do usuário."""
     return _estado.get("ativa") and time.monotonic() - _estado.get("tarefa_saiu", -10.0) < 0.6
+
+
+def comando_fechou_agora():
+    """True no instante em que a ferramenta fecha (a aba dela acabou de sumir ou ainda vai sumir)."""
+    return time.monotonic() - _estado.get("tarefa_saiu", -10.0) < 0.6 or \
+        bool(_estado.get("ativa") and not _comando_aberto())
 
 
 def _lembrar_aba(nome):

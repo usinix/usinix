@@ -895,7 +895,8 @@ def f_captura(vista="iso", largura=900):
     acao = {"iso": "viewIsometric", "frente": "viewFront", "topo": "viewTop", "direita": "viewRight"}.get(vista)
     if acao and hasattr(v, acao):
         getattr(v, acao)()
-        v.fitAll()
+        import UsinixGui
+        UsinixGui.enquadrar_sem_animar(v)
     larg = max(200, min(int(largura), 1600))
     alt = int(larg * 0.65)
     caminho = os.path.join(tempfile.gettempdir(), "usinix_ia_%s.png" % secrets.token_hex(4))

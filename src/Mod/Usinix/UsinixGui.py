@@ -1465,11 +1465,22 @@ def _referencias_ao_entrar(doc, nome):
         FreeCAD.Console.PrintLog("Usinix: referências automáticas: {}\n".format(exc))
 
 
+def enquadrar_sem_animar(vista):
+    """Enquadra de uma vez. O enquadramento animado do FreeCAD espera num laço de eventos próprio; se o documento for
+    fechado nesse meio-tempo (conexão com IA, script), a vista deixa de existir no meio da conta e o programa cai."""
+    animava = vista.isAnimationEnabled()
+    vista.setAnimationEnabled(False)
+    try:
+        vista.fitAll()
+    finally:
+        vista.setAnimationEnabled(animava)
+
+
 def _enquadrar_vista():
     try:
         gd = FreeCADGui.ActiveDocument
         if gd is not None and gd.getInEdit() is None:
-            gd.ActiveView.fitAll()
+            enquadrar_sem_animar(gd.ActiveView)
     except Exception as exc:
         FreeCAD.Console.PrintLog("Usinix: enquadrar vista: {}\n".format(exc))
 

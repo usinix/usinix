@@ -183,6 +183,29 @@ if FreeCAD.GuiUp:
             self.timer.setSingleShot(True)
             self.timer.timeout.connect(self.fechar)
             self.timer.start(45000)
+            # some junto com o assunto: documento fechado, esboço apagado ou aberto de novo para edição
+            self.vigia = QtCore.QTimer(self)
+            self.vigia.timeout.connect(self._vigiar)
+            self.vigia.start(400)
+
+        def _vigiar(self):
+            sk = self.esboco()
+            if sk is None:
+                self.fechar()
+                return
+            gdoc = FreeCADGui.getDocument(self.doc_nome)
+            em_edicao = gdoc.getInEdit() if gdoc is not None else None
+            if em_edicao is not None and getattr(em_edicao, "Object", None) is sk:
+                self.fechar()
+                return
+            # com outro documento ou a tela inicial na frente, espera escondido
+            mdi = self.parentWidget().findChild(QtWidgets.QMdiArea) if self.parentWidget() else None
+            sub = mdi.currentSubWindow() if mdi is not None else None
+            import UsinixInicio
+            aqui = not UsinixInicio._is_start(sub) and FreeCAD.ActiveDocument is not None and \
+                FreeCAD.ActiveDocument.Name == self.doc_nome
+            if self.isHidden() == aqui:
+                self.setVisible(aqui)
 
         def _posicionar(self):
             mw = self.parentWidget()
@@ -233,6 +256,7 @@ if FreeCAD.GuiUp:
                 FreeCAD.Console.PrintWarning("Usinix: validar esboço: %s\n" % ex)
 
         def fechar(self):
+            self.vigia.stop()
             self.hide()
             self.deleteLater()
             if _estado["aviso"] is self:

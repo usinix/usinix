@@ -583,10 +583,41 @@ def _devolver_laterais():
         _side["abrir_arvore"] = True
 
 
+def _segurar_documento(sub):
+    """Ao fechar uma ferramenta, o foco que estava no painel dela passa ao próximo da fila do Qt; se for algo da tela
+    inicial, ela vem para a frente sozinha e parece que o OK "saiu" da peça. Volta ao documento que estava aberto.
+    Escolha da pessoa (clique na aba Início) não é desfeita: a aba troca com o botão do mouse apertado."""
+    if sub is None:
+        return
+    if not _is_start(sub):
+        _side["ultimo_doc"] = sub
+        return
+    if QtWidgets.QApplication.mouseButtons():
+        return
+    import UsinixPainelLateral as PL
+    fechando = PL.comando_fechou_agora()
+    anterior = _side.get("ultimo_doc")
+
+    def voltar():
+        area = _mdi()
+        try:
+            if area is None or anterior is None or anterior not in area.subWindowList():
+                return           # o documento foi fechado: a tela inicial é o lugar certo
+            if (fechando or PL.comando_fechou_agora()) and not QtWidgets.QApplication.mouseButtons() \
+                    and _is_start(area.activeSubWindow()):
+                area.setActiveSubWindow(anterior)
+        except RuntimeError:
+            pass
+    QtCore.QTimer.singleShot(0, voltar)
+
+
 def _poll_side():
     area = _mdi()
     if area is None:
         return
+    if not _side.get("ligou_segurar"):
+        _side["ligou_segurar"] = True
+        area.subWindowActivated.connect(lambda s: _safe(_segurar_documento, s))
     _on_subwindow(area.currentSubWindow())
     if _side.get("abrir_arvore") and FreeCAD.listDocuments() and not _is_start(area.currentSubWindow()):
         _side["abrir_arvore"] = False

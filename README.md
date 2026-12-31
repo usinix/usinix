@@ -35,7 +35,10 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.34.12** (28/12/2026): a árvore transparente fica sempre à esquerda e as opções da ferramenta
+**Versão atual: 1.34.13** (31/12/2026): correções no painel das ferramentas, no aviso do esboço e no duplo clique
+nas cotas.
+
+Na 1.34.12: a árvore transparente fica sempre à esquerda e as opções da ferramenta
 abrem ao lado dela.
 
 Na 1.34.11: árvore transparente com o cabeçalho do Usinix, texto nítido e seleção na

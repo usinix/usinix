@@ -15,6 +15,20 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.13 — 31/12/2026
+
+### Correções
+
+- **Opções da ferramenta espremidas embaixo da Árvore:** quando o painel perdia o encaixe, ficava assim até fechar o
+  programa. Agora ele volta sozinho para as abas.
+- **Trocar o lugar dos painéis com uma ferramenta aberta:** as opções continuam na frente. Antes a Árvore as cobria.
+- **Concluir o esboço:** a tela inicial não passa mais na frente da peça sozinha.
+- **Aviso de conferência do esboço:** some quando a peça é fechada e só aparece com ela na frente.
+- **Duplo clique na cota com a Linha dupla aberta:** abre a edição do valor mesmo quando o computador demora a
+  responder ao primeiro clique.
+- **Queda ao fechar uma peça logo depois de sair do esboço:** podia acontecer com o programa comandado por script ou
+  pela conexão com IA.
+
 ## 1.34.12 — 28/12/2026
 
 ### Correções
