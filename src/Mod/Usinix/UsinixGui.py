@@ -1690,6 +1690,11 @@ def _maximizar_ao_abrir(tentativas=60):
 
 def startup():
     try:
+        import UsinixPySide
+        UsinixPySide.instalar()      # antes de montar qualquer tela
+    except Exception as exc:
+        FreeCAD.Console.PrintLog("Usinix: contorno do PySide: {}\n".format(exc))
+    try:
         hold_splash()
     except Exception as exc:
         FreeCAD.Console.PrintWarning("Usinix: splash: {}\n".format(exc))

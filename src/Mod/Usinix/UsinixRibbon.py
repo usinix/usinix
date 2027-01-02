@@ -2053,7 +2053,8 @@ class UsinixRibbon(QtWidgets.QWidget):
         desejado = self._larguras_salvas(tab, paineis)
         self._fixar_minimo(page, split, desejado[:-1])
         split.setSizes(desejado)
-        split.splitterMoved.connect(lambda *_a, t=tab, sp=split, pg=page: self._divisor_movido(t, sp, pg))
+        # sem guardar a página na ligação: a página antiga ficava presa a ela e nunca saía da memória
+        split.splitterMoved.connect(lambda *_a, t=tab: self._divisor_movido(t, self.split, self.content.widget()))
         hl.addWidget(split, 1)
         self.split = split
         self.paineis = paineis
@@ -2525,11 +2526,35 @@ def _tick():
     _state["ribbon"].tirar_temporaria_sem_bancada()
 
 
+def limpar_menus_antigos():
+    """A cada troca de bancada o FreeCAD esvazia a barra de menus e cria todos os menus de novo, mas não apaga os
+    anteriores (MenuManager::setup): entrar e sair do esboço deixava uns 60 menus e mais de 3 MB para trás, e cada
+    comando passava a avisar todos eles. Apaga os que já saíram da barra.
+
+    Menos o submenu Bancada: a lista de bancadas guarda o endereço de cada um (WorkbenchGroup::addTo) e mexe em todos
+    quando uma bancada é registrada. Ele sai do menu antigo e fica guardado, fora da tela."""
+    if QtWidgets.QApplication.activePopupWidget() is not None:
+        return 0                 # há um menu aberto: fica para a próxima troca
+    barra = FreeCADGui.getMainWindow().menuBar()
+    em_uso = barra.actions()
+    velhos = [m for m in barra.findChildren(QtWidgets.QMenu, options=QtCore.Qt.FindDirectChildrenOnly)
+              if m.menuAction() not in em_uso]
+    for m in velhos:
+        for sub in m.findChildren(QtWidgets.QMenu):
+            if sub.menuAction().data() == "Std_Workbench":
+                if _state.get("menus_bancada") is None:
+                    _state["menus_bancada"] = QtWidgets.QWidget()
+                sub.setParent(_state["menus_bancada"], sub.windowFlags())
+        m.deleteLater()
+    return len(velhos)
+
+
 def _on_workbench(name):
     rb = _state["ribbon"]
     if rb is None:
         return
     QtCore.QTimer.singleShot(0, _hide_native_toolbars)
+    QtCore.QTimer.singleShot(0, limpar_menus_antigos)
     # pré-carregamento das bancadas (ativa cada uma e volta): a trava vale na hora da troca. Antes a troca de aba
     # era agendada para depois, quando a trava já tinha saído, e a última (Peça) ganhava da aba Início.
     if getattr(rb, "_ignorar_sync", False):

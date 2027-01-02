@@ -1147,6 +1147,7 @@ class PainelTarefa:
                     caixa = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Information, self.titulo, msg,
                                                   QtWidgets.QMessageBox.Ok, FreeCADGui.getMainWindow())
                     caixa.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+                    caixa.setWindowModality(QtCore.Qt.NonModal)
                     caixa.show()
                     _ATIVO["aviso"] = caixa
                 except Exception:

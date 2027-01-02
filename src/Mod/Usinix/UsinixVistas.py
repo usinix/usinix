@@ -1606,7 +1606,11 @@ if P is not None:
         mb.setWindowTitle(titulo)
         mb.setText("%s salvo em:\n%s" % (titulo.split()[-1], caminho))
         abrir = mb.addButton("Abrir a pasta", QtWidgets.QMessageBox.ActionRole)
-        mb.addButton("OK", QtWidgets.QMessageBox.AcceptRole)
+        ok = mb.addButton("OK", QtWidgets.QMessageBox.AcceptRole)
+        # com dois botões e nenhum de cancelar, o Qt ignora o X e o Esc: a janela só saía pelo OK
+        mb.setEscapeButton(ok)
+        mb.setDefaultButton(ok)
+        mb.setWindowModality(QtCore.Qt.NonModal)     # só informa: não prende o programa
         mb.setAttribute(QtCore.Qt.WA_DeleteOnClose)
         mb.buttonClicked.connect(lambda b: b is abrir and QtGui.QDesktopServices.openUrl(
             QtCore.QUrl.fromLocalFile(os.path.dirname(caminho))))

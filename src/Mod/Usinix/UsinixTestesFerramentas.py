@@ -25378,8 +25378,9 @@ class T196ExportarDWG(unittest.TestCase):
         dxf = os.path.join(self.pasta, "DES-196.dxf")
         self.assertTrue(os.path.isfile(dxf), "sem o ODA, o DXF sai no lugar")
         self.assertFalse(os.path.exists(os.path.join(self.pasta, "DES-196.dwg")))
-        if aviso is not None:
-            aviso.close()
+        self.assertIsNotNone(aviso)
+        self.assertFalse(aviso.isModal(), "o aviso só informa: não prende o programa")
+        self.assertTrue(aviso.close(), "o X e o Esc têm de fechar o aviso")
 
     def test_arquivo_exportar_dwg_usa_o_oda(self):
         """Arquivo → Exportar → DWG passa pelo mesmo conversor (o importDWG do Draft chama convertToDwg)."""
@@ -27791,3 +27792,110 @@ class T205PainelEAvisoSeAjeitam(unittest.TestCase):
         UsinixGui._enquadrar_vista()
         self.assertEqual(rodou, [], "o enquadramento não pode atender outros eventos no meio")
         self.assertTrue(v.isAnimationEnabled(), "a animação das vistas continua ligada")
+
+
+class T206MemoriaDosMenus(unittest.TestCase):
+    """1.34.14 (85): cada troca de bancada deixava para trás a barra de menus inteira. E a queda do PySide 6.11 ao
+    juntar sub-layouts já preenchidos."""
+
+    def test_juntar_layout_preenchido_nao_deixa_registro_velho(self):
+        import gc
+        import shiboken6
+        import UsinixPySide
+
+        def vivos():
+            gc.collect()
+            return sum(1 for o in gc.get_objects()
+                       if type(o).__name__ in ("QWidgetItem", "QSpacerItem") and shiboken6.isValid(o))
+        if UsinixPySide.precisa():
+            self.assertTrue(UsinixPySide._estado["instalado"])
+        antes = vivos()
+        w = QtWidgets.QWidget()
+        fora = QtWidgets.QVBoxLayout(w)
+        grade = QtWidgets.QGridLayout()
+        rotulos = []
+        for modo in range(4):
+            h = QtWidgets.QHBoxLayout()
+            dentro = QtWidgets.QVBoxLayout()
+            for k in range(3):
+                rotulos.append(QtWidgets.QLabel("r%d" % k))
+                (h if k else dentro).addWidget(rotulos[-1])
+            h.addStretch(1)
+            h.addLayout(dentro)
+            if modo == 0:
+                fora.addLayout(h)
+            elif modo == 1:
+                fora.insertLayout(0, h, 1)
+            elif modo == 2:
+                grade.addLayout(h, 0, 0)
+            else:
+                grade.addLayout(h, 1, 0, 1, 2)
+        fora.addLayout(grade)
+        self.assertEqual(vivos(), antes)
+        self.assertTrue(all(shiboken6.isValid(r) and r.window() is w for r in rotulos))
+        self.assertEqual(fora.count(), 3)
+        w.deleteLater()
+
+    def test_componente_fica_seguro_ate_o_qt_apagar(self):
+        import weakref
+        import shiboken6
+        import UsinixPySide
+        if not UsinixPySide.precisa():
+            self.skipTest("PySide sem o defeito")
+
+        class Quadro(QtWidgets.QFrame):
+            pass
+        q = Quadro()
+        q.linha = QtWidgets.QHBoxLayout()
+        QtWidgets.QVBoxLayout(q).addLayout(q.linha)
+        ref = weakref.ref(q)
+        q.deleteLater()
+        q.deleteLater()
+        self.assertEqual(sum(1 for o in UsinixPySide._apagando if o[0] is q), 1)
+        filhos = next(o[1] for o in UsinixPySide._apagando if o[0] is q)
+        self.assertTrue(any(f is q.linha for f in filhos), "os filhos também ficam seguros")
+        del q
+        self.assertIsNotNone(ref(), "solto antes de o Qt apagar")
+        self.assertTrue(shiboken6.isValid(ref()))
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+        self.assertFalse(ref() is not None and shiboken6.isValid(ref()), "o Qt tem de apagar")
+        QtCore.QObject().deleteLater()           # o próximo pedido solta os já apagados
+        self.assertIsNone(ref())
+
+    def test_trocar_de_bancada_nao_acumula_menus(self):
+        mw = FreeCADGui.getMainWindow()
+
+        def menus():
+            # com deleteLater, só some ao voltar ao laço principal: o teste entrega os pedidos de apagar
+            T62PainelDeComando._esp(self, 0.3)
+            QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+            return len(mw.menuBar().findChildren(QtWidgets.QMenu))
+
+        def volta():
+            for b in ("PartWorkbench", "PartDesignWorkbench"):
+                FreeCADGui.activateWorkbench(b)
+                T62PainelDeComando._esp(self, 0.3)
+        volta()
+        antes = menus()
+        for _ in range(4):
+            volta()
+        self.assertEqual(menus(), antes, "os menus da bancada anterior ficaram na memória")
+        import UsinixRibbon
+        guardados = UsinixRibbon._state["menus_bancada"].findChildren(QtWidgets.QMenu)
+        self.assertGreaterEqual(len(guardados), 8)
+
+        # registrar uma bancada refaz a lista em cada submenu Bancada já criado: com ele apagado, o programa caía
+        class BancadaT206(FreeCADGui.Workbench):
+            MenuText = "Teste 206"
+
+            def GetClassName(self):
+                return "Gui::PythonWorkbench"
+        FreeCADGui.addWorkbench(BancadaT206())
+        FreeCADGui.removeWorkbench("BancadaT206")
+        self.assertNotIn("BancadaT206", FreeCADGui.listWorkbenches())
+        nomes = [a.text().replace("&", "") for a in mw.menuBar().actions() if a.menu() is not None]
+        for n in ("Arquivo", "Editar", "Comandos", "Ajuda"):
+            self.assertIn(n, nomes)
+        for a in mw.menuBar().actions():
+            if a.menu() is not None and a.text().replace("&", "") in ("Arquivo", "Editar"):
+                self.assertGreater(len(a.menu().actions()), 5)

@@ -15,6 +15,17 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.14 — 01/01/2027
+
+### Correções
+
+- **Queda de vez em quando ao criar, editar e fechar peças em sequência:** vinha de um defeito da biblioteca das telas
+  (PySide 6.11) ao apagar painéis. O Usinix agora contorna o defeito.
+- **Memória que só crescia:** a cada troca de bancada, a barra de menus anterior ficava na memória. Entrar e sair do
+  esboço já são duas trocas. Agora os menus antigos são apagados.
+- **Aviso "salvo em…" depois de exportar:** fecha também pelo X e pelo Esc, e não bloqueia o programa enquanto está
+  aberto.
+
 ## 1.34.13 — 31/12/2026
 
 ### Correções
