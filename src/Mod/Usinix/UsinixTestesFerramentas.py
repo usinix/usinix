@@ -205,6 +205,27 @@ def arvore_aberta():
         time.sleep(0.02)
 
 
+def exigir_a_vista(teste, painel):
+    """Os comandos de painel transparente do FreeCAD agem no painel debaixo do cursor. Com outro programa por cima do
+    Usinix, ou com a sessão do Windows bloqueada, não há como: o teste avisa (pulado) em vez de falhar."""
+    from PySide import QtCore, QtGui, QtWidgets
+    app, r = QtWidgets.QApplication, painel.rect()
+    pontos = [painel.mapToGlobal(QtCore.QPoint(int(r.width() * fx), int(r.height() * fy)))
+              for fy in (0.5, 0.3, 0.7, 0.15, 0.85) for fx in (0.5, 0.25, 0.75, 0.1, 0.9)]
+    livres = [pt for pt in pontos if app.topLevelAt(pt) is not None]
+    if not livres:
+        teste.skipTest("USINIX COBERTO: outro programa está por cima dele. Deixe o Usinix na frente e repita")
+    antes = QtGui.QCursor.pos()
+    alvo = next((pt for pt in livres if (pt - antes).manhattanLength() > 20), livres[0])
+    QtGui.QCursor.setPos(alvo)
+    app.processEvents()
+    moveu = (QtGui.QCursor.pos() - alvo).manhattanLength() <= 2
+    QtGui.QCursor.setPos(antes)
+    if not moveu:
+        teste.skipTest("CURSOR PRESO: o Windows não deixou mover o mouse (sessão bloqueada ou remota). Repita com a "
+                       "sessão aberta")
+
+
 def com_preferencias(acao, comando="Usinix_Preferencias", espera=900):
     """Roda o comando que abre a janela de Preferências (modal) e, com ela aberta, chama acao(janela, campos),
     onde campos junta os campos de todas as páginas do Usinix. Fecha a janela e devolve o que acao devolveu
@@ -22701,18 +22722,20 @@ class T171TesteDeInterface1293(unittest.TestCase):
         travado.bind(("127.0.0.1", 0))
         travado.listen(5)
         cam = UsinixIA.arquivo_conexao()
+        outro = processo_vivo_de_teste()
+        paciencia, UsinixIA.PACIENCIA = UsinixIA.PACIENCIA, 0.0      # o tempo de espera é do T208
         try:
             with open(cam, encoding="utf-8") as fh:
                 con = json.load(fh)
             # outro Usinix, vivo, regravou o arquivo: o painel não pode dizer só "Ligada"
             with open(cam, "w", encoding="utf-8") as fh:
-                json.dump(dict(con, porta=vivo.server_address[1], token="outro", pid=os.getpid() + 1), fh)
+                json.dump(dict(con, porta=vivo.server_address[1], token="outro", pid=outro.pid), fh)
             ok, txt = UsinixIA.conferir_conexao()
             self.assertFalse(ok)
             self.assertIn("outro Usinix", txt)
             # achado 81: o dono do arquivo está travado: este Usinix retoma a conexão sozinho
             with open(cam, "w", encoding="utf-8") as fh:
-                json.dump(dict(con, porta=travado.getsockname()[1], token="outro", pid=os.getpid() + 1), fh)
+                json.dump(dict(con, porta=travado.getsockname()[1], token="outro", pid=outro.pid), fh)
             ok, txt = UsinixIA.conferir_conexao()
             self.assertTrue(ok, txt)
             with open(cam, encoding="utf-8") as fh:
@@ -22720,15 +22743,18 @@ class T171TesteDeInterface1293(unittest.TestCase):
             # e o vigia faz o mesmo sem o painel aberto
             self.assertIsNotNone(UsinixIA._estado.get("vigia"))
             with open(cam, "w", encoding="utf-8") as fh:
-                json.dump(dict(con, porta=travado.getsockname()[1], token="outro", pid=os.getpid() + 1), fh)
+                json.dump(dict(con, porta=travado.getsockname()[1], token="outro", pid=outro.pid), fh)
             self.assertTrue(UsinixIA.retomar_conexao(1.0))
             # outro vivo de novo, e desligar este não apaga o arquivo do outro
             with open(cam, "w", encoding="utf-8") as fh:
-                json.dump(dict(con, porta=vivo.server_address[1], token="outro", pid=os.getpid() + 1), fh)
+                json.dump(dict(con, porta=vivo.server_address[1], token="outro", pid=outro.pid), fh)
             self.assertFalse(UsinixIA.retomar_conexao(1.0))
             UsinixIA.desligar()
             self.assertTrue(os.path.exists(cam))
         finally:
+            UsinixIA.PACIENCIA = paciencia
+            outro.kill()
+            outro.wait()
             vivo.shutdown()
             vivo.server_close()
             travado.close()
@@ -24943,12 +24969,15 @@ class T193VistaEPainel(unittest.TestCase):
         self.assertEqual(mw.dockWidgetArea(prop), QtCore.Qt.RightDockWidgetArea)
         self.assertTrue(prop.isVisible())
         self.assertNotIn(PL.PROPRIEDADES, [n for n, _t in PL.abas()], "Propriedades saem das abas da esquerda")
+        exigir_a_vista(self, arv)
         self.p.SetBool("ArvoreTransparente", True)
         PL.aplicar_arranjo()
         import time
         fim = time.time() + 6.0          # numa bateria longa o Windows demora a refazer os painéis
         while time.time() < fim and not PL.sobreposto(arv):
             self._esp(0.3)
+        if not PL.sobreposto(arv):
+            exigir_a_vista(self, arv)        # coberto no meio do teste
         self.assertTrue(PL.sobreposto(arv), "árvore por cima da vista 3D")
         grupo = PL._grupo_da_tela(arv)
         a = PL._acao_transparente(grupo)
@@ -24966,6 +24995,8 @@ class T193VistaEPainel(unittest.TestCase):
         fim = time.time() + 6.0
         while time.time() < fim and not PL.sobreposto(arv):
             self._esp(0.3)
+        if not PL.sobreposto(arv):
+            exigir_a_vista(self, arv)
         self.assertTrue(PL.sobreposto(arv), "continua transparente depois do comando")
         # desliga tudo: volta Árvore | Propriedades em abas à esquerda
         self.p.SetBool("PropriedadesADireita", False)
@@ -25472,6 +25503,7 @@ class T197LinhaDupla(unittest.TestCase):
         f = self.M.ferramenta()
         if f is not None:
             f.sair()
+        self.assertEqual(QtWidgets.QApplication.mouseButtons(), QtCore.Qt.NoButton, "botão do mouse ficou apertado")
         try:
             if FreeCADGui.ActiveDocument and FreeCADGui.ActiveDocument.getInEdit():
                 FreeCADGui.ActiveDocument.resetEdit()
@@ -25639,6 +25671,9 @@ class T197LinhaDupla(unittest.TestCase):
         b = botao or QtCore.Qt.LeftButton
         if duplo:
             QTest.mouseDClick(vp, b, QtCore.Qt.NoModifier, q)
+            # o duplo clique do QTest termina com o botão apertado, e o que só age com o mouse solto parava dali em
+            # diante (painéis e tela inicial, achados 82 e 83)
+            QTest.mouseRelease(vp, b, QtCore.Qt.NoModifier, q)
         else:
             QTest.mouseClick(vp, b, QtCore.Qt.NoModifier, q)
         self._esp(5)
@@ -27458,6 +27493,7 @@ class T202IdeiasDeOutrosCAD(unittest.TestCase):
         self.assertIsNone(A.ajuda_em(vista.mapToGlobal(vista.rect().center())))
         # pela tecla, com o mouse sobre o botão
         b = botoes["Std_Save"]
+        exigir_a_vista(self, b)
         QtGui.QCursor.setPos(b.mapToGlobal(b.rect().center()))
         self._esp(0.2)
         if QtWidgets.QApplication.widgetAt(QtGui.QCursor.pos()) is not None:
@@ -27591,9 +27627,12 @@ class T204ArvoreEArranjo(unittest.TestCase):
         import UsinixPainelLateral as PL
         self._inicio()
         self._nova_peca_com_arvore("base")
+        arv = PL.docks()[PL.ARVORE]
+        exigir_a_vista(self, arv)
         PL.escolher_arranjo(chave)
         self._esp(2.0)
-        arv = PL.docks()[PL.ARVORE]
+        if not PL.sobreposto(arv):
+            exigir_a_vista(self, arv)        # coberto no meio do teste
         self.assertTrue(PL.sobreposto(arv), "a árvore não ficou transparente")
         return arv
 
@@ -27626,6 +27665,8 @@ class T204ArvoreEArranjo(unittest.TestCase):
             FreeCADGui.runCommand("Usinix_Arvore")
             self._esp(3.0)
             self.assertTrue(arv.isVisible())
+            if not PL.sobreposto(arv):
+                exigir_a_vista(self, arv)
             self.assertTrue(PL.sobreposto(arv), "voltou sem a transparência")
         FreeCADGui.runCommand("Usinix_Arvore")
         self._esp(1.5)
@@ -28014,3 +28055,128 @@ class T207AtualizacaoSemApi(unittest.TestCase):
             self.A.consultar_com_memoria()
         self.erro_api = None
         self.assertEqual(self.A.consultar_com_memoria()["tag"], "v9.9.8")
+
+
+def processo_vivo_de_teste():
+    """Um processo que só espera: faz o papel de outro Usinix aberto."""
+    import subprocess
+    import sys
+    import UsinixIA
+    return subprocess.Popen([UsinixIA.python_do_usinix(), "-c", "import time; time.sleep(120)"],
+                            creationflags=0x08000000 if sys.platform.startswith("win") else 0)
+
+
+class T208ConexaoDoUsinixOcupado(unittest.TestCase):
+    """Achado 89: com dois Usinix abertos, a conexão de IA passava para o parado enquanto o outro trabalhava."""
+
+    def setUp(self):
+        import json
+        import socket
+        import UsinixIA
+        guardar_ia(self)
+        self.IA, self.json = UsinixIA, json
+        UsinixIA.desligar()
+        UsinixIA.ligar(0)
+        # o outro Usinix: um processo vivo e uma porta que aceita a conexão mas não responde (ocupado ou travado)
+        self.mudo = socket.socket()
+        self.mudo.bind(("127.0.0.1", 0))
+        self.mudo.listen(50)
+        self.outro = processo_vivo_de_teste()
+        self.cam, self.ocup = UsinixIA.arquivo_conexao(), UsinixIA._arquivo_ocupado()
+        self.paciencia = UsinixIA.PACIENCIA
+        self._dono_e_o_outro()
+
+    def tearDown(self):
+        self.IA.PACIENCIA = self.paciencia
+        self.IA.desligar()
+        self.mudo.close()
+        self.outro.kill()
+        self.outro.wait()
+        for f in (self.cam, self.ocup):
+            if os.path.exists(f):
+                os.remove(f)
+
+    def _dono_e_o_outro(self):
+        with open(self.cam, "w", encoding="utf-8") as fh:
+            self.json.dump({"porta": self.mudo.getsockname()[1], "token": "outro", "pid": self.outro.pid}, fh)
+        self.IA._estado["calado"] = None
+
+    def _dono(self):
+        with open(self.cam, encoding="utf-8") as fh:
+            return self.json.load(fh)["token"]
+
+    def _ocupado(self, ate):
+        import time
+        with open(self.ocup, "w", encoding="utf-8") as fh:
+            self.json.dump({"pid": self.outro.pid, "token": "outro", "ate": time.time() + ate}, fh)
+
+    def test_ocupado_mantem_a_conexao(self):
+        self.IA.PACIENCIA = 0.0
+        self._ocupado(60)
+        for _ in range(3):
+            self.assertFalse(self.IA.retomar_conexao(0.2))
+        self.assertEqual(self._dono(), "outro")
+        self._ocupado(-1)                     # passou do tempo que um pedido pode levar: travado
+        self.assertTrue(self.IA.retomar_conexao(0.2))
+        self.assertEqual(self._dono(), self.IA._estado["token"])
+
+    def test_calado_so_perde_depois_da_paciencia(self):
+        self.IA.PACIENCIA = 1.0
+        self.assertFalse(self.IA.retomar_conexao(0.2), "um cálculo pedido pela pessoa não é travamento")
+        self.assertEqual(self._dono(), "outro")
+        QtCore.QThread.msleep(1100)
+        self.assertTrue(self.IA.retomar_conexao(0.2))
+
+    def test_fechado_perde_na_hora(self):
+        self._ocupado(60)
+        self.assertTrue(self.IA._processo_vivo(self.outro.pid))
+        self.outro.kill()
+        self.outro.wait()
+        self.assertFalse(self.IA._processo_vivo(self.outro.pid))
+        self.assertTrue(self.IA.retomar_conexao(0.2))
+
+    def test_abrir_outro_nao_toma_do_ocupado(self):
+        self._ocupado(60)
+        self.IA.desligar()
+        self._dono_e_o_outro()
+        self.IA.ligar(0, tomar=False)
+        self.assertEqual(self._dono(), "outro", "a ligação automática tomou a conexão de quem trabalhava")
+        self.IA.desligar()
+        self.IA.ligar(0)
+        self.assertEqual(self._dono(), self.IA._estado["token"], "o botão Ligar continua mandando")
+
+    def test_aviso_so_durante_o_pedido(self):
+        self.IA._gravar_arquivo_conexao()
+        visto = []
+
+        def ferramenta():
+            visto.append(os.path.exists(self.ocup))
+            self.IA.marcar_ocupado(True)            # outro pedido atendido no meio deste
+            self.IA.marcar_ocupado(False)
+            visto.append(os.path.exists(self.ocup))
+            raise ValueError("erro da ferramenta")
+        import queue
+        resposta = queue.Queue()
+        self.IA._estado["ponte"].fila.put((ferramenta, resposta))
+        self.IA._estado["ponte"]._processar()
+        self.assertEqual(visto, [True, True])
+        self.assertFalse(resposta.get_nowait()[0])
+        self.assertFalse(os.path.exists(self.ocup), "o aviso ficou depois do pedido")
+
+
+class T209TestesAvisamCoberto(unittest.TestCase):
+    """Os testes da Árvore transparente avisam quando o Usinix está coberto, em vez de falhar."""
+
+    def test_avisa_coberto_e_cursor_preso(self):
+        if not FreeCAD.GuiUp:
+            self.skipTest("sem interface")
+        b = FreeCADGui.getMainWindow()
+        exigir_a_vista(self, b)                      # à vista: segue
+        app = QtWidgets.QApplication
+        original = app.topLevelAt
+        try:
+            app.topLevelAt = staticmethod(lambda *_a: None)
+            with self.assertRaisesRegex(unittest.SkipTest, "COBERTO"):
+                exigir_a_vista(self, b)
+        finally:
+            app.topLevelAt = original

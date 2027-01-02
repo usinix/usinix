@@ -41,6 +41,8 @@ except ImportError:  # pragma: no cover
 PARAM = "User parameter:BaseApp/Preferences/Mod/Usinix"
 PORTA_PADRAO = 47261
 TEMPO_MAX = 180.0
+FOLGA_OCUPADO = 30.0         # s além de TEMPO_MAX em que um Usinix atendendo a IA ainda conta como ocupado
+PACIENCIA = 60.0             # s sem resposta para dar outro Usinix, aberto e sem pedido da IA, como travado
 VERSAO_PROTOCOLO = 1
 _estado = {"servidor": None, "thread": None, "ponte": None, "token": None, "porta": None, "chamadas": 0,
            "ultima": ""}
@@ -263,10 +265,13 @@ class _Despachante(QtCore.QObject):
                 funcao, resposta = self.fila.get_nowait()
             except queue.Empty:
                 return
+            marcar_ocupado(True)
             try:
-                resposta.put((True, funcao()))
+                valor = (True, funcao())
             except BaseException as exc:     # o erro volta para a IA, com o texto (também a parada do tempo)
-                resposta.put((False, exc))
+                valor = (False, exc)
+            marcar_ocupado(False)
+            resposta.put(valor)
 
 
 # ============================================================================ ferramentas
@@ -1177,6 +1182,77 @@ def _e_meu(con):
     return bool(con) and int(con.get("porta", 0) or 0) == _estado["porta"] and con.get("token") == _estado["token"]
 
 
+def _arquivo_ocupado():
+    return os.path.join(os.path.dirname(arquivo_conexao()), "usinix-ia-ocupado.json")
+
+
+def marcar_ocupado(sim):
+    """Avisa aos outros Usinix, por arquivo, que este está no meio de um pedido da IA. Por arquivo porque num cálculo
+    longo o Usinix não responde nem na rede, e era dado como travado (achado 89)."""
+    # um pedido pode chegar com outro ainda rodando (a ferramenta atende a tela): só o de fora abre e fecha o aviso
+    _estado["em_curso"] = max(0, _estado.get("em_curso", 0) + (1 if sim else -1))
+    if _estado["em_curso"] != (1 if sim else 0):
+        return
+    try:
+        if sim:
+            if not _e_meu(_ler_arquivo_conexao()):
+                return
+            dados = {"pid": os.getpid(), "token": _estado["token"], "ate": time.time() + TEMPO_MAX + FOLGA_OCUPADO}
+            with open(_arquivo_ocupado(), "w", encoding="utf-8") as fh:
+                json.dump(dados, fh)
+            _estado["ocupado"] = True
+        elif _estado.pop("ocupado", None):
+            os.remove(_arquivo_ocupado())
+    except Exception as exc:
+        FreeCAD.Console.PrintLog("Usinix IA: aviso de ocupado: %s\n" % exc)
+
+
+def _outro_ocupado(con):
+    """O dono da conexão está no meio de um pedido da IA (e dentro do tempo que um pedido pode levar)?"""
+    try:
+        with open(_arquivo_ocupado(), encoding="utf-8") as fh:
+            d = json.load(fh)
+        return d.get("token") == con.get("token") and time.time() < float(d.get("ate") or 0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
+def _processo_vivo(pid):
+    """O processo ainda existe? Na dúvida, True."""
+    try:
+        pid = int(pid or 0)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            from ctypes import wintypes
+            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            k.OpenProcess.restype = wintypes.HANDLE
+            k.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+            k.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+            k.CloseHandle.argtypes = (wintypes.HANDLE,)
+            h = k.OpenProcess(0x1000, False, pid)                # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                return ctypes.get_last_error() != 87             # ERROR_INVALID_PARAMETER: não existe
+            try:
+                cod = wintypes.DWORD()
+                return not k.GetExitCodeProcess(h, ctypes.byref(cod)) or cod.value == 259     # STILL_ACTIVE
+            finally:
+                k.CloseHandle(h)
+        except Exception:
+            return True
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+
+
 def outro_responde(con, tempo=3.0):
     """O Usinix dono do arquivo responde de verdade? Pede a ferramenta 'estado', que passa pela linha da interface
     dele: um Usinix travado ainda aceita a conexão na rede, mas não responde a ela."""
@@ -1201,18 +1277,31 @@ def outro_responde(con, tempo=3.0):
 def retomar_conexao(tempo=3.0):
     """Achado 81: um Usinix travado (janela sumida, processo aberto) ficava com o arquivo da conexão, e o Usinix novo
     não conseguia assumir nem com Desligar e Ligar. Se o arquivo é de outro Usinix que não responde, grava o deste.
+
+    Achado 89: ocupado não é travado. O outro fica com a conexão enquanto atende um pedido da IA e, fora disso (um
+    cálculo pedido pela pessoa), enquanto não passar PACIENCIA segundos calado. Processo encerrado perde na hora.
     Devolve True quando retomou."""
     if not ligada():
         return False
     con = _ler_arquivo_conexao()
     if _e_meu(con):
+        _estado["calado"] = None
         return False
-    if con and con.get("pid") != os.getpid() and outro_responde(con, tempo):
-        return False                         # o outro está vivo: quem ligou por último fica com a conexão
+    if con and con.get("pid") != os.getpid() and _processo_vivo(con.get("pid")):
+        if _outro_ocupado(con) or outro_responde(con, tempo):
+            _estado["calado"] = None
+            return False                     # o outro está vivo: quem ligou por último fica com a conexão
+        agora = time.monotonic()
+        calado = _estado.get("calado")
+        if calado is None or calado[0] != con.get("token"):
+            calado = _estado["calado"] = (con.get("token"), agora)
+        if agora - calado[1] < PACIENCIA:
+            return False
+    _estado["calado"] = None
     if not ligada():
         return False
     _gravar_arquivo_conexao()
-    FreeCAD.Console.PrintMessage("Usinix: a conexão de IA voltou para este Usinix (o outro não respondia).\n")
+    FreeCAD.Console.PrintMessage("Usinix: a conexão de IA voltou para este Usinix (o outro fechou ou não respondia).\n")
     return True
 
 
@@ -1247,8 +1336,9 @@ def _vigiar_arquivo():
     _estado["vigia"] = vigia
 
 
-def ligar(porta=None):
-    """Liga a ponte (127.0.0.1) e grava porta e código em usinix-ia.json. Devolve a porta."""
+def ligar(porta=None, tomar=True):
+    """Liga a ponte (127.0.0.1) e grava porta e código em usinix-ia.json. Devolve a porta.
+    tomar=False (ligação automática ao abrir): não tira a conexão de outro Usinix no meio de um pedido da IA."""
     if _estado["servidor"] is not None:
         return _estado["porta"]
     porta = int(porta or FreeCAD.ParamGet(PARAM).GetInt("IAPorta", PORTA_PADRAO))
@@ -1269,7 +1359,9 @@ def ligar(porta=None):
     th = threading.Thread(target=srv.serve_forever, name="UsinixIA", daemon=True)
     th.start()
     _estado["thread"] = th
-    _gravar_arquivo_conexao()
+    con = _ler_arquivo_conexao()
+    if tomar or not con or not _outro_ocupado(con) or not _processo_vivo(con.get("pid")):
+        _gravar_arquivo_conexao()
     _vigiar_arquivo()
     gravar_lista_ferramentas()
     script_mcp()      # o servidor que o assistente roda é uma cópia: sem isto ficava a da 1ª conexão, sem as correções
@@ -1518,7 +1610,7 @@ class CmdConectarIA:
 def registrar_comandos():
     FreeCADGui.addCommand("Usinix_ConectarIA", CmdConectarIA())
     if FreeCAD.ParamGet(PARAM).GetBool("IALigarAoAbrir", False):
-        QtCore.QTimer.singleShot(3000, lambda: _seguro(ligar))
+        QtCore.QTimer.singleShot(3000, lambda: _seguro(lambda: ligar(tomar=False)))
 
 
 def _seguro(f):

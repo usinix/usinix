@@ -35,8 +35,9 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.34.15** (02/01/2027): a verificação de atualizações funciona mesmo com o limite de consultas do GitHub
-atingido.
+**Versão atual: 1.34.16** (02/01/2027): com dois Usinix abertos, a conexão de IA fica com o que está trabalhando.
+
+Na 1.34.15: a verificação de atualizações funciona mesmo com o limite de consultas do GitHub atingido.
 
 Na 1.34.14: corrige uma queda ocasional ao criar e fechar peças em sequência e a memória que só crescia.
 

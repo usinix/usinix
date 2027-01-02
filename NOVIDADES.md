@@ -15,6 +15,16 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.16 — 02/01/2027
+
+### Correções
+
+- **Conexão de IA com dois Usinix abertos:** ela passava para o que estava parado enquanto o outro trabalhava. Agora o
+  Usinix ocupado mantém a conexão. Ela só muda sozinha se o outro fechar, ou se ficar 60 segundos sem responder fora de
+  um pedido da IA.
+- Abrir um segundo Usinix com a ligação automática também não tira mais a conexão do que está trabalhando. O botão
+  "Ligar a conexão" continua passando a conexão para a janela em que foi clicado.
+
 ## 1.34.15 — 02/01/2027
 
 ### Correções
