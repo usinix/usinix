@@ -118,23 +118,118 @@ def _abrir_url(url, timeout, aceitar="application/vnd.github+json"):
         return urllib.request.urlopen(req, timeout=timeout, context=ctx)
 
 
+class LimiteDeConsultas(Exception):
+    """O GitHub recusou a consulta: 60 por hora, sem login, somando todos os computadores da mesma rede."""
+
+    def __init__(self, libera=0.0):
+        super().__init__("limite de consultas do GitHub")
+        self.libera = float(libera or 0)
+
+
+def _limite(exc):
+    """LimiteDeConsultas se o erro HTTP for de limite (403 ou 429 com a cota zerada); senão None."""
+    if getattr(exc, "code", None) not in (403, 429):
+        return None
+    cab = getattr(exc, "headers", None) or {}
+    if cab.get("X-RateLimit-Remaining") == "0":
+        return LimiteDeConsultas(cab.get("X-RateLimit-Reset"))
+    if cab.get("Retry-After", "").isdigit():
+        return LimiteDeConsultas(time.time() + int(cab.get("Retry-After")))
+    return LimiteDeConsultas() if exc.code == 429 else None
+
+
+def _ler_complemento(info, timeout):
+    # o complemento.json publicado ao lado do .zip diz para que base ele serve (arquivo de poucos bytes)
+    man = next((a for a in info["ativos"] if a["nome"].endswith("-complemento.json")), None)
+    if man is not None:
+        try:
+            with _abrir_url(man["url"], timeout, aceitar="application/octet-stream") as r:
+                info["complemento"] = json.loads(r.read().decode("utf-8"))
+        except Exception:
+            info["complemento"] = None
+    return info
+
+
 def consultar(timeout=8, aceitar_beta=None):
     """Lê a página de versões. Devolve o dicionário da versão mais nova ou lança a exceção."""
     if aceitar_beta is None:
         aceitar_beta = _params().GetBool("AtualizarBetas", True)
-    with _abrir_url(API, timeout) as r:
-        dados = json.loads(r.read().decode("utf-8"))
+    try:
+        with _abrir_url(API, timeout) as r:
+            dados = json.loads(r.read().decode("utf-8"))
+    except Exception as exc:
+        # consulta recusada (limite ou bloqueio só da API): a página de versões não entra no limite
+        try:
+            return consultar_pagina(timeout)
+        except Exception as exc2:
+            FreeCAD.Console.PrintLog("Usinix: atualização pela página: {}\n".format(exc2))
+        raise _limite(exc) or exc
     info = escolher(dados, aceitar_beta)
-    if info is not None:
-        # o complemento.json publicado ao lado do .zip diz para que base ele serve (arquivo de poucos bytes)
-        man = next((a for a in info["ativos"] if a["nome"].endswith("-complemento.json")), None)
-        if man is not None:
+    return _ler_complemento(info, timeout) if info is not None else None
+
+
+def ativos_da_pagina(html):
+    """Arquivos publicados, lidos da lista que a página da versão mostra (nome, endereço e SHA-256)."""
+    import re
+    pedacos = re.split(r'href="(/[^"]+/releases/download/[^"]+)"', html)
+    ativos = []
+    for caminho, resto in zip(pedacos[1::2], pedacos[2::2]):
+        nome = caminho.rsplit("/", 1)[1]
+        if any(a["nome"] == nome for a in ativos):
+            continue
+        sha = re.search(r"sha256:[0-9a-f]{64}", resto)
+        ativos.append({"nome": nome, "tamanho": 0, "url": "https://github.com" + caminho,
+                       "digest": sha.group(0) if sha else ""})
+    return ativos
+
+
+def consultar_pagina(timeout=8):
+    """Versão mais nova pela página de versões, sem a API. Só a versão final mais recente (sem betas)."""
+    import re
+    with _abrir_url(PAGINA + "/latest", timeout, aceitar="text/html") as r:
+        achou = re.search(r"/releases/tag/([^/?#]+)$", r.geturl())
+    if not achou:
+        raise ValueError("a página de versões não indicou a versão mais nova")
+    tag = achou.group(1)
+    with _abrir_url("{}/expanded_assets/{}".format(PAGINA, tag), timeout, aceitar="text/html") as r:
+        ativos = ativos_da_pagina(r.read().decode("utf-8", "replace"))
+    info = escolher([{"tag_name": tag, "html_url": "{}/tag/{}".format(PAGINA, tag)}])
+    # sem o código de conferência o arquivo não é oferecido: a janela abre a página para baixar
+    info["ativos"] = [a for a in ativos if a["digest"] or a["nome"].endswith(".json")]
+    for a in info["ativos"]:
+        if a["nome"].endswith(("-complemento.zip", "-installer.exe", ".AppImage")):
             try:
-                with _abrir_url(man["url"], timeout, aceitar="application/octet-stream") as r:
-                    info["complemento"] = json.loads(r.read().decode("utf-8"))
+                with _abrir_url(a["url"], timeout, aceitar="application/octet-stream") as r:
+                    a["tamanho"] = int(r.headers.get("Content-Length") or 0)     # só o cabeçalho
             except Exception:
-                info["complemento"] = None
+                pass
+    return _ler_complemento(info, timeout)
+
+
+MEMORIA = 600                # s: nova verificação neste prazo reaproveita a resposta
+_memoria = {"hora": None, "info": None}
+
+
+def consultar_com_memoria():
+    """consultar(), sem repetir a consulta a cada clique."""
+    if _memoria["hora"] is not None and time.monotonic() - _memoria["hora"] < MEMORIA:
+        return _memoria["info"]
+    info = consultar()
+    _memoria.update(hora=time.monotonic(), info=info)
     return info
+
+
+def motivo_do_erro(erro):
+    """Por que a verificação falhou, em palavras de quem usa."""
+    if isinstance(erro, LimiteDeConsultas):
+        quando = " Tente de novo depois das {}.".format(
+            time.strftime("%H:%M", time.localtime(erro.libera + 60))) if erro.libera else \
+            " Tente de novo mais tarde."
+        return "O GitHub limita as consultas por hora de cada rede, e o limite desta foi atingido." + quando
+    codigo = getattr(erro, "code", None)
+    if codigo:
+        return "O GitHub respondeu com erro ({}). Tente de novo mais tarde.".format(codigo)
+    return "Não foi possível consultar a página de versões (sem internet ou bloqueado pela rede)."
 
 
 def ativo_complemento(info):
@@ -320,7 +415,8 @@ class AvisoAtualizacao:
             "appimage": "Ao atualizar, o Usinix baixa o arquivo novo ({}) para a mesma pasta do atual.",
         }.get(self.modo, "Esta instalação não se atualiza sozinha: \"Atualizar agora\" abre a página da versão "
                          "para baixar.")
-        tam = "{:.0f} MB".format(self.ativo["tamanho"] / 1e6) if self.ativo else ""
+        tam = ("{:.0f} MB".format(self.ativo["tamanho"] / 1e6) if self.ativo["tamanho"] else
+               "tamanho não informado") if self.ativo else ""
         texto = explica.format(tam)
         if self.principal and self.extras:
             texto = ("Primeiro o Usinix instala {} (poucos segundos). ".format(
@@ -874,7 +970,7 @@ class Verificacao:
 
     def _trabalho(self):
         try:
-            self.res["info"] = consultar()
+            self.res["info"] = consultar_com_memoria()
         except Exception as exc:
             self.res["erro"] = exc
         try:
@@ -926,8 +1022,7 @@ def verificar_agora(parent=None):
         if erro is not None:
             QtWidgets.QMessageBox.information(
                 parent or janela_principal(), "Atualização do Usinix",
-                "Não foi possível consultar a página de versões (sem internet ou bloqueado pela rede).\n\n"
-                "Endereço: {}".format(PAGINA))
+                "{}\n\nEndereço: {}".format(motivo_do_erro(erro), PAGINA))
             return
         if tem_novidade(info):
             AvisoAtualizacao(info, automatico=False, parent=parent, extras=extras).mostrar()

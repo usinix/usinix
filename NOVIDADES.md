@@ -15,6 +15,15 @@ O que mudou em cada versão, da mais nova para a mais antiga. Os arquivos para b
   Mudança que altera a tela: imagem em .github/images/novidades/X.Y.Z.webp e, logo abaixo do título,
   a linha ![legenda curta](.github/images/novidades/X.Y.Z.webp).
 -->
+## 1.34.15 — 02/01/2027
+
+### Correções
+
+- **"Verificar atualizações" dizia "sem internet" com a internet funcionando:** o GitHub limita as consultas por hora de
+  cada rede. Quando o limite é atingido, o Usinix agora descobre a versão nova pela página de versões.
+- **Mensagem de erro com o motivo certo:** limite atingido (e a que horas tentar de novo), erro do GitHub ou sem internet.
+- **Cliques repetidos em "Verificar atualizações"** reaproveitam a resposta por 10 minutos.
+
 ## 1.34.14 — 01/01/2027
 
 ### Correções

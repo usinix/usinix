@@ -191,6 +191,20 @@ def fechar(doc):
         pass
 
 
+def arvore_aberta():
+    """Abre a Árvore, para o teste não depender de como ela ficou (quem a fecha fica sem ela até a próxima peça)."""
+    import time
+    import UsinixPainelLateral as PL
+    from PySide import QtWidgets
+    if not PL.ligado():
+        return
+    PL.abrir_arvore()
+    fim = time.monotonic() + 3.0
+    while time.monotonic() < fim and not PL.docks()[PL.ARVORE].isVisible():
+        QtWidgets.QApplication.processEvents()
+        time.sleep(0.02)
+
+
 def com_preferencias(acao, comando="Usinix_Preferencias", espera=900):
     """Roda o comando que abre a janela de Preferências (modal) e, com ela aberta, chama acao(janela, campos),
     onde campos junta os campos de todas as páginas do Usinix. Fecha a janela e devolve o que acao devolveu
@@ -8519,6 +8533,8 @@ class T60Atualizacao(unittest.TestCase):
             d.deleteLater()
 
     def test_consulta_real(self):
+        if not os.environ.get("USINIX_TESTE_REDE"):
+            self.skipTest("consulta real só com USINIX_TESTE_REDE: cada uma gasta o limite do GitHub")
         try:
             info = self.A.consultar(timeout=10)
         except Exception as exc:
@@ -23496,6 +23512,7 @@ class T180JanelaDeCorECtrlCliqueNaArvore(unittest.TestCase):
         from PySide import QtCore, QtWidgets
         from PySide6.QtTest import QTest
         self.doc = novo_doc("UsinixT180")
+        arvore_aberta()
         a = self.doc.addObject("Part::Box", "PecaA")
         b = self.doc.addObject("Part::Cylinder", "PecaB")
         self.doc.recompute()
@@ -24914,6 +24931,7 @@ class T193VistaEPainel(unittest.TestCase):
             self.skipTest("painel lateral único desligado")
         mw = FreeCADGui.getMainWindow()
         self.doc = novo_doc("UsinixT193Painel")
+        arvore_aberta()
         cx = self.doc.addObject("Part::Box", "Caixa")
         self.doc.recompute()
         self._esp(0.8)
@@ -27899,3 +27917,100 @@ class T206MemoriaDosMenus(unittest.TestCase):
         for a in mw.menuBar().actions():
             if a.menu() is not None and a.text().replace("&", "") in ("Arquivo", "Editar"):
                 self.assertGreater(len(a.menu().actions()), 5)
+
+
+class T207AtualizacaoSemApi(unittest.TestCase):
+    """1.34.15: com o limite de consultas do GitHub atingido, a verificação dizia "sem internet". Agora usa a página
+    de versões e, se nada funcionar, diz o motivo. Nenhum destes testes acessa a rede."""
+
+    HTML = "".join(
+        '<a href="/usinix/usinix/releases/download/v9.9.9/{0}">x</a><span>{1}</span><b>{1}</b>'.format(n, d)
+        for n, d in (("Usinix_9.9.9-complemento.json", ""), ("Usinix_9.9.9-complemento.zip", "sha256:" + "a" * 64),
+                     ("Usinix_9.9.9-Windows-x86_64-py313-installer.exe", "sha256:" + "b" * 64),
+                     ("Usinix_9.9.9-Linux-x86_64-py313.AppImage", "")))
+
+    def setUp(self):
+        import UsinixAtualizar as A
+        self.A = A
+        self.original = A._abrir_url
+        self.memoria = dict(A._memoria)
+        A._memoria.update(hora=None, info=None)
+        self.pedidos = []
+        self.erro_api = self.erro_pagina = None
+        A._abrir_url = self._rede
+
+    def tearDown(self):
+        self.A._abrir_url = self.original
+        self.A._memoria.update(self.memoria)
+
+    def _http(self, codigo, **cab):
+        import urllib.error
+        return urllib.error.HTTPError(self.A.API, codigo, "x", {k.replace("_", "-"): v for k, v in cab.items()}, None)
+
+    def _rede(self, url, timeout, aceitar=""):
+        import io
+        self.pedidos.append(url)
+        erro = self.erro_api if url == self.A.API else self.erro_pagina
+        if erro is not None:
+            raise erro
+        corpo, final = b"x", url
+        if url == self.A.API:
+            corpo = b'[{"tag_name": "v9.9.8", "assets": []}]'
+        elif url.endswith("/latest"):
+            final = self.A.PAGINA + "/tag/v9.9.9"
+        elif "expanded_assets" in url:
+            corpo = self.HTML.encode()
+        elif url.endswith(".json"):
+            corpo = b'{"base": "26.3"}'
+        r = io.BytesIO(corpo)
+        r.geturl = lambda: final
+        r.headers = {"Content-Length": "9000000"}
+        return r
+
+    def test_limite_atingido_usa_a_pagina(self):
+        self.erro_api = self._http(403, X_RateLimit_Remaining="0", X_RateLimit_Reset="1798884381")
+        info = self.A.consultar()
+        self.assertEqual((info["tag"], info["versao"]), ("v9.9.9", "9.9.9"))
+        self.assertEqual(info["complemento"], {"base": "26.3"})
+        a = {x["nome"].split("-", 1)[1]: x for x in info["ativos"]}
+        self.assertEqual(a["complemento.zip"]["digest"], "sha256:" + "a" * 64)
+        self.assertEqual(a["complemento.zip"]["tamanho"], 9000000)
+        self.assertTrue(a["Windows-x86_64-py313-installer.exe"]["url"].startswith("https://github.com/usinix/"))
+        self.assertNotIn("Linux-x86_64-py313.AppImage", a, "sem SHA-256 o arquivo não é oferecido")
+
+    def test_motivo_do_erro(self):
+        import time
+        import urllib.error
+        A = self.A
+        self.erro_pagina = urllib.error.URLError("fora")
+        self.erro_api = self._http(403, X_RateLimit_Remaining="0", X_RateLimit_Reset="1798884381")
+        with self.assertRaises(A.LimiteDeConsultas) as c:
+            A.consultar()
+        texto = A.motivo_do_erro(c.exception)
+        self.assertIn("limite", texto)
+        self.assertIn(time.strftime("%H:%M", time.localtime(1798884381 + 60)), texto)
+        self.assertNotIn("sem internet", texto)
+        self.erro_api = self._http(500)
+        with self.assertRaises(urllib.error.HTTPError) as c:
+            A.consultar()
+        self.assertIn("500", A.motivo_do_erro(c.exception))
+        self.erro_api = urllib.error.URLError("fora")
+        with self.assertRaises(urllib.error.URLError) as c:
+            A.consultar()
+        self.assertIn("sem internet", A.motivo_do_erro(c.exception))
+
+    def test_cliques_repetidos_nao_gastam_o_limite(self):
+        for _ in range(5):
+            self.assertEqual(self.A.consultar_com_memoria()["tag"], "v9.9.8")
+        self.assertEqual(self.pedidos.count(self.A.API), 1)
+        self.A._memoria["hora"] -= self.A.MEMORIA + 1
+        self.A.consultar_com_memoria()
+        self.assertEqual(self.pedidos.count(self.A.API), 2)
+
+    def test_erro_nao_fica_na_memoria(self):
+        import urllib.error
+        self.erro_api = self.erro_pagina = urllib.error.URLError("fora")
+        with self.assertRaises(urllib.error.URLError):
+            self.A.consultar_com_memoria()
+        self.erro_api = None
+        self.assertEqual(self.A.consultar_com_memoria()["tag"], "v9.9.8")

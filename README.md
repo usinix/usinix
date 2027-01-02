@@ -35,8 +35,10 @@ medida comercial, a norma e o jeito de trabalhar de quem faz metal-mecânica no 
 Novidades
 ---------
 
-**Versão atual: 1.34.14** (01/01/2027): corrige uma queda ocasional ao criar e fechar peças em sequência e a memória
-que só crescia.
+**Versão atual: 1.34.15** (02/01/2027): a verificação de atualizações funciona mesmo com o limite de consultas do GitHub
+atingido.
+
+Na 1.34.14: corrige uma queda ocasional ao criar e fechar peças em sequência e a memória que só crescia.
 
 Na 1.34.13: correções no painel das ferramentas, no aviso do esboço e no duplo clique nas cotas.
 
